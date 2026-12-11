@@ -64,14 +64,18 @@ export class Store extends DurableObject {
   }
   async publicKey() { return (await this.keys()).publicKey; }
 
-  async saveSub(endpoint, dates, tz, hour) {
+  // farm: a fingerprint of the farm's share code, so jobs reach the other phones on the same farm.
+  // jobs: whether this phone wants a notification when someone adds a job.
+  async saveSub(endpoint, dates, tz, hour, farm, jobs) {
     const id = 'sub:' + await hash(endpoint);
     const existing = await this.ctx.storage.get(id);
     if (!existing) {
       const all = await this.ctx.storage.list({ prefix: 'sub:' });
       if (all.size >= MAX_PHONES) return false;
     }
-    await this.ctx.storage.put(id, { endpoint, dates, tz, hour, lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0 });
+    await this.ctx.storage.put(id, { endpoint, dates, tz, hour, farm: farm || '', jobs: jobs !== false,
+      lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0,
+      inbox: existing && existing.inbox ? existing.inbox : [] });
     return true;
   }
   async removeSub(endpoint) {
@@ -100,9 +104,39 @@ export class Store extends DurableObject {
     return res.status;
   }
 
+  // Each push is an empty "wake up". The phone then asks /inbox what it was for:
+  // the daily reminder, a test, or new jobs from another phone on the farm.
+  addToInbox(sub, msg) { sub.inbox = (sub.inbox || []).concat([msg]).slice(-20); }
+  async takeInbox(endpoint) {
+    const id = 'sub:' + await hash(endpoint);
+    const sub = await this.ctx.storage.get(id);
+    if (!sub) return [];
+    const msgs = sub.inbox || [];
+    sub.inbox = [];
+    await this.ctx.storage.put(id, sub);
+    return msgs;
+  }
+  async notifyFarm(farm, jobs, exceptEndpoint) {
+    if (!farm || !jobs.length) return 0;
+    const all = await this.ctx.storage.list({ prefix: 'sub:' });
+    let sent = 0;
+    for (const [id, sub] of all) {
+      if (sub.farm !== farm || sub.jobs === false || sub.endpoint === exceptEndpoint) continue;
+      jobs.forEach((j) => this.addToInbox(sub, { kind: 'job', text: j.text, by: j.by, due: j.due }));
+      await this.ctx.storage.put(id, sub);
+      let status = 0;
+      try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); }
+      if (status === 404 || status === 410) { await this.ctx.storage.delete(id); continue; }
+      if (status >= 200 && status < 300) sent++;
+    }
+    return sent;
+  }
   async test(endpoint) {
-    const sub = await this.ctx.storage.get('sub:' + await hash(endpoint));
+    const id = 'sub:' + await hash(endpoint);
+    const sub = await this.ctx.storage.get(id);
     if (!sub) return 404;
+    this.addToInbox(sub, { kind: 'test' });
+    await this.ctx.storage.put(id, sub);
     try { return await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); return 0; }
   }
 
@@ -128,6 +162,8 @@ export class Store extends DurableObject {
     for (const [id, sub] of all) {
       const now = localNow(sub.tz);
       if (now.hour < sub.hour || sub.lastSent === now.date || !sub.dates.includes(now.date)) continue;
+      this.addToInbox(sub, { kind: 'daily', date: now.date });
+      await this.ctx.storage.put(id, sub);
       let status = 0;
       try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); status = 0; }
       if (status === 404 || status === 410) { await this.ctx.storage.delete(id); continue; }   // phone unsubscribed
@@ -167,6 +203,7 @@ export class Farm extends DurableObject {
     if (!records && ver === meta.ver) return { same: true, ver: meta.ver };
     const all = await this.ctx.storage.list({ prefix: 'r:' });
     const changed = {};
+    const newJobs = [];
     let count = all.size;
     for (const raw of records || []) {
       const r = cleanRecord(raw);
@@ -175,6 +212,10 @@ export class Farm extends DurableObject {
       if (have && have.updated >= r.updated) continue;
       if (!have && count >= MAX_RECORDS) continue;
       if (!have) count++;
+      // A job nobody has seen before, added in the last 3 days (not an old one from a phone that just joined)
+      if (!have && r.kind === 'job' && !r.deleted && typeof r.text === 'string' && Date.now() - (Number(r.created) || 0) < 3 * 86400000) {
+        newJobs.push({ text: r.text.slice(0, 200), by: String(r.by || '').slice(0, 40), due: String(r.due || '').slice(0, 10) });
+      }
       changed['r:' + r.id] = r;
       all.set('r:' + r.id, r);
     }
@@ -185,7 +226,7 @@ export class Farm extends DurableObject {
       await this.ctx.storage.put(batch);
     }
     if (keys.length) { meta.ver++; await this.ctx.storage.put('meta', meta); }
-    return { ver: meta.ver, records: [...all.values()] };
+    return { ver: meta.ver, records: [...all.values()], newJobs };
   }
 }
 function shareCode(v) {
@@ -210,7 +251,7 @@ function reply(request, data, status = 200) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const store = env.STORE.get(env.STORE.idFromName('main'));
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
@@ -228,7 +269,15 @@ export default {
         if (url.pathname === '/share/create') { await farm.create(); return reply(request, { ok: true }); }
         const records = Array.isArray(body.records) ? body.records.slice(0, MAX_RECORDS) : null;
         const out = await farm.sync(records, Number(body.ver) || 0);
-        return out ? reply(request, { ok: true, ...out }) : reply(request, { error: 'no farm' }, 404);
+        if (!out) return reply(request, { error: 'no farm' }, 404);
+        const newJobs = out.newJobs || [];
+        delete out.newJobs;
+        if (newJobs.length) {
+          const fp = await hash('farm:' + code);
+          const from = typeof body.endpoint === 'string' ? body.endpoint : '';
+          if (ctx) ctx.waitUntil(store.notifyFarm(fp, newJobs, from)); else await store.notifyFarm(fp, newJobs, from);
+        }
+        return reply(request, { ok: true, ...out });
       }
       const endpoint = body && body.endpoint;
       if (typeof endpoint !== 'string' || endpoint.length > 2000 || !validEndpoint(endpoint)) return reply(request, { error: 'bad endpoint' }, 400);
@@ -239,13 +288,16 @@ export default {
           : [];
         const tz = typeof body.tz === 'string' && validZone(body.tz) ? body.tz : 'America/Chicago';
         const hour = Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : 8;
-        const ok = await store.saveSub(endpoint, dates, tz, hour);
+        const farmCode = shareCode(body.farm);
+        const fp = farmCode ? await hash('farm:' + farmCode) : '';
+        const ok = await store.saveSub(endpoint, dates, tz, hour, fp, body.jobs !== false);
         return ok ? reply(request, { ok: true, dates: dates.length }) : reply(request, { error: 'full' }, 429);
       }
       if (url.pathname === '/test') {
         const status = await store.test(endpoint);
         return reply(request, { ok: status >= 200 && status < 300, status });
       }
+      if (url.pathname === '/inbox') return reply(request, { ok: true, messages: await store.takeInbox(endpoint) });
       if (url.pathname === '/status') return reply(request, { ok: true, ...(await store.info(endpoint)) });
       if (url.pathname === '/off') {
         await store.removeSub(endpoint);

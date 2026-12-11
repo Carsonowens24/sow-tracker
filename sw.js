@@ -40,24 +40,60 @@ self.addEventListener('fetch', (e) => {
 });
 
 // A "wake up" arrives from the notification service with no details in it.
-// The details come from the reminder list the app saved on this phone.
+// The phone asks the service what it was for (the daily reminder, a test, or new jobs
+// someone added), then fills in the sow details from the reminder list saved on this phone.
 self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
     let list = [];
+    let cfg = {};
     try {
       const cache = await caches.open(DATA);
       const saved = await cache.match(new URL('reminders.json', self.registration.scope).href);
       if (saved) list = await saved.json();
+      const conf = await cache.match(new URL('config.json', self.registration.scope).href);
+      if (conf) cfg = await conf.json();
     } catch (err) {}
+    let msgs = null;   // null = could not ask the service
+    try {
+      const sub = await self.registration.pushManager.getSubscription();
+      if (cfg.url && sub) {
+        const res = await fetch(cfg.url + '/inbox', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint })
+        });
+        const out = await res.json();
+        if (out && Array.isArray(out.messages)) msgs = out.messages;
+      }
+    } catch (err) {}
+
     const d = new Date();
     const pad = (n) => (n < 10 ? '0' : '') + n;
     const today = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-    const due = list.filter((x) => x.date === today);
-    let title = 'Sow Tracker';
-    let body = 'Notifications are working. Nothing is due today.';
-    if (due.length === 1) { title = due[0].title; body = due[0].body; }
-    else if (due.length > 1) { title = due.length + ' due today'; body = due.map((x) => x.title).join('\n'); }
-    await self.registration.showNotification(title, { body, tag: 'sow-due-' + today, icon: 'app-icon-180.png' });
+    const icon = 'app-icon-180.png';
+    const shown = [];
+
+    const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const nice = (iso) => { const p = String(iso).split('-'); return p.length === 3 ? MO[+p[1] - 1] + ' ' + (+p[2]) : iso; };
+    const jobs = (msgs || []).filter((m) => m.kind === 'job');
+    if (jobs.length) {
+      const one = jobs[0];
+      const title = jobs.length === 1 ? 'New job: ' + one.text : jobs.length + ' new jobs';
+      const body = jobs.length === 1
+        ? [one.by ? 'Added by ' + one.by : '', one.due ? 'Due ' + nice(one.due) : ''].filter(Boolean).join(' \u00B7 ') || 'Open Sow Tracker to see it.'
+        : jobs.map((j) => j.text).join('\n');
+      shown.push(self.registration.showNotification(title, { body, tag: 'job-' + Date.now(), icon }));
+    }
+
+    const isTest = (msgs || []).some((m) => m.kind === 'test');
+    const isDaily = (msgs || []).some((m) => m.kind === 'daily');
+    if (isTest || isDaily || !shown.length) {
+      const due = list.filter((x) => x.date === today);
+      let title = 'Sow Tracker';
+      let body = isTest || msgs === null && !due.length ? 'Notifications are working. Nothing is due today.' : 'Open Sow Tracker to see what is new.';
+      if (due.length === 1) { title = due[0].title; body = due[0].body; }
+      else if (due.length > 1) { title = due.length + ' due today'; body = due.map((x) => x.title).join('\n'); }
+      shown.push(self.registration.showNotification(title, { body, tag: 'sow-due-' + today, icon }));
+    }
+    await Promise.all(shown);
   })());
 });
 

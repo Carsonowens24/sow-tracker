@@ -115,7 +115,7 @@ button { cursor: pointer; touch-action: manipulation; }
 
 .typed { display: flex; gap: 8px; width: 100%; }
 .typed input { flex: 1; min-width: 0; }
-input[type="text"], input[type="search"], input[type="date"], input[type="time"] {
+input[type="text"], input[type="search"], input[type="date"], input[type="time"], select {
   min-height: var(--tap);
   width: 100%;
   padding: 0 14px;
@@ -226,6 +226,9 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .menuitem small { display: block; color: var(--muted); font-size: 15px; margin-top: 2px; }
 .menuitem .chev { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .panel { display: flex; flex-direction: column; gap: 10px; }
+.panel h3 { margin: 12px 0 0; font-size: 19px; }
+.panel .field { gap: 6px; }
+select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var(--ink); background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 22px) 50%, calc(100% - 16px) 50%; background-size: 6px 6px; background-repeat: no-repeat; padding-right: 38px; }
 .drawerhead .btn { min-height: 52px; }
 @media (prefers-reduced-motion: reduce) { .drawer, .drawer.open { transition: none; } }
 .tools .hint { margin: 0 0 6px; }
@@ -237,14 +240,14 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: var(--surface); border-top: 2px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);
 }
 .nav button {
   min-height: 68px; border: 0; background: transparent; color: var(--muted);
-  font-weight: 700; font-size: 14px; padding: 6px 0; white-space: nowrap;
+  font-weight: 700; font-size: 13px; padding: 6px 0; white-space: nowrap;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
 }
 .nav svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -381,6 +384,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <button type="button" class="btn go wide" id="manualBtn">Add breeding</button>
     <button type="button" class="btn go wide" id="manualHeatBtn">Add heat</button>
     <button type="button" class="btn go wide" id="manualLitterBtn">Add litter</button>
+    <button type="button" class="btn go wide" id="manualJobBtn">Add job</button>
     <button type="button" class="btn go wide" id="farrowAddBtn">Add a sow by due date</button>
     <button type="button" class="btn wide" id="optBtn">Options</button>
     <input type="search" id="search" placeholder="Find a sow" autocomplete="off" aria-label="Find a sow">
@@ -419,6 +423,15 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <h2>Farrowed</h2>
     <ul class="list" id="farDone"></ul>
     <p class="none" id="farDoneNone">None marked farrowed yet.</p>
+  </div>
+  <div class="due" id="jobsView" hidden>
+    <p class="none" id="jobsShareNote" hidden>Jobs stay on this phone until Sharing is on. To send jobs to everyone on the farm, open Options on Home, tap Sharing, and start or join sharing.</p>
+    <h2>To do</h2>
+    <ul class="list" id="jobsTodo"></ul>
+    <p class="none" id="jobsTodoNone">No jobs to do. Tap Add job to put one on the list.</p>
+    <h2 id="jobsDoneHead">Done</h2>
+    <ul class="list" id="jobsDone"></ul>
+    <p class="none" id="jobsDoneNone" hidden></p>
   </div>
   <div class="due" id="vaccView" hidden>
     <p class="none" id="vaccIntro">Each litter with a farrowing date gets three jobs: Parasail at 10 days old, then vaccinations and weaning at 3 weeks old. Tap a job to mark it done.</p>
@@ -472,6 +485,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <button type="button" class="menuitem" data-panel="sharing">
         <span class="mtext"><b>Sharing</b><small id="menuSharing">Keep records the same on more than one phone.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
+      <button type="button" class="menuitem" data-panel="settings">
+        <span class="mtext"><b>Notification settings</b><small id="menuSettings">Choose what you are told about, and when.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
       <button type="button" class="menuitem" data-panel="reminders">
         <span class="mtext"><b>Reminders</b><small id="menuReminders">Notifications and calendar.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
@@ -503,7 +519,66 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       </div>
     </div>
     </div>
+    <div class="panel" id="panel-settings" hidden>
+      <p class="hint">These settings are just for this phone, so each person can set their own.</p>
+      <div class="field">
+        <label for="setName">Your name</label>
+        <input type="text" id="setName" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="Shown on jobs you add">
+      </div>
+      <div class="field">
+        <label for="setHour">Notification time</label>
+        <select id="setHour"></select>
+      </div>
+      <h3>Coming back in heat</h3>
+      <div class="field">
+        <label for="setHeatEarly">Heads-up</label>
+        <select id="setHeatEarly"></select>
+      </div>
+      <div class="field">
+        <label for="setHeatDay">On the day she is due back</label>
+        <select id="setHeatDay"></select>
+      </div>
+      <h3>Farrowing</h3>
+      <div class="field">
+        <label for="setCrate">Put her in a crate</label>
+        <select id="setCrate"></select>
+      </div>
+      <div class="field">
+        <label for="setFarrowDay">On her due date</label>
+        <select id="setFarrowDay"></select>
+      </div>
+      <h3>Litters</h3>
+      <p class="hint">Age of the pigs for each job, and whether to remind you. The ages also set the due dates on the Vaccines screen.</p>
+      <div class="field">
+        <label for="setAge-parasail">Parasail</label>
+        <div class="pair">
+          <select id="setAge-parasail" aria-label="Parasail age"></select>
+          <select id="setOn-parasail" aria-label="Parasail reminder"></select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="setAge-vacc">Vaccinations</label>
+        <div class="pair">
+          <select id="setAge-vacc" aria-label="Vaccinations age"></select>
+          <select id="setOn-vacc" aria-label="Vaccinations reminder"></select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="setAge-wean">Weaning</label>
+        <div class="pair">
+          <select id="setAge-wean" aria-label="Weaning age"></select>
+          <select id="setOn-wean" aria-label="Weaning reminder"></select>
+        </div>
+      </div>
+      <h3>Jobs</h3>
+      <div class="field">
+        <label for="setJobs">When someone adds a job</label>
+        <select id="setJobs"></select>
+      </div>
+      <button type="button" class="btn wide" id="setReset">Go back to the standard settings</button>
+    </div>
     <div class="panel" id="panel-reminders" hidden>
+    <button type="button" class="btn wide" id="openSettingsBtn">Choose what you are notified about</button>
     <div class="tools-group" id="pushBox" hidden>
       <button type="button" class="btn wide go" id="pushBtn">Turn on notifications</button>
       <button type="button" class="btn wide" id="pushTestBtn" hidden>Send a test notification</button>
@@ -511,11 +586,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <p class="hint" id="pushInfo" hidden></p>
     </div>
     <button type="button" class="btn wide" id="calBtn">Add reminders to Calendar</button>
-    <p class="hint">Makes a calendar file with each sow's expected return to heat and farrowing date, with an alert at 8 AM that day, plus a heads-up 5 days before each.</p>
+    <p class="hint" id="calHint">Makes a calendar file with the reminders you picked in Notification settings.</p>
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 16</p>
+  <p class="version" id="version">Version 17</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -524,6 +599,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   <button type="button" data-go="heat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/></svg>Heat<span class="badge" id="navBadge" hidden></span></button>
   <button type="button" data-go="litters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></svg>Litters</button>
   <button type="button" data-go="vacc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l4 4M19 5l-3 3M14 6l4 4-8.5 8.5H5.5v-4zM9 11l2 2M4 20l1.5-1.5"/></svg>Vaccines<span class="badge" id="navBadgeV" hidden></span></button>
+  <button type="button" data-go="jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5v15h14v-15h-2M8.5 12.5l2 2 4.5-4.5M8.5 17.5h7"/></svg>Jobs<span class="badge" id="navBadgeJ" hidden></span></button>
 </nav>
 
 <div class="sheet" id="sheet" hidden>
@@ -677,6 +753,36 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <div class="actions">
       <button type="button" class="btn go save" id="lvEdit">Edit litter</button>
       <button type="button" class="btn" id="lvDam">See the dam's history</button>
+    </div>
+  </form>
+</div>
+
+<div class="sheet" id="jobSheet" hidden>
+  <form id="jobForm" novalidate>
+    <h2 id="jobTitle">New job</h2>
+    <p class="heard" id="jInfo" hidden></p>
+    <div class="field">
+      <label for="jText">Job</label>
+      <input type="text" id="jText" autocomplete="off" autocapitalize="sentences" maxlength="200" placeholder="Wash farrowing crates">
+    </div>
+    <div class="field">
+      <label for="jDue">Do by (optional)</label>
+      <input type="date" id="jDue">
+      <div class="chips">
+        <button type="button" class="chip" data-jday="0">Today</button>
+        <button type="button" class="chip" data-jday="1">Tomorrow</button>
+        <button type="button" class="chip" data-jday="">No date</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="jWho">For (optional)</label>
+      <input type="text" id="jWho" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="Who should do it">
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn go save" id="jSave">Add job</button>
+      <button type="button" class="btn" id="jDone" hidden>Mark done</button>
+      <button type="button" class="btn" id="jCancel">Cancel</button>
+      <button type="button" class="btn danger" id="jDelete" hidden>Delete this job</button>
     </div>
   </form>
 </div>
@@ -952,7 +1058,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   /* ---------- Storage (stays on this phone) ---------- */
   var KEY = 'sowtracker.v1';
-  var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [] };
+  var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [] };
   var storageOK = true;
   function load() {
     try {
@@ -963,6 +1069,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (!Array.isArray(data.litters)) data.litters = [];
     if (!Array.isArray(data.gone)) data.gone = [];
     if (!Array.isArray(data.archives)) data.archives = [];   // named archives
+    if (!Array.isArray(data.jobs)) data.jobs = [];           // the farm's job list
     if (!Array.isArray(data.archived)) data.archived = [];   // the entries inside them
     if (typeof tidyLitters === 'function') tidyLitters();   // deleted entries, remembered so sharing does not bring them back
   }
@@ -979,7 +1086,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function key(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   function isHeat(r) { return !!r.type; }
   function everything() { return data.breedings.concat(data.heats); }   // breedings and heat records
-  function allRecords() { return everything().concat(data.litters, data.archived, data.archives); }   // everything saved: for backup and sharing
+  function allRecords() { return everything().concat(data.litters, data.archived, data.archives, data.jobs); }   // everything saved: for backup and sharing
   // Reuse the spelling already on file, so "hang time" and "Hang Time" stay one boar.
   function matchKnown(value, field) {
     var k = key(value), all = field === 'sow' ? everything() : data.breedings;
@@ -1431,6 +1538,39 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     { k: 'vacc', label: 'Vaccinations', day: 21, age: '3 weeks old' },
     { k: 'wean', label: 'Wean', day: 21, age: '3 weeks old' }
   ];
+  /* ---------- Notification settings: each person picks their own, on their own phone ---------- */
+  var SET_KEY = 'sowtracker.v1.settings';
+  var SET_DEFAULTS = {
+    name: '', hour: 8,
+    heatEarly: 5, heatDay: true,          // heads-up days before a sow is due back in heat (0 = none), and on the day
+    crateDays: 5, farrowDay: true,        // crate reminder days before farrowing (0 = none), and on the due date
+    parasailAge: 10, parasailOn: true,
+    vaccAge: 21, vaccOn: true,
+    weanAge: 21, weanOn: true,
+    jobsOn: true                          // notify when someone adds a job
+  };
+  var S = {};
+  function ageText(d) { return d >= 14 && d % 7 === 0 ? (d / 7) + ' weeks old' : d + ' days old'; }
+  function hourLabel(h) { return (h % 12 || 12) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function applySettings() {
+    TASKS.forEach(function (t) { t.day = S[t.k + 'Age']; t.age = ageText(t.day); });
+    var intro = document.getElementById('vaccIntro');
+    if (intro) intro.textContent = 'Each litter with a farrowing date gets three jobs: Parasail at ' + TASKS[0].age + ', vaccinations at ' + TASKS[1].age + ' and weaning at ' + TASKS[2].age + '. Tap a job to mark it done. You can change these ages in Options, Notification settings.';
+  }
+  function loadSettings() {
+    var got = {};
+    try { got = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) {}
+    S = {};
+    Object.keys(SET_DEFAULTS).forEach(function (k) {
+      S[k] = got[k] !== undefined && typeof got[k] === typeof SET_DEFAULTS[k] ? got[k] : SET_DEFAULTS[k];
+    });
+    applySettings();
+  }
+  function saveSettings() {
+    try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {}
+    applySettings();
+  }
+
   function taskDone(l, k) { return k === 'wean' ? (l.weaned || '') : ((l.done && l.done[k]) || ''); }
   function litterTasks() {
     var out = [];
@@ -1727,7 +1867,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var done = o.farrowedOn, left = daysUntil(o.due);
     return lineRow(
       [o.sow, o.bred.boar, done ? 'Farrowed ' + dateShort(done) : dateShort(o.due)],
-      done ? 'Bred ' + shortDate(o.bred.date) : dueText(o.due) + ' \u00B7 bred ' + shortDate(o.bred.date) + (left <= 5 ? ' \u00B7 crate her' : ''),
+      done ? 'Bred ' + shortDate(o.bred.date) : dueText(o.due) + ' \u00B7 bred ' + shortDate(o.bred.date) + (S.crateDays && left <= S.crateDays ? ' \u00B7 crate her' : ''),
       done ? 'done' : left < 0 ? 'late' : left <= 1 ? 'soon' : '',
       function () { openFarrow(o); });
   }
@@ -1776,6 +1916,122 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('fDue').focus();
   });
 
+  /* ---------- Jobs: a shared list of farm tasks ---------- */
+  // With Sharing on, a job added on one phone goes to every phone on the farm,
+  // and the service sends those phones a notification.
+  function farmJobsOpen() {
+    return data.jobs.filter(function (j) { return !j.done; }).sort(function (a, b) {
+      var da = a.due || '9999', db = b.due || '9999';
+      return da < db ? -1 : da > db ? 1 : a.created - b.created;
+    });
+  }
+  function farmJobsDone() {
+    return data.jobs.filter(function (j) { return j.done; }).sort(function (a, b) { return a.done < b.done ? 1 : a.done > b.done ? -1 : b.updated - a.updated; });
+  }
+  function makeJobRow(j) {
+    var left = j.due ? daysUntil(j.due) : null;
+    var li = el('li');
+    var b = el('button', 'row plain' + (j.done ? ' done' : left !== null && left < 0 ? ' late' : left !== null && left <= 1 ? ' soon' : ''));
+    b.type = 'button';
+    var who = el('span', 'who');
+    who.appendChild(el('b', '', j.text));
+    var sub = [j.who ? 'For ' + j.who : '', j.by ? 'Added by ' + j.by : ''].filter(function (x) { return x; }).join(' · ');
+    if (sub) who.appendChild(el('small', '', sub));
+    b.appendChild(who);
+    var when = el('span', 'when');
+    if (j.done) { when.appendChild(el('b', '', 'Done')); when.appendChild(document.createTextNode(shortDate(j.done))); }
+    else if (j.due) {
+      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(j.due)));
+      when.appendChild(document.createTextNode(dueText(j.due)));
+    } else when.appendChild(el('b', '', 'No date'));
+    b.appendChild(when);
+    b.addEventListener('click', function () { openJob(j); });
+    li.appendChild(b);
+    return li;
+  }
+  function renderJobs(q) {
+    function match(j) { return !q || key(j.text + ' ' + (j.who || '') + ' ' + (j.by || '')).indexOf(q) !== -1; }
+    var open = farmJobsOpen().filter(match), done = farmJobsDone().filter(match);
+    $('jobsTodo').textContent = ''; $('jobsDone').textContent = '';
+    open.forEach(function (j) { $('jobsTodo').appendChild(makeJobRow(j)); });
+    done.forEach(function (j) { $('jobsDone').appendChild(makeJobRow(j)); });
+    $('jobsTodoNone').hidden = open.length > 0;
+    $('jobsDoneNone').hidden = done.length > 0;
+    $('jobsDoneHead').hidden = !done.length;
+    $('jobsShareNote').hidden = !!share;
+  }
+  var editingJob = null, jobArmed = false, jobArmTimer;
+  function disarmJobDelete() {
+    jobArmed = false; clearTimeout(jobArmTimer);
+    $('jDelete').classList.remove('armed');
+    $('jDelete').textContent = 'Delete this job';
+  }
+  function openJob(j) {
+    editingJob = j && j.id ? j : null;
+    $('jobTitle').textContent = editingJob ? 'Job' : 'New job';
+    $('jText').value = j ? j.text : '';
+    $('jDue').value = j && j.due ? j.due : '';
+    $('jWho').value = j && j.who ? j.who : '';
+    $('jText').classList.remove('missing');
+    $('jInfo').hidden = !editingJob;
+    $('jInfo').textContent = editingJob ? 'Added' + (editingJob.by ? ' by ' + editingJob.by : '') + ' on ' + niceDate(toISO(new Date(editingJob.created))) + '.' + (editingJob.done ? ' Done ' + niceDate(editingJob.done) + '.' : '') : '';
+    $('jDone').hidden = !editingJob;
+    $('jDone').textContent = editingJob && editingJob.done ? 'Mark not done' : 'Mark done';
+    $('jDelete').hidden = !editingJob;
+    $('jSave').textContent = editingJob ? 'Save' : 'Add job';
+    disarmJobDelete();
+    $('jobSheet').hidden = false;
+    $('jobSheet').scrollTop = 0;
+  }
+  function closeJob() { $('jobSheet').hidden = true; editingJob = null; }
+  $('jCancel').addEventListener('click', closeJob);
+  $('manualJobBtn').addEventListener('click', function () { openJob(null); setTimeout(function () { $('jText').focus(); }, 60); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-jday]'), function (c) {
+    c.addEventListener('click', function () {
+      var v = c.getAttribute('data-jday');
+      $('jDue').value = v === '' ? '' : toISO(addDays(new Date(), +v));
+    });
+  });
+  $('jobForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = tidy($('jText').value).slice(0, 200);
+    $('jText').classList.toggle('missing', !text);
+    if (!text) { toast('Type the job first'); $('jText').focus(); return; }
+    var now = Date.now(), j = editingJob, isNew = !j;
+    if (isNew) { j = { id: newId(), kind: 'job', by: S.name, done: '', created: now }; data.jobs.push(j); }
+    j.text = text;
+    j.due = $('jDue').value || '';
+    j.who = tidy($('jWho').value).slice(0, 40);
+    j.updated = now;
+    var ok = save();
+    closeJob();
+    render();
+    if (ok) { flashSaved(); toast(isNew ? (share ? 'Job added and sent to the farm' : 'Job added') : 'Job saved'); }
+  });
+  $('jDone').addEventListener('click', function () {
+    var j = editingJob;
+    if (!j) return;
+    j.done = j.done ? '' : toISO(new Date());
+    j.updated = Date.now();
+    save(); closeJob(); render();
+    if (j.done) flashSaved();
+    toast(j.done ? 'Job done' : 'Marked not done');
+  });
+  $('jDelete').addEventListener('click', function () {
+    if (!editingJob) return;
+    if (!jobArmed) {
+      jobArmed = true;
+      $('jDelete').classList.add('armed');
+      $('jDelete').textContent = 'Tap again to delete';
+      jobArmTimer = setTimeout(disarmJobDelete, 4000);
+      return;
+    }
+    var id = editingJob.id;
+    data.jobs = data.jobs.filter(function (x) { return x.id !== id; });
+    data.gone.push({ id: id, updated: Date.now() });
+    save(); closeJob(); render(); toast('Deleted');
+  });
+
   /* ---------- Tapped an entry in a main list: edit it, or open the sow ---------- */
   var chosen = null;
   function openChoice(r) {
@@ -1802,7 +2058,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   // Which screen is showing: home, breeding, heat or due (Coming in)
   var tab = 'home';
-  var TITLES = { breeding: 'Breeding', heat: 'Heat', due: 'Heat', litters: 'Litters', vacc: 'Vaccines', farrow: 'Breeding' };   // Farrowing is a switch inside Breeding; Coming in is a switch inside Heat
+  var TITLES = { jobs: 'Jobs', breeding: 'Breeding', heat: 'Heat', due: 'Heat', litters: 'Litters', vacc: 'Vaccines', farrow: 'Breeding' };   // Farrowing is a switch inside Breeding; Coming in is a switch inside Heat
   function setTab(t) {
     if (currentSow != null) closeSow();
     closeDrawer();
@@ -1824,7 +2080,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('swHeat').addEventListener('click', function () { if (tab !== 'heat') setTab('heat'); });
   $('swDue').addEventListener('click', function () { if (tab !== 'due') setTab('due'); });
   // Options side bar on Home: archives, backup, sharing and reminders
-  var PANEL_TITLES = { backup: 'Backup', sharing: 'Sharing', reminders: 'Reminders' };
+  var PANEL_TITLES = { backup: 'Backup', sharing: 'Sharing', reminders: 'Reminders', settings: 'Notification settings' };
   function showPanel(name) {
     $('optMenu').hidden = !!name;
     Object.keys(PANEL_TITLES).forEach(function (k) { $('panel-' + k).hidden = k !== name; });
@@ -1835,6 +2091,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (name === 'backup') showLastBackup();
     if (name === 'sharing') showShareState();
     if (name === 'reminders') showPushState();
+    if (name === 'settings') showSettings();
     if (!name) updateMenuNotes();
   }
   function updateMenuNotes() {
@@ -1845,6 +2102,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var pushNote = 'Notifications and calendar.';
     if (pushReady() && Notification.permission === 'granted') pushNote = 'Notifications on. Calendar.';
     $('menuReminders').textContent = pushNote;
+    $('menuSettings').textContent = 'At ' + hourLabel(S.hour) + '. Choose what you are told about.';
   }
   Array.prototype.forEach.call(document.querySelectorAll('.menuitem'), function (b) {
     b.addEventListener('click', function () {
@@ -1882,7 +2140,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var q = key(searchEl.value);
     function match(r) { return !q || key(r.sow).indexOf(q) !== -1; }
     function matchLitter(l) { return !q || key(l.num + ' ' + pedigree(l)).indexOf(q) !== -1; }
-    var isLitters = tab === 'litters', isVacc = tab === 'vacc', isFarrow = tab === 'farrow';
+    var isLitters = tab === 'litters', isVacc = tab === 'vacc', isFarrow = tab === 'farrow', isJobs = tab === 'jobs';
     var jobs = litterTasks();
     var jobsOpen = jobs.filter(function (x) { return !x.done; });
     var soonT = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 1; }).length;
@@ -1916,6 +2174,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('manualBtn').hidden = tab !== 'breeding';
     $('manualHeatBtn').hidden = tab !== 'heat';
     $('manualLitterBtn').hidden = !isLitters;
+    $('manualJobBtn').hidden = !isJobs;
+    $('jobsView').hidden = !isJobs;
+    if (isJobs) renderJobs(q);
     $('optBtn').hidden = !(tab === 'breeding' || tab === 'heat' || isLitters || isFarrow);
     $('farrowAddBtn').hidden = !isFarrow;
     $('breedSwitch').hidden = !(tab === 'breeding' || isFarrow);
@@ -1949,8 +2210,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('archCount').textContent = data.archives.length
       ? plural(data.archives.length, 'archive') + ' saved.'
       : 'Finished seasons you have put away.';
-    searchEl.placeholder = isLitters || isVacc ? 'Find a litter, sire or dam' : 'Find a sow';
-    listEl.hidden = isDue || isHome || isVacc || isFarrow;
+    searchEl.placeholder = isJobs ? 'Find a job' : isLitters || isVacc ? 'Find a litter, sire or dam' : 'Find a sow';
+    listEl.hidden = isDue || isHome || isVacc || isFarrow || isJobs;
     $('vaccView').hidden = !isVacc;
     if (isVacc) {
       var mt = function (x) { return matchLitter(x.l); };
@@ -1979,7 +2240,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       rows = all.filter(matchLitter);
       rows.forEach(function (l) { listEl.appendChild(makeLitterRow(l)); });
     } else {
-      all = isHome || isVacc || isFarrow ? [] : sorted(tab === 'heat' ? data.heats : data.breedings);
+      all = isHome || isVacc || isFarrow || isJobs ? [] : sorted(tab === 'heat' ? data.heats : data.breedings);
       rows = all.filter(match);
       rows.forEach(function (r) {
         listEl.appendChild(tab === 'breeding'
@@ -1994,7 +2255,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('nomatch').hidden = !(!isDue && all.length > 0 && rows.length === 0);
     var nb = data.breedings.length, nh = data.heats.length;
     var nDue = due.heat.length;   // Coming in is heat only; sows due to farrow are on the Farrowing screen
-    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? nDue + ' due' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? jobsOpen.length + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
+    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? nDue + ' due' : isJobs ? farmJobsOpen().length + ' to do' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? jobsOpen.length + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
     $('navBadge').hidden = !nDue;
     $('navBadge').textContent = nDue;
     $('navBadgeF').hidden = !due.farrow.length;
@@ -2003,6 +2264,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var nJobs = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; }).length;
     $('navBadgeV').hidden = !nJobs;
     $('navBadgeV').textContent = nJobs;
+    var jobsNow = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length;
+    $('navBadgeJ').hidden = !jobsNow;
+    $('navBadgeJ').textContent = jobsNow;
     fitLines();
   }
   searchEl.addEventListener('input', render);
@@ -2242,7 +2506,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Parasail given', 'Vaccinated', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive'];
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Parasail given', 'Vaccinated', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Job', 'For', 'Added by', 'Job done'];
   function csvCell(v) {
     v = String(v == null ? '' : v);
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
@@ -2273,6 +2537,17 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (a.tab === 'farrow') return;   // those breedings are already listed; the Farrowing archive column marks them
       archiveItems(a).forEach(function (r) { rows.push(csvRow(r, a.name)); });
     });
+    data.jobs.forEach(function (j) {
+      var row = CSV_HEAD.map(function () { return ''; });
+      row[CSV_HEAD.indexOf('Type')] = 'Job';
+      row[CSV_HEAD.indexOf('Date')] = j.due || '';
+      row[CSV_HEAD.indexOf('Job')] = j.text;
+      row[CSV_HEAD.indexOf('For')] = j.who || '';
+      row[CSV_HEAD.indexOf('Added by')] = j.by || '';
+      row[CSV_HEAD.indexOf('Job done')] = j.done || '';
+      rows.push(row);
+    });
+    rows.forEach(function (r) { while (r.length < CSV_HEAD.length) r.push(''); });
     return '﻿' + [CSV_HEAD].concat(rows).map(function (r) { return r.map(csvCell).join(','); }).join('\r\n') + '\r\n';
   }
   function parseCSV(text) {
@@ -2337,6 +2612,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     }
     rows.slice(1).forEach(function (r) {
       var sow = tidy(get(r, 'Sow')), date = readDate(get(r, 'Date')), type = key(get(r, 'Type')), archName = tidy(get(r, 'Archive')), rec;
+      if (type === 'job') {
+        var job = { kind: 'job', text: tidy(get(r, 'Job')).slice(0, 200), due: readDate(get(r, 'Date')), who: tidy(get(r, 'For')), by: tidy(get(r, 'Added by')), done: readDate(get(r, 'Job done')) };
+        if (!job.text) { bad++; return; }
+        if (data.jobs.some(function (o) { return key(o.text) === key(job.text) && (o.due || '') === job.due; })) { skipped++; return; }
+        job.id = newId(); job.created = stamp++; job.updated = job.created;
+        data.jobs.push(job); added++;
+        return;
+      }
       if (type === 'litter') {
         var oldLine = head.indexOf('dam breeding') >= 0 ? tidy(String(r[head.indexOf('dam breeding')] || '')) : '';   // files from version 10
         var lit = { kind: 'litter', num: tidy(get(r, 'Litter number')), sire: tidy(get(r, 'Boar')), dam: tidy(sow + ' ' + oldLine), line: '', males: count(get(r, 'Males')), females: count(get(r, 'Females')), date: date, notes: tidy(get(r, 'Notes')),
@@ -2387,18 +2670,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         'SUMMARY:' + icsText(title),
         'DESCRIPTION:' + icsText(note),
         'TRANSP:TRANSPARENT',
-        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(title), 'TRIGGER:PT8H', 'END:VALARM',
+        'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(title), 'TRIGGER:PT' + S.hour + 'H', 'END:VALARM',
         'END:VEVENT');
     }
-    outlook().forEach(function (o) {
-      var bredNote = o.bred ? 'Bred ' + niceDate(o.bred.date) + ' to ' + o.bred.boar + '.' : 'Not bred. Last heat ' + niceDate(o.lastHeat) + '.';
-      if (!o.farrowedOn) add('heat', o, o.nextHeat, o.sow + ' due back in heat' + (o.bred ? ' (bred to ' + o.bred.boar + ')' : ''), bredNote + ' 21 days after her last heat.');
-      if (o.farrow) add('farrow', o, o.farrow, o.sow + ' due to farrow', bredNote + ' 114 days after breeding.');
-      if (!o.farrowedOn) add('heat5', o, plusDays(o.nextHeat, -5), o.sow + ' due back in heat in 5 days', 'Expected ' + niceDate(o.nextHeat) + '. ' + bredNote);
-      if (o.farrow) add('crate', o, plusDays(o.farrow, -5), 'Put ' + o.sow + ' in a crate', 'Due to farrow ' + niceDate(o.farrow) + ', in 5 days. ' + bredNote);
-    });
-    openTasks().forEach(function (x) {
-      add(x.t.k, { sow: 'litter-' + x.l.id }, x.due, 'Litter ' + x.l.num + ': ' + x.t.label.toLowerCase(), pedigree(x.l) + '. ' + x.t.age + ', farrowed ' + niceDate(x.l.date) + '.');
+    reminderList().forEach(function (x) {
+      var h = 0;
+      for (var i = 0; i < x.title.length; i++) h = (h * 31 + x.title.charCodeAt(i)) >>> 0;
+      add('r' + h.toString(36), { sow: '' }, x.date, x.title, x.body);
     });
     lines.push('END:VCALENDAR');
     return { text: lines.join('\r\n') + '\r\n', count: count };
@@ -2468,28 +2746,30 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   /* ---------- Notifications from the app ---------- */
   // Address of the notification service. Left empty until the service is running.
   var PUSH_URL = 'https://sow-tracker.carsonowens24.workers.dev';
-  var REMIND_HOUR = 8;   // 8 AM, phone's local time
-  var EARLY_DAYS = 5;    // extra heads-up this many days before a sow is due back in heat or due to farrow
+  // The time of day and how far ahead each reminder comes are in Notification settings (S).
+  var myEndpoint = '';   // this phone's notification address, so a job it adds is not sent back to it
 
   // What is due and when. The details stay on the phone; only the dates are sent to the service.
   function reminderList() {
     var out = [];
     outlook().forEach(function (o) {
       var how = o.bred ? 'Bred to ' + o.bred.boar + ' on ' + shortDate(o.bred.date) : 'Not bred. Last heat ' + shortDate(o.lastHeat);
-      if (!o.farrowedOn && daysUntil(o.nextHeat) >= 0) out.push({ date: o.nextHeat, title: o.sow + ' due back in heat', body: how });
-      if (o.farrow && daysUntil(o.farrow) >= 0) out.push({ date: o.farrow, title: o.sow + ' due to farrow', body: how });
-      // Added heads-up, 5 days ahead of each of the two above
-      var heatEarly = plusDays(o.nextHeat, -EARLY_DAYS);
-      if (!o.farrowedOn && daysUntil(heatEarly) >= 0) out.push({ date: heatEarly, title: o.sow + ' due back in heat in ' + EARLY_DAYS + ' days', body: 'Expected ' + niceDate(o.nextHeat) + '. ' + how });
-      if (o.farrow) {
-        var crateDay = plusDays(o.farrow, -EARLY_DAYS);
-        if (daysUntil(crateDay) >= 0) out.push({ date: crateDay, title: 'Put ' + o.sow + ' in a crate', body: 'Due to farrow ' + niceDate(o.farrow) + ', in ' + EARLY_DAYS + ' days. ' + how });
+      if (S.heatDay && !o.farrowedOn && daysUntil(o.nextHeat) >= 0) out.push({ date: o.nextHeat, title: o.sow + ' due back in heat', body: how });
+      if (S.farrowDay && o.farrow && daysUntil(o.farrow) >= 0) out.push({ date: o.farrow, title: o.sow + ' due to farrow', body: how });
+      // Heads-up before each of the two above, as many days ahead as this person chose
+      if (S.heatEarly && !o.farrowedOn) {
+        var heatEarly = plusDays(o.nextHeat, -S.heatEarly);
+        if (daysUntil(heatEarly) >= 0) out.push({ date: heatEarly, title: o.sow + ' due back in heat in ' + plural(S.heatEarly, 'day'), body: 'Expected ' + niceDate(o.nextHeat) + '. ' + how });
+      }
+      if (S.crateDays && o.farrow) {
+        var crateDay = plusDays(o.farrow, -S.crateDays);
+        if (daysUntil(crateDay) >= 0) out.push({ date: crateDay, title: 'Put ' + o.sow + ' in a crate', body: 'Due to farrow ' + niceDate(o.farrow) + ', in ' + plural(S.crateDays, 'day') + '. ' + how });
       }
     });
     // Litter jobs: one reminder per litter per day, e.g. "Litter 1: vaccinations and wean"
     var byDay = {};
     openTasks().forEach(function (x) {
-      if (daysUntil(x.due) < 0) return;
+      if (daysUntil(x.due) < 0 || !S[x.t.k + 'On']) return;
       var k = x.l.id + '|' + x.due;
       if (!byDay[k]) byDay[k] = { l: x.l, due: x.due, labels: [], age: x.t.age };
       byDay[k].labels.push(x.t.label.toLowerCase());
@@ -2514,14 +2794,19 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (!pushReady()) return Promise.resolve();
     var list = reminderList();
     var keep = caches.open('sow-tracker-data').then(function (c) {
-      return c.put(new URL('reminders.json', location.href).href, new Response(JSON.stringify(list), { headers: { 'Content-Type': 'application/json' } }));
+      var json = { headers: { 'Content-Type': 'application/json' } };
+      return Promise.all([
+        c.put(new URL('reminders.json', location.href).href, new Response(JSON.stringify(list), json)),
+        c.put(new URL('config.json', location.href).href, new Response(JSON.stringify({ url: PUSH_URL }), json))
+      ]);
     });
     return keep.then(getSub).then(function (sub) {
       if (!sub) return;
       var dates = list.map(function (x) { return x.date; });
       var tz = 'America/Chicago';
       try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
-      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: REMIND_HOUR });
+      myEndpoint = sub.endpoint;
+      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farm: share ? share.code : '', jobs: S.jobsOn });
     }).catch(function () {});   // no signal: it will try again on the next save or open
   }
   function keyBytes(b64) {
@@ -2531,6 +2816,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     return out;
   }
   function showPushState() {
+    $('calHint').textContent = 'Makes a calendar file with the reminders you picked in Notification settings, each with an alert at ' + hourLabel(S.hour) + '.';
     var box = $('pushBox');
     if (!PUSH_URL) { box.hidden = true; return; }
     box.hidden = false;
@@ -2548,8 +2834,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       $('pushInfo').hidden = !on;
       if (on) showPushInfo(sub);
       $('pushNote').textContent = on
-        ? 'On. You get one notification at 8 AM on any day something is due: a sow back in heat or due to farrow, a 5-day heads-up for either, or a litter job.'
-        : 'Get a notification at 8 AM on the day a sow is due, even when the app is closed.';
+        ? 'On. Reminders come at ' + hourLabel(S.hour) + ' for what you picked in Notification settings' + (S.jobsOn ? ', and new jobs come straight away.' : '.')
+        : 'Get a notification at ' + hourLabel(S.hour) + ' on the day something is due, even when the app is closed.';
     }).catch(function () {});
   }
   // Plain-language readout of what the notification service has on file for this phone
@@ -2560,9 +2846,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (!r.found) { box.textContent = 'This phone is not registered with the notification service. Turn notifications off, then on again.'; return; }
       var parts = [];
       if (r.sentToday) parts.push('Today\u2019s reminder was sent.');
-      else if (r.dueToday) parts.push(r.hourNow < r.hour ? 'Something is due today. The reminder will arrive at ' + r.hour + ' AM.' : 'Something is due today. The reminder will arrive at the next hourly check, on the hour.');
+      else if (r.dueToday) parts.push(r.hourNow < r.hour ? 'Something is due today. The reminder will arrive at ' + hourLabel(r.hour) + '.' : 'Something is due today. The reminder will arrive at the next hourly check, on the hour.');
       if (r.count && !(r.dueToday && r.count === 1)) {
-        var nextDay = r.dueToday ? '' : 'Next reminder: ' + niceDate(r.next) + ' at ' + r.hour + ' AM. ';
+        var nextDay = r.dueToday ? '' : 'Next reminder: ' + niceDate(r.next) + ' at ' + hourLabel(r.hour) + '. ';
         parts.push(nextDay + plural(r.count, 'reminder date') + ' on file.');
       }
       if (!r.count) parts.push('No reminder dates on file yet. They are added when a sow or litter has something coming due.');
@@ -2611,9 +2897,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function loadShare() {
     try { share = JSON.parse(localStorage.getItem(SHARE_KEY) || 'null'); } catch (e) { share = null; }
     if (share && !share.code) share = null;
+    lastShareCode = share ? share.code : '';
   }
+  var lastShareCode = null;
   function saveShare() {
     try { if (share) localStorage.setItem(SHARE_KEY, JSON.stringify(share)); else localStorage.removeItem(SHARE_KEY); } catch (e) {}
+    var code = share ? share.code : '';
+    if (lastShareCode !== null && code !== lastShareCode && typeof syncPushSoon === 'function') syncPushSoon();   // tell the service which farm this phone is on
+    lastShareCode = code;
   }
   function stampOf(r) { return r.updated || r.created || 0; }
   function newCode() {
@@ -2633,7 +2924,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   var shareTimer;
   function shareSoon() { clearTimeout(shareTimer); shareTimer = setTimeout(syncShare, 1500); }
-  function busyEditing() { return !$('sheet').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden; }
+  function busyEditing() { return !$('sheet').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden; }
 
   // Take what the service sent and fold it into this phone's copy. Newest change wins.
   function applyShared(records) {
@@ -2646,11 +2937,12 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (!have || stampOf(r) > stampOf(have)) { mine[r.id] = r; changed = true; }
     });
     if (!changed) return false;
-    data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = [];
+    data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = []; data.jobs = [];
     Object.keys(mine).forEach(function (id) {
       var r = mine[id];
       if (r.deleted) data.gone.push({ id: r.id, updated: r.updated });
       else if (r.kind === 'archive') data.archives.push(r);
+      else if (r.kind === 'job') data.jobs.push(r);
       else if (r.arch) data.archived.push(r);
       else if (r.kind === 'litter') { if (r.line) { r.dam = tidy(r.dam + ' ' + r.line); r.line = ''; } data.litters.push(r); }
       else if (isHeat(r)) data.heats.push(r);
@@ -2663,7 +2955,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (busyEditing()) { shareSoon(); return Promise.resolve(false); }
     shareBusy = true;
     var seqAtStart = shareSeq;
-    var body = { code: share.code, ver: share.ver || 0 };
+    var body = { code: share.code, ver: share.ver || 0, endpoint: myEndpoint };
     if (share.dirty || !share.ver) {
       body.records = allRecords().map(function (r) { if (!r.updated) r.updated = r.created || 1; return r; })
         .concat((data.gone || []).map(function (g) { return { id: g.id, deleted: true, updated: g.updated }; }));
@@ -2745,14 +3037,92 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) syncShare(); });
   setInterval(function () { if (!document.hidden) { syncShare(); showShareState(); } }, 120000);
 
+  /* ---------- Notification settings screen (in Options) ---------- */
+  var YES_NO = [[1, 'Remind me'], [0, 'Don’t remind me']];
+  function fillSelect(id, opts, value) {
+    var sel = $(id);
+    sel.textContent = '';
+    opts.forEach(function (o) {
+      var op = document.createElement('option');
+      op.value = String(o[0]);
+      op.textContent = o[1];
+      sel.appendChild(op);
+    });
+    sel.value = String(value);
+  }
+  function range(from, to, label) { var out = []; for (var i = from; i <= to; i++) out.push([i, label(i)]); return out; }
+  function showSettings() {
+    $('setName').value = S.name;
+    fillSelect('setHour', range(4, 22, hourLabel), S.hour);
+    fillSelect('setHeatEarly', [[0, 'No heads-up']].concat(range(1, 10, function (d) { return plural(d, 'day') + ' before'; })), S.heatEarly);
+    fillSelect('setHeatDay', YES_NO, S.heatDay ? 1 : 0);
+    fillSelect('setCrate', [[0, 'No crate reminder']].concat(range(1, 14, function (d) { return plural(d, 'day') + ' before farrowing'; })), S.crateDays);
+    fillSelect('setFarrowDay', YES_NO, S.farrowDay ? 1 : 0);
+    TASKS.forEach(function (t) {
+      fillSelect('setAge-' + t.k, range(1, 56, ageText), S[t.k + 'Age']);
+      fillSelect('setOn-' + t.k, YES_NO, S[t.k + 'On'] ? 1 : 0);
+    });
+    fillSelect('setJobs', [[1, 'Notify me'], [0, 'Don’t notify me']], S.jobsOn ? 1 : 0);
+    disarmReset();
+  }
+  function settingChanged() {
+    saveSettings();
+    render();
+    syncPushSoon();
+    showPushState();
+    toast('Saved');
+  }
+  function bindSelect(id, field, isBool) {
+    $(id).addEventListener('change', function () {
+      var v = parseInt($(id).value, 10);
+      S[field] = isBool ? v === 1 : v;
+      settingChanged();
+    });
+  }
+  bindSelect('setHour', 'hour');
+  bindSelect('setHeatEarly', 'heatEarly');
+  bindSelect('setHeatDay', 'heatDay', true);
+  bindSelect('setCrate', 'crateDays');
+  bindSelect('setFarrowDay', 'farrowDay', true);
+  TASKS.forEach(function (t) { bindSelect('setAge-' + t.k, t.k + 'Age'); bindSelect('setOn-' + t.k, t.k + 'On', true); });
+  bindSelect('setJobs', 'jobsOn', true);
+  $('setName').addEventListener('change', function () {
+    S.name = tidy($('setName').value).slice(0, 40);
+    $('setName').value = S.name;
+    saveSettings();
+    toast('Saved');
+  });
+  var resetArmed = false, resetTimer;
+  function disarmReset() {
+    resetArmed = false; clearTimeout(resetTimer);
+    $('setReset').classList.remove('armed');
+    $('setReset').textContent = 'Go back to the standard settings';
+  }
+  $('setReset').addEventListener('click', function () {
+    if (!resetArmed) {
+      resetArmed = true;
+      $('setReset').classList.add('armed');
+      $('setReset').textContent = 'Tap again to reset';
+      resetTimer = setTimeout(disarmReset, 4000);
+      return;
+    }
+    var name = S.name;
+    S = JSON.parse(JSON.stringify(SET_DEFAULTS));
+    S.name = name;
+    showSettings();
+    settingChanged();
+  });
+  $('openSettingsBtn').addEventListener('click', function () { showPanel('settings'); });
+
   /* ---------- Start ---------- */
+  loadSettings();
   load();
+  loadShare();
   setStatus(HINT);
   render();
   showLastBackup();
   showPushState();
   syncPush();
-  loadShare();
   showShareState();
   syncShare();
   if (!storageOK) toast('This browser is not saving data. Turn off Private Browsing.');

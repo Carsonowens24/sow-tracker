@@ -4,15 +4,26 @@ A phone app for logging sow breedings on a hog operation. It is a web page you a
 
 ## What it does
 
-The app has five screens. Switch between them with the bar at the bottom.
+The app has six screens. Switch between them with the bar at the bottom.
 
-- **Home:** the farm logo and the microphone. The **Options** button at the top opens a side bar with four labels: **Archives**, **Backup**, **Sharing** and **Reminders**. Tap a label to open that section, and **Back** to return to the list.
+- **Home:** the farm logo and the microphone. The **Options** button at the top opens a side bar with five labels: **Archives**, **Backup**, **Sharing**, **Notification settings** and **Reminders**. Tap a label to open that section, and **Back** to return to the list.
 - **Breeding:** has a switch at the top between **Breedings** and **Farrowing**. Breedings lists every breeding, newest first, each written on one line as Dam – Boar – Date bred, with an **Add breeding** button.
 - **Heat:** has a switch at the top between **Heat records** and **Coming in**. Heat records lists every heat record, with an **Add heat** button.
 - **Coming in** (the second half of the Heat screen): sows due back in heat.
 - **Farrowing** (the second half of the Breeding screen): every bred sow with her due date (114 days after breeding), soonest first. Each line is written as Dam – Boar – Due date. Overdue sows are outlined in red, and sows due today or tomorrow in orange. Tap a sow when she farrows and tap **Mark farrowed** to record the date; she moves to the **Farrowed** list and drops off Coming in. **Add a sow by due date** lets you enter a sow you only know the due date for: type the due date and the app fills in the date bred. By voice, say "Sow 118 is due November 16th bred to Hang Time".
 - **Vaccines:** jobs that come due as each litter gets older, counted from its farrowing date: **Parasail** at 10 days old, then **Vaccinations** and **Wean** at 3 weeks old. Overdue jobs are outlined in red and jobs due today or tomorrow in orange. Tap a job to mark it done with the date; for weaning you can also enter the number weaned. Jobs due show in the yellow bar on Home, in notifications (if turned on), and in calendar reminders. A litter needs a farrowing date to get jobs.
 - **Litters:** a numbered list of litters with each one's pedigree, for example "1  Hang Time × 10-7 QF". Tap a litter to see everything about it (number, sire, dam, number of males and females, farrowing date and notes), and tap **Edit litter** to change it. Add one with **Add litter**, or tap a sow on the Farrowing side of the Breeding screen and choose **Add a litter from this breeding**. Litters are included in the spreadsheet export, restore, and sharing.
+- **Jobs:** a to-do list for the farm. Tap **Add job**, type the job, and optionally pick a do-by date and who it is for. Tap a job to mark it done, edit it or delete it. With **Sharing** on, a job added on one phone shows up on every phone on the farm, and each of those phones gets a notification ("New job: ...") right away. The phone that added it is not notified.
+
+Notification settings (Options, then **Notification settings**). These are per phone, so each person sets their own:
+
+- **Your name**, shown as "Added by" on jobs you add.
+- **Notification time:** when the daily reminders arrive (4 AM to 10 PM).
+- **Coming back in heat:** a heads-up 1 to 10 days before (or none), and whether to be reminded on the day.
+- **Farrowing:** a crate reminder 1 to 14 days before (or none), and whether to be reminded on the due date.
+- **Litters:** the age for Parasail, vaccinations and weaning (this also sets the due dates on the Vaccines screen), and whether to be reminded of each.
+- **Jobs:** whether to be notified when someone adds a job.
+- **Go back to the standard settings** resets everything except your name.
 
 Archiving a finished season:
 
