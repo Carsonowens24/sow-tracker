@@ -15,6 +15,15 @@ The app has five screens. Switch between them with the bar at the bottom.
 - **Litters:** a numbered list of litters with each one's pedigree, for example "1  Hang Time × 10-7 QF". Tap a litter to see everything about it (number, sire, dam, number of males and females, farrowing date and notes), and tap **Edit litter** to change it. Add one with **Add litter**, or tap a sow on the Farrowing side of the Breeding screen and choose **Add a litter from this breeding**. Litters are included in the spreadsheet export, restore, and sharing.
 - **Jobs:** has a switch at the top between **Jobs** and **Vaccines**. The Jobs side is a to-do list for the farm, and also lists **Wean litter** jobs when each litter reaches weaning age (tap one to mark it weaned and enter the number weaned). Tap **Add job**, type the job, and optionally pick a do-by date and who it is for. Tap a job to mark it done, edit it or delete it. With **Sharing** on, a job added on one phone shows up on every phone on the farm, and each of those phones gets a notification ("New job: ...") right away. The phone that added it is not notified.
 
+My herd (Options, then **My herd**):
+
+- A list of every sow. Any sow you log a breeding, heat or litter for is added automatically, and **Add a sow** adds one by hand.
+- Each sow's page shows her last litter, number of litters, times bred, pigs born (and average litter size), pigs weaned, and her age if you enter when she was born.
+- **Money made:** tap **Add money made** to record an amount, what it was for, and the date (for example "$1,250 Champion gilt at county fair"). Her page adds them up. Tap an entry to change or delete it.
+- **Details:** status (in the herd, sold, culled or died), breed, birth date and notes. Sows no longer in the herd move to their own section at the bottom.
+- **Herd report:** for the last 6 months, last 12 months, this year or all time: sows in the herd, breedings, litters, pigs born and weaned, money made, the top earning sows, and sows with no litter in the last 6 months. A notification tells you when it is ready (every 6 months on Jan 1 and Jul 1 as standard; change it in Notification settings). Tapping that notification opens the report.
+- Archived seasons still count toward a sow's history. Sow details and money entries are backed up and shared like everything else.
+
 Notification settings (Options, then **Notification settings**). These are per phone, so each person sets their own:
 
 - **Your name**, shown as "Added by" on jobs you add.
@@ -22,6 +31,7 @@ Notification settings (Options, then **Notification settings**). These are per p
 - **Coming back in heat:** a heads-up 1 to 10 days before (or none), and whether to be reminded on the day.
 - **Farrowing:** a crate reminder 1 to 14 days before (or none), and whether to be reminded on the due date.
 - **Litters:** your own list of vaccinations. Tap **+ Add vaccination** for each one you use, type what it is (for example "Iron shot"), pick how old the pigs are when you give it, and whether to be reminded. **Remove** takes one off the list (tap twice). Weaning has its own age and reminder. The list sets the jobs and due dates on the Vaccines screen, and backups list every vaccination given by name.
+- **Herd report:** every 3 months, every 6 months, once a year, or never.
 - **Jobs:** whether to be notified when someone adds a job.
 - **Go back to the standard settings** resets everything except your name.
 

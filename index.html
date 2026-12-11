@@ -218,7 +218,10 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .drawerhead { flex-wrap: wrap; }
 .drawerhead h2 { font-size: 26px; order: 3; flex: 0 0 100%; }
 .drawerhead .btn { white-space: nowrap; padding: 0 16px; }
-#drawerClose { margin-left: auto; }
+#drawerClose, #herdClose { margin-left: auto; }
+.moneytotal { margin: 0; font-size: 32px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.moneytotal small { display: block; font-size: 15px; font-weight: 400; color: var(--muted); }
+.sheet .sheetbody h3 { margin: 10px 0 0; font-size: 19px; }
 .menu { display: flex; flex-direction: column; gap: 10px; }
 .menuitem { width: 100%; min-height: 76px; display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 18px; text-align: left; border-radius: 14px; border: 2px solid var(--line); background: var(--surface); }
 .menuitem .mtext { flex: 1; min-width: 0; }
@@ -473,6 +476,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <button type="button" class="btn go" id="sowAddBtn">Log breeding</button>
     <button type="button" class="btn go" id="sowHeatBtn">Log heat</button>
   </div>
+  <button type="button" class="btn wide" id="sowHerdBtn">Her herd page: litters and money made</button>
   <h2>History</h2>
   <p class="hint">Tap an entry to edit or delete it.</p>
   <ul class="list" id="sowList"></ul>
@@ -487,6 +491,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   </div>
   <section class="tools" id="tools" aria-label="Options">
     <div class="menu" id="optMenu">
+      <button type="button" class="menuitem" data-panel="herd">
+        <span class="mtext"><b>My herd</b><small id="menuHerd">Every sow, her litters and the money she has made.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
       <button type="button" class="menuitem" data-panel="archives">
         <span class="mtext"><b>Archives</b><small id="archCount">Finished seasons you have put away.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
@@ -569,6 +576,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
           <select id="setOn-wean" aria-label="Weaning reminder"></select>
         </div>
       </div>
+      <h3>Herd report</h3>
+      <div class="field">
+        <label for="setReport">Send me a herd report</label>
+        <select id="setReport"></select>
+      </div>
       <h3>Jobs</h3>
       <div class="field">
         <label for="setJobs">When someone adds a job</label>
@@ -589,7 +601,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 18</p>
+  <p class="version" id="version">Version 19</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -664,6 +676,112 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <button type="submit" class="btn go save" id="optArchive">Archive</button>
       <button type="button" class="btn" id="optSee">See archives</button>
       <button type="button" class="btn" id="optCancel">Cancel</button>
+    </div>
+  </form>
+</div>
+
+<div class="sheet" id="herdSheet" hidden>
+  <div class="sheetbody">
+    <div class="drawerhead">
+      <button type="button" class="btn" id="herdBack" hidden>&lsaquo; Back</button>
+      <h2 id="herdTitle">My herd</h2>
+      <button type="button" class="btn" id="herdClose">Close</button>
+    </div>
+    <div class="tools-group" id="herdList">
+      <div class="pair">
+        <button type="button" class="btn go" id="herdAddBtn">Add a sow</button>
+        <button type="button" class="btn go" id="herdReportBtn">Herd report</button>
+      </div>
+      <input type="search" id="herdSearch" placeholder="Find a sow" autocomplete="off" aria-label="Find a sow">
+      <p class="hint" id="herdSummary"></p>
+      <ul class="list" id="herdRows"></ul>
+      <p class="none" id="herdNone" hidden>No sows yet. Every sow you log a breeding, heat or litter for shows up here, or tap Add a sow.</p>
+      <h3 id="herdGoneHead" hidden>No longer in the herd</h3>
+      <ul class="list" id="herdGoneRows"></ul>
+    </div>
+    <div class="tools-group" id="herdSow" hidden>
+      <div class="dates" id="hsStats"></div>
+      <h3>Money made</h3>
+      <p class="moneytotal" id="hsMoney"></p>
+      <ul class="list" id="hsSales"></ul>
+      <button type="button" class="btn go wide" id="hsAddSale">Add money made</button>
+      <h3>Details</h3>
+      <div class="field">
+        <label for="hsStatus">Status</label>
+        <select id="hsStatus"></select>
+      </div>
+      <div class="field">
+        <label for="hsBreed">Breed</label>
+        <input type="text" id="hsBreed" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="For example: Duroc cross">
+      </div>
+      <div class="field">
+        <label for="hsBorn">Born</label>
+        <input type="date" id="hsBorn">
+      </div>
+      <div class="field">
+        <label for="hsNotes">Notes</label>
+        <input type="text" id="hsNotes" autocomplete="off" autocapitalize="sentences" maxlength="300">
+      </div>
+      <button type="button" class="btn wide" id="hsHistory">See her breeding history</button>
+      <button type="button" class="btn danger wide" id="hsDelete" hidden>Remove from the herd list</button>
+    </div>
+    <div class="tools-group" id="herdReport" hidden>
+      <div class="field">
+        <label for="hrPeriod">Report for</label>
+        <select id="hrPeriod">
+          <option value="6">The last 6 months</option>
+          <option value="12">The last 12 months</option>
+          <option value="year">This year</option>
+          <option value="all">All time</option>
+        </select>
+      </div>
+      <div id="hrBody" class="tools-group"></div>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="saleSheet" hidden>
+  <form id="saleForm" novalidate>
+    <h2 id="saleTitle">Money made</h2>
+    <p class="heard" id="saleSow"></p>
+    <div class="field">
+      <label for="saleAmount">Amount ($)</label>
+      <input type="text" id="saleAmount" inputmode="decimal" autocomplete="off" placeholder="0.00">
+    </div>
+    <div class="field">
+      <label for="saleNote">What for</label>
+      <input type="text" id="saleNote" autocomplete="off" autocapitalize="sentences" maxlength="120" placeholder="For example: 3 barrows sold at county show">
+    </div>
+    <div class="field">
+      <label for="saleDate">Date</label>
+      <input type="date" id="saleDate">
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn go save" id="saleSave">Save</button>
+      <button type="button" class="btn" id="saleCancel">Cancel</button>
+      <button type="button" class="btn danger" id="saleDelete" hidden>Delete this entry</button>
+    </div>
+  </form>
+</div>
+
+<div class="sheet" id="sowNewSheet" hidden>
+  <form id="sowNewForm" novalidate>
+    <h2>Add a sow</h2>
+    <div class="field">
+      <label for="snName">Sow (number, name or ear notch)</label>
+      <input type="text" id="snName" autocomplete="off" autocapitalize="words" maxlength="40">
+    </div>
+    <div class="field">
+      <label for="snBreed">Breed (optional)</label>
+      <input type="text" id="snBreed" autocomplete="off" autocapitalize="words" maxlength="40">
+    </div>
+    <div class="field">
+      <label for="snBorn">Born (optional)</label>
+      <input type="date" id="snBorn">
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn go save">Add sow</button>
+      <button type="button" class="btn" id="snCancel">Cancel</button>
     </div>
   </form>
 </div>
@@ -1056,7 +1174,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   /* ---------- Storage (stays on this phone) ---------- */
   var KEY = 'sowtracker.v1';
-  var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [] };
+  var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [] };
   var storageOK = true;
   function load() {
     try {
@@ -1068,6 +1186,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (!Array.isArray(data.gone)) data.gone = [];
     if (!Array.isArray(data.archives)) data.archives = [];   // named archives
     if (!Array.isArray(data.jobs)) data.jobs = [];           // the farm's job list
+    if (!Array.isArray(data.sows)) data.sows = [];           // herd details for each sow (breed, born, status)
+    if (!Array.isArray(data.sales)) data.sales = [];         // money each sow has made
     if (!Array.isArray(data.archived)) data.archived = [];   // the entries inside them
     if (typeof tidyLitters === 'function') tidyLitters();   // deleted entries, remembered so sharing does not bring them back
   }
@@ -1084,7 +1204,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function key(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   function isHeat(r) { return !!r.type; }
   function everything() { return data.breedings.concat(data.heats); }   // breedings and heat records
-  function allRecords() { return everything().concat(data.litters, data.archived, data.archives, data.jobs); }   // everything saved: for backup and sharing
+  function allRecords() { return everything().concat(data.litters, data.archived, data.archives, data.jobs, data.sows, data.sales); }   // everything saved: for backup and sharing
   // Reuse the spelling already on file, so "hang time" and "Hang Time" stay one boar.
   function matchKnown(value, field) {
     var k = key(value), all = field === 'sow' ? everything() : data.breedings;
@@ -1351,6 +1471,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('sowAddBtn').addEventListener('click', function () {
     openSheet('breeding', { sow: $('sowTag').textContent, boar: '', date: toISO(new Date()) }, null);
   });
+  $('sowHerdBtn').addEventListener('click', function () { if (currentSow != null) openHerdSow($('sowTag').textContent); });
   $('sowHeatBtn').addEventListener('click', function () {
     openSheet('heat', { sow: $('sowTag').textContent, type: '', date: toISO(new Date()) }, null);
   });
@@ -1543,7 +1664,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     // Each vaccination: a name, the pigs' age in days to give it, and whether to be reminded. As many as they like.
     vaccines: [{ id: 'parasail', name: 'Parasail', age: 10, on: true }, { id: 'vacc', name: 'Vaccinations', age: 21, on: true }],
     weanAge: 21, weanOn: true,
-    jobsOn: true                          // notify when someone adds a job
+    jobsOn: true,                         // notify when someone adds a job
+    reportEvery: 6                        // herd report every 3, 6 or 12 months (0 = off)
   };
   var S = {};
   function ageText(d) { return d >= 14 && d % 7 === 0 ? (d / 7) + ' weeks old' : d + ' days old'; }
@@ -2073,6 +2195,344 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     save(); closeJob(); render(); toast('Deleted');
   });
 
+  /* ---------- My herd: every sow, her litters, and the money she has made ---------- */
+  var SOW_STATUS = [['in', 'In the herd'], ['sold', 'Sold'], ['culled', 'Culled'], ['died', 'Died']];
+  function money(n) {
+    var v = Math.round((Number(n) || 0) * 100) / 100;
+    return '$' + v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  }
+  // History counts archived seasons too, so a sow's lifetime record stays whole.
+  function allBreedingsEver() { return data.breedings.concat(data.archived.filter(function (r) { return !r.kind && !isHeat(r); })); }
+  function allHeatsEver() { return data.heats.concat(data.archived.filter(function (r) { return !r.kind && isHeat(r); })); }
+  function allLittersEver() { return data.litters.concat(data.archived.filter(function (r) { return r.kind === 'litter'; })); }
+  // "10-7 QF" is a litter of sow "10-7"
+  function litterOf(l, name) { var d = key(l.dam), k = key(name); return d === k || d.indexOf(k + ' ') === 0; }
+  function profileOf(name) { var k = key(name); return data.sows.filter(function (p) { return key(p.name) === k; })[0] || null; }
+  function herdNames() {
+    var names = {};
+    data.sows.forEach(function (p) { names[key(p.name)] = p.name; });
+    allBreedingsEver().concat(allHeatsEver()).forEach(function (r) { if (!names[key(r.sow)]) names[key(r.sow)] = r.sow; });
+    data.sales.forEach(function (x) { if (!names[key(x.sow)]) names[key(x.sow)] = x.sow; });
+    return Object.keys(names).map(function (k) { return names[k]; });
+  }
+  function sowStats(name) {
+    var k = key(name), p = profileOf(name);
+    var bred = allBreedingsEver().filter(function (r) { return key(r.sow) === k; });
+    var litters = allLittersEver().filter(function (l) { return litterOf(l, name); });
+    var sales = data.sales.filter(function (x) { return key(x.sow) === k; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    var last = '';
+    litters.forEach(function (l) { if (l.date && l.date > last) last = l.date; });
+    bred.forEach(function (r) { if (r.farrowed && r.farrowed > last) last = r.farrowed; });
+    var born = 0, weaned = 0, counted = 0;
+    litters.forEach(function (l) {
+      var n = (Number(l.males) || 0) + (Number(l.females) || 0);
+      if (n) { born += n; counted++; }
+      weaned += Number(l.weanedCount) || 0;
+    });
+    var lastBred = bred.reduce(function (m, r) { return r.date > m ? r.date : m; }, '');
+    return {
+      name: name, profile: p, status: p && p.status ? p.status : 'in',
+      timesBred: bred.length, litters: litters.length, lastLitter: last, lastBred: lastBred,
+      pigsBorn: born, pigsWeaned: weaned, avgLitter: counted ? Math.round(born / counted * 10) / 10 : 0,
+      sales: sales, money: sales.reduce(function (t, x) { return t + (Number(x.amount) || 0); }, 0)
+    };
+  }
+  function monthsAgo(iso) {
+    var n = dayDiff(toISO(new Date()), iso);
+    if (n < 45) return agoText(iso).toLowerCase();
+    return Math.round(n / 30.4) + ' months ago';
+  }
+
+  var herdView = 'list', herdSowName = null;
+  function showHerdView(v) {
+    herdView = v;
+    $('herdList').hidden = v !== 'list';
+    $('herdSow').hidden = v !== 'sow';
+    $('herdReport').hidden = v !== 'report';
+    $('herdBack').hidden = v === 'list';
+    $('herdSheet').scrollTop = 0;
+  }
+  function openHerd() {
+    closeDrawer();
+    $('herdSheet').hidden = false;
+    renderHerdList();
+    showHerdView('list');
+  }
+  function closeHerd() { $('herdSheet').hidden = true; herdSowName = null; }
+  $('herdClose').addEventListener('click', closeHerd);
+  $('herdBack').addEventListener('click', function () { renderHerdList(); showHerdView('list'); });
+  $('herdSearch').addEventListener('input', renderHerdList);
+
+  function renderHerdList() {
+    $('herdTitle').textContent = 'My herd';
+    var q = key($('herdSearch').value);
+    var all = herdNames().map(sowStats).sort(function (a, b) {
+      return String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: 'base' });
+    });
+    var inHerd = all.filter(function (s) { return s.status === 'in'; });
+    var gone = all.filter(function (s) { return s.status !== 'in'; });
+    function match(s) { return !q || key(s.name).indexOf(q) !== -1; }
+    function row(s) {
+      var sub = [s.lastLitter ? 'Last litter ' + monthsAgo(s.lastLitter) : 'No litters yet', plural(s.litters, 'litter'), money(s.money)];
+      if (s.status !== 'in') sub.unshift(SOW_STATUS.filter(function (x) { return x[0] === s.status; })[0][1]);
+      return lineRow([s.name], sub.join(' · '), '', function () { openHerdSow(s.name); });
+    }
+    $('herdRows').textContent = ''; $('herdGoneRows').textContent = '';
+    inHerd.filter(match).forEach(function (s) { $('herdRows').appendChild(row(s)); });
+    gone.filter(match).forEach(function (s) { $('herdGoneRows').appendChild(row(s)); });
+    $('herdNone').hidden = all.length > 0;
+    $('herdGoneHead').hidden = !gone.filter(match).length;
+    var total = inHerd.reduce(function (t, s) { return t + s.money; }, 0);
+    $('herdSummary').textContent = all.length ? plural(inHerd.length, 'sow') + ' in the herd. ' + money(total) + ' made by them in all.' : '';
+    fitLines();
+  }
+
+  function openHerdSow(name) {
+    herdSowName = name;
+    if ($('herdSheet').hidden) { closeDrawer(); $('herdSheet').hidden = false; }
+    renderHerdSow(true);
+    showHerdView('sow');
+  }
+  function renderHerdSow(fillInputs) {
+    var s = sowStats(herdSowName);
+    $('herdTitle').textContent = s.name;
+    var box = $('hsStats');
+    box.textContent = '';
+    function line(label, value) {
+      var d = el('div');
+      d.appendChild(el('span', '', label));
+      d.appendChild(el('b', '', value));
+      box.appendChild(d);
+    }
+    line('Last litter', s.lastLitter ? niceDate(s.lastLitter) + ' (' + monthsAgo(s.lastLitter) + ')' : 'None yet');
+    line('Litters', String(s.litters));
+    line('Times bred', String(s.timesBred) + (s.lastBred ? ', last ' + shortDate(s.lastBred) : ''));
+    line('Pigs born', s.pigsBorn ? s.pigsBorn + (s.avgLitter ? ' (average ' + s.avgLitter + ' a litter)' : '') : 'Not entered');
+    line('Pigs weaned', s.pigsWeaned ? String(s.pigsWeaned) : 'Not entered');
+    if (s.profile && s.profile.born) {
+      var mo = Math.max(0, Math.floor(dayDiff(toISO(new Date()), s.profile.born) / 30.44));
+      line('Age', mo >= 12 ? plural(Math.floor(mo / 12), 'year') + (mo % 12 ? ', ' + plural(mo % 12, 'month') : '') : plural(mo, 'month'));
+    }
+    var mbox = $('hsMoney');
+    mbox.textContent = money(s.money);
+    mbox.appendChild(el('small', '', s.sales.length ? 'from ' + plural(s.sales.length, 'entry').replace('entrys', 'entries') : 'Nothing entered yet'));
+    var list = $('hsSales');
+    list.textContent = '';
+    s.sales.forEach(function (x) {
+      var li = el('li');
+      var b = el('button', 'row plain');
+      b.type = 'button';
+      var who = el('span', 'who');
+      who.appendChild(el('b', '', money(x.amount)));
+      if (x.note) who.appendChild(el('small', '', x.note));
+      b.appendChild(who);
+      var when = el('span', 'when');
+      when.appendChild(el('b', '', shortDate(x.date)));
+      b.appendChild(when);
+      b.addEventListener('click', function () { openSale(x); });
+      li.appendChild(b);
+      list.appendChild(li);
+    });
+    if (fillInputs) {
+      var p = s.profile || {};
+      fillSelect('hsStatus', SOW_STATUS, p.status || 'in');
+      $('hsBreed').value = p.breed || '';
+      $('hsBorn').value = p.born || '';
+      $('hsNotes').value = p.notes || '';
+    }
+    var hasRecords = s.timesBred || s.litters || s.sales.length || allHeatsEver().some(function (r) { return key(r.sow) === key(s.name); });
+    $('hsDelete').hidden = !s.profile || !!hasRecords;
+    $('hsHistory').hidden = !everything().some(function (r) { return key(r.sow) === key(s.name); });
+  }
+  // Details save as soon as they are changed
+  function profileFor(name) {
+    var p = profileOf(name);
+    if (!p) { p = { id: newId(), kind: 'sow', name: name, created: Date.now() }; data.sows.push(p); }
+    return p;
+  }
+  function saveDetail(field, value) {
+    var p = profileFor(herdSowName);
+    p[field] = value;
+    p.updated = Date.now();
+    save();
+    renderHerdSow(false);
+    toast('Saved');
+  }
+  $('hsStatus').addEventListener('change', function () { saveDetail('status', $('hsStatus').value); });
+  $('hsBreed').addEventListener('change', function () { saveDetail('breed', tidy($('hsBreed').value).slice(0, 40)); });
+  $('hsBorn').addEventListener('change', function () { saveDetail('born', $('hsBorn').value || ''); });
+  $('hsNotes').addEventListener('change', function () { saveDetail('notes', tidy($('hsNotes').value).slice(0, 300)); });
+  $('hsHistory').addEventListener('click', function () { var n = herdSowName; closeHerd(); openSow(n); });
+  var hsArmed = false, hsTimer;
+  $('hsDelete').addEventListener('click', function () {
+    if (!hsArmed) {
+      hsArmed = true; $('hsDelete').classList.add('armed'); $('hsDelete').textContent = 'Tap again to remove';
+      hsTimer = setTimeout(function () { hsArmed = false; $('hsDelete').classList.remove('armed'); $('hsDelete').textContent = 'Remove from the herd list'; }, 4000);
+      return;
+    }
+    clearTimeout(hsTimer); hsArmed = false;
+    $('hsDelete').classList.remove('armed'); $('hsDelete').textContent = 'Remove from the herd list';
+    var p = profileOf(herdSowName);
+    if (p) { data.sows = data.sows.filter(function (x) { return x.id !== p.id; }); data.gone.push({ id: p.id, updated: Date.now() }); }
+    save(); renderHerdList(); showHerdView('list'); toast('Removed');
+  });
+
+  // Add a sow by hand
+  $('herdAddBtn').addEventListener('click', function () {
+    $('snName').value = ''; $('snBreed').value = ''; $('snBorn').value = '';
+    $('snName').classList.remove('missing');
+    $('sowNewSheet').hidden = false;
+    setTimeout(function () { $('snName').focus(); }, 60);
+  });
+  $('snCancel').addEventListener('click', function () { $('sowNewSheet').hidden = true; });
+  $('sowNewForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = tidy($('snName').value).slice(0, 40);
+    $('snName').classList.toggle('missing', !name);
+    if (!name) { toast('Add the sow first'); return; }
+    var existing = herdNames().filter(function (n) { return key(n) === key(name); })[0];
+    var p = profileFor(existing || name);
+    if (tidy($('snBreed').value)) p.breed = tidy($('snBreed').value).slice(0, 40);
+    if ($('snBorn').value) p.born = $('snBorn').value;
+    p.updated = Date.now();
+    save();
+    $('sowNewSheet').hidden = true;
+    flashSaved();
+    toast(existing ? existing + ' is already in the herd' : name + ' added to the herd');
+    openHerdSow(existing || name);
+  });
+
+  // Money made: one entry per sale or payment
+  var editingSale = null, saleArmed = false, saleTimer;
+  function disarmSale() { saleArmed = false; clearTimeout(saleTimer); $('saleDelete').classList.remove('armed'); $('saleDelete').textContent = 'Delete this entry'; }
+  function openSale(x) {
+    editingSale = x && x.id ? x : null;
+    $('saleTitle').textContent = editingSale ? 'Money made' : 'Add money made';
+    $('saleSow').textContent = 'Sow: ' + herdSowName;
+    $('saleAmount').value = editingSale ? String(editingSale.amount) : '';
+    $('saleNote').value = editingSale ? editingSale.note || '' : '';
+    $('saleDate').value = editingSale ? editingSale.date : toISO(new Date());
+    $('saleAmount').classList.remove('missing');
+    $('saleDelete').hidden = !editingSale;
+    disarmSale();
+    $('saleSheet').hidden = false;
+    if (!editingSale) setTimeout(function () { $('saleAmount').focus(); }, 60);
+  }
+  $('hsAddSale').addEventListener('click', function () { openSale(null); });
+  $('saleCancel').addEventListener('click', function () { $('saleSheet').hidden = true; editingSale = null; });
+  $('saleForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var amount = parseFloat(String($('saleAmount').value).replace(/[$,\s]/g, ''));
+    var ok = isFinite(amount) && amount >= 0;
+    $('saleAmount').classList.toggle('missing', !ok);
+    if (!ok) { toast('Type the amount, like 450 or 1250.50'); return; }
+    var x = editingSale;
+    if (!x) { x = { id: newId(), kind: 'sale', sow: herdSowName, created: Date.now() }; data.sales.push(x); }
+    x.amount = Math.round(amount * 100) / 100;
+    x.note = tidy($('saleNote').value).slice(0, 120);
+    x.date = $('saleDate').value || toISO(new Date());
+    x.updated = Date.now();
+    var saved = save();
+    $('saleSheet').hidden = true; editingSale = null;
+    renderHerdSow(false);
+    if (saved) { flashSaved(); toast('Saved ' + money(x.amount)); }
+  });
+  $('saleDelete').addEventListener('click', function () {
+    if (!editingSale) return;
+    if (!saleArmed) {
+      saleArmed = true; $('saleDelete').classList.add('armed'); $('saleDelete').textContent = 'Tap again to delete';
+      saleTimer = setTimeout(disarmSale, 4000);
+      return;
+    }
+    var id = editingSale.id;
+    data.sales = data.sales.filter(function (x) { return x.id !== id; });
+    data.gone.push({ id: id, updated: Date.now() });
+    save(); $('saleSheet').hidden = true; editingSale = null; renderHerdSow(false); toast('Deleted');
+  });
+
+  // Herd report
+  function reportStart(period) {
+    var now = new Date();
+    if (period === 'all') return '0000-00-00';
+    if (period === 'year') return now.getFullYear() + '-01-01';
+    var d = new Date(now.getFullYear(), now.getMonth() - Number(period), now.getDate());
+    return toISO(d);
+  }
+  function openReport() {
+    if ($('herdSheet').hidden) { closeDrawer(); $('herdSheet').hidden = false; }
+    renderReport();
+    showHerdView('report');
+  }
+  $('herdReportBtn').addEventListener('click', openReport);
+  $('hrPeriod').addEventListener('change', renderReport);
+  function renderReport() {
+    $('herdTitle').textContent = 'Herd report';
+    var period = $('hrPeriod').value, from = reportStart(period), today = toISO(new Date());
+    var inPeriod = function (d) { return d && d >= from && d <= today; };
+    var sows = herdNames().map(sowStats);
+    var active = sows.filter(function (s) { return s.status === 'in'; });
+    var litters = allLittersEver().filter(function (l) { return inPeriod(l.date); });
+    var born = 0, males = 0, females = 0, counted = 0, weaned = 0;
+    litters.forEach(function (l) {
+      var m = Number(l.males) || 0, f = Number(l.females) || 0;
+      males += m; females += f; if (m + f) { born += m + f; counted++; }
+      weaned += Number(l.weanedCount) || 0;
+    });
+    var bred = allBreedingsEver().filter(function (r) { return inPeriod(r.date); });
+    var sales = data.sales.filter(function (x) { return inPeriod(x.date); });
+    var total = sales.reduce(function (t, x) { return t + (Number(x.amount) || 0); }, 0);
+    var bySow = {};
+    sales.forEach(function (x) { var k = key(x.sow); bySow[k] = bySow[k] || { name: x.sow, amount: 0 }; bySow[k].amount += Number(x.amount) || 0; });
+    var top = Object.keys(bySow).map(function (k) { return bySow[k]; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
+    var sixAgo = toISO(new Date(new Date().getFullYear(), new Date().getMonth() - 6, new Date().getDate()));
+    var idle = active.filter(function (s) { return !s.lastLitter || s.lastLitter < sixAgo; });
+
+    var body = $('hrBody');
+    body.textContent = '';
+    function stats(title, pairs) {
+      body.appendChild(el('h3', '', title));
+      var box = el('div', 'dates');
+      pairs.forEach(function (p) { var d = el('div'); d.appendChild(el('span', '', p[0])); d.appendChild(el('b', '', p[1])); box.appendChild(d); });
+      body.appendChild(box);
+    }
+    stats('Herd', [['Sows in the herd', String(active.length)], ['Sold, culled or died', String(sows.length - active.length)]]);
+    stats('Breeding and litters', [
+      ['Breedings logged', String(bred.length)],
+      ['Litters farrowed', String(litters.length)],
+      ['Pigs born', born ? born + (males || females ? ' (' + males + ' males, ' + females + ' females)' : '') : 'Not entered'],
+      ['Average litter', counted ? String(Math.round(born / counted * 10) / 10) : 'Not entered'],
+      ['Pigs weaned', weaned ? String(weaned) : 'Not entered']
+    ]);
+    stats('Money made', [['Total', money(total)], ['Entries', String(sales.length)]]);
+    if (top.length) {
+      body.appendChild(el('h3', '', 'Top earning sows'));
+      var ul = el('ul', 'list');
+      top.forEach(function (t, i) { ul.appendChild(lineRow([String(i + 1) + '. ' + t.name, money(t.amount)], '', '', function () { openHerdSow(t.name); })); });
+      body.appendChild(ul);
+    }
+    body.appendChild(el('h3', '', 'No litter in the last 6 months'));
+    if (idle.length) {
+      var ul2 = el('ul', 'list');
+      idle.forEach(function (s) { ul2.appendChild(lineRow([s.name, s.lastLitter ? 'last ' + shortDate(s.lastLitter) : 'never farrowed'], '', '', function () { openHerdSow(s.name); })); });
+      body.appendChild(ul2);
+    } else body.appendChild(el('p', 'none', 'Every sow in the herd has had a litter in the last 6 months.'));
+    fitLines();
+  }
+  // When the next herd report is due: the first day of Jan/Jul (every 6 months), each quarter, or each year
+  function nextReportDate(every) {
+    if (!every) return '';
+    var now = new Date(), today = toISO(now);
+    for (var i = 0; i <= 13; i++) {
+      var d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+      if (d.getMonth() % every === 0 && toISO(d) >= today) return toISO(d);
+    }
+    return '';
+  }
+  // A tapped "herd report" notification opens the report
+  try {
+    navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.open === 'report') openReport(); });
+  } catch (e) {}
+
   /* ---------- Tapped an entry in a main list: edit it, or open the sow ---------- */
   var chosen = null;
   function openChoice(r) {
@@ -2146,11 +2606,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (pushReady() && Notification.permission === 'granted') pushNote = 'Notifications on. Calendar.';
     $('menuReminders').textContent = pushNote;
     $('menuSettings').textContent = 'At ' + hourLabel(S.hour) + '. Choose what you are told about.';
+    var inHerd = herdNames().filter(function (n) { return sowStats(n).status === 'in'; }).length;
+    $('menuHerd').textContent = inHerd ? plural(inHerd, 'sow') + '. Litters, money made and the herd report.' : 'Every sow, her litters and the money she has made.';
   }
   Array.prototype.forEach.call(document.querySelectorAll('.menuitem'), function (b) {
     b.addEventListener('click', function () {
       var name = b.getAttribute('data-panel');
       if (name === 'archives') { openArchives(); return; }
+      if (name === 'herd') { openHerd(); return; }
       showPanel(name);
     });
   });
@@ -2311,6 +2774,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('navBadgeF').textContent = due.farrow.length;
     $('swFarrow').textContent = 'Farrowing';
     // Jobs button: farm jobs due today or overdue, plus vaccinations and weaning due within 3 days
+    if (!$('herdSheet').hidden) {
+      if (herdView === 'list') renderHerdList();
+      else if (herdView === 'sow' && herdSowName) renderHerdSow(false);
+      else if (herdView === 'report') renderReport();
+    }
     var jobsNow = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length
       + jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; }).length;
     $('navBadgeJ').hidden = !jobsNow;
@@ -2554,7 +3022,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Job', 'For', 'Added by', 'Job done'];
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount'];
   function csvCell(v) {
     v = String(v == null ? '' : v);
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
@@ -2610,6 +3078,19 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     data.archives.forEach(function (a) {
       if (a.tab === 'farrow') return;   // those breedings are already listed; the Farrowing archive column marks them
       archiveItems(a).forEach(function (r) { rows.push(csvRow(r, a.name)); });
+    });
+    function blank() { return CSV_HEAD.map(function () { return ''; }); }
+    function put(row, col, v) { row[CSV_HEAD.indexOf(col)] = v == null ? '' : v; }
+    data.sows.forEach(function (sw) {
+      var row = blank();
+      put(row, 'Type', 'Sow'); put(row, 'Sow', sw.name); put(row, 'Breed', sw.breed); put(row, 'Born', sw.born);
+      put(row, 'Status', (SOW_STATUS.filter(function (x) { return x[0] === (sw.status || 'in'); })[0] || SOW_STATUS[0])[1]); put(row, 'Notes', sw.notes);
+      rows.push(row);
+    });
+    data.sales.forEach(function (x) {
+      var row = blank();
+      put(row, 'Type', 'Money made'); put(row, 'Sow', x.sow); put(row, 'Date', x.date); put(row, 'Amount', x.amount); put(row, 'Notes', x.note);
+      rows.push(row);
     });
     data.jobs.forEach(function (j) {
       var row = CSV_HEAD.map(function () { return ''; });
@@ -2687,6 +3168,24 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     }
     rows.slice(1).forEach(function (r) {
       var sow = tidy(get(r, 'Sow')), date = readDate(get(r, 'Date')), type = key(get(r, 'Type')), archName = tidy(get(r, 'Archive')), rec;
+      if (type === 'sow') {
+        if (!sow) { bad++; return; }
+        if (profileOf(sow)) { skipped++; return; }
+        var st = key(get(r, 'Status')), code = 'in';
+        SOW_STATUS.forEach(function (x) { if (key(x[1]) === st) code = x[0]; });
+        data.sows.push({ id: newId(), kind: 'sow', name: sow, breed: tidy(get(r, 'Breed')), born: readDate(get(r, 'Born')), status: code, notes: tidy(get(r, 'Notes')), created: stamp, updated: stamp++ });
+        added++;
+        return;
+      }
+      if (type === 'money made') {
+        var amt = parseFloat(String(get(r, 'Amount')).replace(/[$,\s]/g, ''));
+        if (!sow || !date || !isFinite(amt)) { bad++; return; }
+        var note = tidy(get(r, 'Notes'));
+        if (data.sales.some(function (o) { return key(o.sow) === key(sow) && o.date === date && Number(o.amount) === amt && (o.note || '') === note; })) { skipped++; return; }
+        data.sales.push({ id: newId(), kind: 'sale', sow: sow, date: date, amount: amt, note: note, created: stamp, updated: stamp++ });
+        added++;
+        return;
+      }
       if (type === 'job') {
         var job = { kind: 'job', text: tidy(get(r, 'Job')).slice(0, 200), due: readDate(get(r, 'Date')), who: tidy(get(r, 'For')), by: tidy(get(r, 'Added by')), done: readDate(get(r, 'Job done')) };
         if (!job.text) { bad++; return; }
@@ -2853,6 +3352,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       var j = byDay[k];
       out.push({ date: j.due, title: 'Litter ' + j.l.num + ': ' + j.labels.join(' and '), body: pedigree(j.l) + ', ' + j.age });
     });
+    var report = nextReportDate(S.reportEvery);
+    if (report) out.push({ date: report, title: 'Your herd report is ready', body: 'Tap to see how the herd has done.', open: 'report' });
     return out;
   }
   function pushReady() { return !!PUSH_URL && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
@@ -2999,7 +3500,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   var shareTimer;
   function shareSoon() { clearTimeout(shareTimer); shareTimer = setTimeout(syncShare, 1500); }
-  function busyEditing() { return !$('sheet').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden; }
+  function busyEditing() { return !$('sheet').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden || !$('saleSheet').hidden || !$('sowNewSheet').hidden; }
 
   // Take what the service sent and fold it into this phone's copy. Newest change wins.
   function applyShared(records) {
@@ -3012,12 +3513,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (!have || stampOf(r) > stampOf(have)) { mine[r.id] = r; changed = true; }
     });
     if (!changed) return false;
-    data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = []; data.jobs = [];
+    data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = []; data.jobs = []; data.sows = []; data.sales = [];
     Object.keys(mine).forEach(function (id) {
       var r = mine[id];
       if (r.deleted) data.gone.push({ id: r.id, updated: r.updated });
       else if (r.kind === 'archive') data.archives.push(r);
       else if (r.kind === 'job') data.jobs.push(r);
+      else if (r.kind === 'sow') data.sows.push(r);
+      else if (r.kind === 'sale') data.sales.push(r);
       else if (r.arch) data.archived.push(r);
       else if (r.kind === 'litter') { if (r.line) { r.dam = tidy(r.dam + ' ' + r.line); r.line = ''; } data.litters.push(r); }
       else if (isHeat(r)) data.heats.push(r);
@@ -3137,6 +3640,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     fillSelect('setAge-wean', range(1, 56, ageText), S.weanAge);
     fillSelect('setOn-wean', YES_NO, S.weanOn ? 1 : 0);
     fillSelect('setJobs', [[1, 'Notify me'], [0, 'Don’t notify me']], S.jobsOn ? 1 : 0);
+    fillSelect('setReport', [[3, 'Every 3 months (Jan, Apr, Jul, Oct)'], [6, 'Every 6 months (Jan 1 and Jul 1)'], [12, 'Once a year (Jan 1)'], [0, 'Never']], S.reportEvery);
     disarmReset();
   }
   function settingChanged() {
@@ -3212,6 +3716,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     settingChanged();
   });
   bindSelect('setJobs', 'jobsOn', true);
+  bindSelect('setReport', 'reportEvery');
   $('setName').addEventListener('change', function () {
     S.name = tidy($('setName').value).slice(0, 40);
     $('setName').value = S.name;
@@ -3251,6 +3756,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   syncPush();
   showShareState();
   syncShare();
+  function reportFromLink() {
+    if (location.hash !== '#report') return;
+    openReport();
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  }
+  reportFromLink();
+  window.addEventListener('hashchange', reportFromLink);
   if (!storageOK) toast('This browser is not saving data. Turn off Private Browsing.');
   window.__sow = { parseEntry: parseEntry, buildCSV: buildCSV, buildICS: buildICS, importCSV: importCSV };   // used by the automated checks
 

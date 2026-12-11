@@ -89,19 +89,25 @@ self.addEventListener('push', (e) => {
       const due = list.filter((x) => x.date === today);
       let title = 'Sow Tracker';
       let body = isTest || msgs === null && !due.length ? 'Notifications are working. Nothing is due today.' : 'Open Sow Tracker to see what is new.';
-      if (due.length === 1) { title = due[0].title; body = due[0].body; }
+      let data = {};
+      if (due.length === 1) { title = due[0].title; body = due[0].body; if (due[0].open) data = { open: due[0].open }; }
       else if (due.length > 1) { title = due.length + ' due today'; body = due.map((x) => x.title).join('\n'); }
-      shown.push(self.registration.showNotification(title, { body, tag: 'sow-due-' + today, icon }));
+      shown.push(self.registration.showNotification(title, { body, tag: 'sow-due-' + today, icon, data }));
     }
     await Promise.all(shown);
   })());
 });
 
+// Tapping a notification opens the app; a herd report notification opens the report.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const open = e.notification.data && e.notification.data.open;
   e.waitUntil((async () => {
-    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (open.length) return open[0].focus();
-    return self.clients.openWindow(self.registration.scope);
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) {
+      if (open) wins[0].postMessage({ open });
+      return wins[0].focus();
+    }
+    return self.clients.openWindow(self.registration.scope + (open ? '#' + open : ''));
   })());
 });
