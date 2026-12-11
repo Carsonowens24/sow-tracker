@@ -227,6 +227,13 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .menuitem .chev { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .panel { display: flex; flex-direction: column; gap: 10px; }
 .panel h3 { margin: 12px 0 0; font-size: 19px; }
+.vlist { display: flex; flex-direction: column; gap: 10px; }
+.vcard { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); }
+.vcard input[type="text"], .vcard select { background: var(--bg); }
+.vcard .btn { min-height: 48px; font-size: 16px; }
+.vlist .none { margin: 0; color: var(--muted); }
+.panel .pair { grid-template-columns: 1fr; }
+.vcard .sublabel { margin: 2px 0 -4px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .panel .field { gap: 6px; }
 select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var(--ink); background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 22px) 50%, calc(100% - 16px) 50%; background-size: 6px 6px; background-repeat: no-repeat; padding-right: 38px; }
 .drawerhead .btn { min-height: 52px; }
@@ -548,21 +555,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         <select id="setFarrowDay"></select>
       </div>
       <h3>Litters</h3>
-      <p class="hint">Age of the pigs for each job, and whether to remind you. The ages also set the due dates on the Vaccines screen.</p>
-      <div class="field">
-        <label for="setAge-parasail">Parasail</label>
-        <div class="pair">
-          <select id="setAge-parasail" aria-label="Parasail age"></select>
-          <select id="setOn-parasail" aria-label="Parasail reminder"></select>
-        </div>
-      </div>
-      <div class="field">
-        <label for="setAge-vacc">Vaccinations</label>
-        <div class="pair">
-          <select id="setAge-vacc" aria-label="Vaccinations age"></select>
-          <select id="setOn-vacc" aria-label="Vaccinations reminder"></select>
-        </div>
-      </div>
+      <p class="hint">Your vaccinations and when to give them, by the pigs' age. Add as many as you use. The ages also set the due dates on the Vaccines screen.</p>
+      <div class="vlist" id="vaccList"></div>
+      <button type="button" class="btn wide go" id="addVaccBtn">+ Add vaccination</button>
       <div class="field">
         <label for="setAge-wean">Weaning</label>
         <div class="pair">
@@ -590,7 +585,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 17</p>
+  <p class="version" id="version">Version 17.1</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1533,36 +1528,49 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   /* ---------- Vaccines and weaning: jobs that come due as a litter gets older ---------- */
   // Counted from the litter's farrowing date. Change the days here if the schedule changes.
-  var TASKS = [
-    { k: 'parasail', label: 'Parasail', day: 10, age: '10 days old' },
-    { k: 'vacc', label: 'Vaccinations', day: 21, age: '3 weeks old' },
-    { k: 'wean', label: 'Wean', day: 21, age: '3 weeks old' }
-  ];
+  // Built from Notification settings: each vaccination this person uses, then weaning (see applySettings).
+  // k is the key a litter's "done" date is stored under; the first two keep the original names so old records still match.
+  var TASKS = [];
   /* ---------- Notification settings: each person picks their own, on their own phone ---------- */
   var SET_KEY = 'sowtracker.v1.settings';
   var SET_DEFAULTS = {
     name: '', hour: 8,
     heatEarly: 5, heatDay: true,          // heads-up days before a sow is due back in heat (0 = none), and on the day
     crateDays: 5, farrowDay: true,        // crate reminder days before farrowing (0 = none), and on the due date
-    parasailAge: 10, parasailOn: true,
-    vaccAge: 21, vaccOn: true,
+    // Each vaccination: a name, the pigs' age in days to give it, and whether to be reminded. As many as they like.
+    vaccines: [{ id: 'parasail', name: 'Parasail', age: 10, on: true }, { id: 'vacc', name: 'Vaccinations', age: 21, on: true }],
     weanAge: 21, weanOn: true,
     jobsOn: true                          // notify when someone adds a job
   };
   var S = {};
   function ageText(d) { return d >= 14 && d % 7 === 0 ? (d / 7) + ' weeks old' : d + ' days old'; }
   function hourLabel(h) { return (h % 12 || 12) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  function vaccName(v) { return tidy(v.name || '') || 'Vaccination'; }
   function applySettings() {
-    TASKS.forEach(function (t) { t.day = S[t.k + 'Age']; t.age = ageText(t.day); });
+    TASKS = S.vaccines.map(function (v) {
+      return { k: v.id, label: vaccName(v), day: v.age, age: ageText(v.age), on: v.on };
+    }).concat([{ k: 'wean', label: 'Wean', day: S.weanAge, age: ageText(S.weanAge), on: S.weanOn }]);
     var intro = document.getElementById('vaccIntro');
-    if (intro) intro.textContent = 'Each litter with a farrowing date gets three jobs: Parasail at ' + TASKS[0].age + ', vaccinations at ' + TASKS[1].age + ' and weaning at ' + TASKS[2].age + '. Tap a job to mark it done. You can change these ages in Options, Notification settings.';
+    if (intro) intro.textContent = 'Each litter with a farrowing date gets these jobs: '
+      + TASKS.map(function (t) { return (t.k === 'wean' ? 'weaning' : t.label) + ' at ' + t.age; }).join(', ')
+      + '. Tap a job to mark it done. To change the list, open Options, Notification settings.';
   }
   function loadSettings() {
     var got = {};
     try { got = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) {}
     S = {};
     Object.keys(SET_DEFAULTS).forEach(function (k) {
-      S[k] = got[k] !== undefined && typeof got[k] === typeof SET_DEFAULTS[k] ? got[k] : SET_DEFAULTS[k];
+      S[k] = got[k] !== undefined && typeof got[k] === typeof SET_DEFAULTS[k] ? got[k] : JSON.parse(JSON.stringify(SET_DEFAULTS[k]));
+    });
+    // Version 17 kept Parasail and Vaccinations as two fixed settings; carry those choices over.
+    if (!Array.isArray(got.vaccines)) {
+      S.vaccines = [
+        { id: 'parasail', name: 'Parasail', age: typeof got.parasailAge === 'number' ? got.parasailAge : 10, on: got.parasailOn !== false },
+        { id: 'vacc', name: 'Vaccinations', age: typeof got.vaccAge === 'number' ? got.vaccAge : 21, on: got.vaccOn !== false }
+      ];
+    }
+    S.vaccines = S.vaccines.filter(function (v) { return v && typeof v.id === 'string'; }).map(function (v) {
+      return { id: v.id, name: String(v.name || '').slice(0, 60), age: Math.min(120, Math.max(1, parseInt(v.age, 10) || 1)), on: v.on !== false };
     });
     applySettings();
   }
@@ -2506,7 +2514,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Parasail given', 'Vaccinated', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Job', 'For', 'Added by', 'Job done'];
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Job', 'For', 'Added by', 'Job done'];
   function csvCell(v) {
     v = String(v == null ? '' : v);
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
@@ -2517,19 +2525,45 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var a = data.archives.filter(function (x) { return x.id === r.farArch; })[0];
     return a ? a.name : '';
   }
+  // Every vaccination given to a litter, by name: "Parasail: 2026-12-01; Iron shot: 2026-12-05"
+  function vaccsGiven(l) {
+    var names = { parasail: 'Parasail', vacc: 'Vaccinations' };
+    S.vaccines.forEach(function (v) { names[v.id] = vaccName(v); });
+    return Object.keys(l.done || {}).filter(function (k) { return l.done[k]; })
+      .map(function (k) { return (names[k] || k).replace(/[;:]/g, ' ') + ': ' + l.done[k]; }).join('; ');
+  }
+  function readOtherVaccs(text, done) {
+    String(text || '').split(';').forEach(function (part) {
+      var m = /^(.*):\s*(\S+)\s*$/.exec(part.trim());
+      if (!m) return;
+      var date = readDate(m[2]), nm = key(m[1]);
+      var v = S.vaccines.filter(function (x) { return key(vaccName(x)) === nm || key(x.id) === nm; })[0];
+      if (date) done[v ? v.id : m[1].trim()] = date;
+    });
+    return done;
+  }
+  // Each row is built by column name, so columns can be added later without shifting the others
   function csvRow(r, archName) {
+    var row = CSV_HEAD.map(function () { return ''; });
+    function set(col, v) { row[CSV_HEAD.indexOf(col)] = v == null ? '' : v; }
+    set('Archive', archName);
     if (r.kind === 'litter') {
       // Litters: the dam goes in the Sow column, the sire in the Boar column, the farrowing date in Date
-      return ['Litter', r.dam, r.date || '', '', r.sire, '', '', '', r.num, r.males == null ? '' : r.males, r.females == null ? '' : r.females, r.notes || '',
-        taskDone(r, 'parasail'), taskDone(r, 'vacc'), r.weaned || '', r.weanedCount == null ? '' : r.weanedCount, archName, '', ''];
+      set('Type', 'Litter'); set('Sow', r.dam); set('Date', r.date || ''); set('Boar', r.sire);
+      set('Litter number', r.num); set('Males', r.males); set('Females', r.females); set('Notes', r.notes || '');
+      set('Vaccinations given', vaccsGiven(r)); set('Weaned', r.weaned || ''); set('Number weaned', r.weanedCount);
+      return row;
     }
     var heat = isHeat(r);
-    return [
-      heat ? 'Heat' : 'Breeding', r.sow, r.date, heat ? niceTime(r) : '',
-      heat ? '' : r.boar, heat ? STAGES[r.type] : '',
-      heat && r.type !== 'standing' ? '' : plusDays(r.date, HEAT_DAYS),
-      heat ? '' : plusDays(r.date, FARROW_DAYS), '', '', '', '', '', '', '', '', archName, heat ? '' : r.farrowed || '', heat ? '' : farArchName(r)
-    ];
+    set('Type', heat ? 'Heat' : 'Breeding'); set('Sow', r.sow); set('Date', r.date);
+    if (heat) {
+      set('Time', niceTime(r)); set('Heat stage', STAGES[r.type]);
+      if (r.type === 'standing') set('Next heat expected', plusDays(r.date, HEAT_DAYS));
+    } else {
+      set('Boar', r.boar); set('Next heat expected', plusDays(r.date, HEAT_DAYS)); set('Expected farrowing', plusDays(r.date, FARROW_DAYS));
+      set('Farrowed', r.farrowed || ''); set('Farrowing archive', farArchName(r));
+    }
+    return row;
   }
   function buildCSV() {
     var rows = sorted(everything()).concat(sortedLitters()).map(function (r) { return csvRow(r, ''); });
@@ -2599,6 +2633,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     CSV_HEAD.forEach(function (h) { col[h] = head.indexOf(key(h)); });
     if (col.Type < 0 || col.Sow < 0 || col.Date < 0) return { added: 0, skipped: 0, bad: 0, ok: false };
     function get(r, h) { return col[h] >= 0 && r[col[h]] != null ? String(r[col[h]]).trim() : ''; }
+    function old(r, h) { var i = head.indexOf(h); return i >= 0 && r[i] != null ? String(r[i]).trim() : ''; }   // columns from earlier versions
     var added = 0, skipped = 0, bad = 0, stamp = Date.now();
     // An entry that was in a named archive goes back into an archive of that name
     function place(rec, archName, t) {
@@ -2623,7 +2658,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (type === 'litter') {
         var oldLine = head.indexOf('dam breeding') >= 0 ? tidy(String(r[head.indexOf('dam breeding')] || '')) : '';   // files from version 10
         var lit = { kind: 'litter', num: tidy(get(r, 'Litter number')), sire: tidy(get(r, 'Boar')), dam: tidy(sow + ' ' + oldLine), line: '', males: count(get(r, 'Males')), females: count(get(r, 'Females')), date: date, notes: tidy(get(r, 'Notes')),
-          done: { parasail: readDate(get(r, 'Parasail given')), vacc: readDate(get(r, 'Vaccinated')) }, weaned: readDate(get(r, 'Weaned')), weanedCount: count(get(r, 'Number weaned')) };
+          done: readOtherVaccs(get(r, 'Vaccinations given') || old(r, 'other vaccinations'), { parasail: readDate(old(r, 'parasail given')), vacc: readDate(old(r, 'vaccinated')) }), weaned: readDate(get(r, 'Weaned')), weanedCount: count(get(r, 'Number weaned')) };
         if (!lit.num || !lit.dam || !lit.sire) { bad++; return; }
         var litters = data.litters.concat(data.archived.filter(function (o) { return o.kind === 'litter'; }));
         if (litters.some(function (o) { return key(o.num) === key(lit.num) && key(o.dam) === key(lit.dam) && key(o.sire) === key(lit.sire) && (o.date || '') === (lit.date || ''); })) { skipped++; return; }
@@ -2769,10 +2804,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     // Litter jobs: one reminder per litter per day, e.g. "Litter 1: vaccinations and wean"
     var byDay = {};
     openTasks().forEach(function (x) {
-      if (daysUntil(x.due) < 0 || !S[x.t.k + 'On']) return;
+      if (daysUntil(x.due) < 0 || !x.t.on) return;
       var k = x.l.id + '|' + x.due;
       if (!byDay[k]) byDay[k] = { l: x.l, due: x.due, labels: [], age: x.t.age };
-      byDay[k].labels.push(x.t.label.toLowerCase());
+      byDay[k].labels.push(x.t.k === 'wean' ? 'wean' : x.t.label);   // keep vaccine names as typed
     });
     Object.keys(byDay).forEach(function (k) {
       var j = byDay[k];
@@ -3058,10 +3093,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     fillSelect('setHeatDay', YES_NO, S.heatDay ? 1 : 0);
     fillSelect('setCrate', [[0, 'No crate reminder']].concat(range(1, 14, function (d) { return plural(d, 'day') + ' before farrowing'; })), S.crateDays);
     fillSelect('setFarrowDay', YES_NO, S.farrowDay ? 1 : 0);
-    TASKS.forEach(function (t) {
-      fillSelect('setAge-' + t.k, range(1, 56, ageText), S[t.k + 'Age']);
-      fillSelect('setOn-' + t.k, YES_NO, S[t.k + 'On'] ? 1 : 0);
-    });
+    renderVaccList();
+    fillSelect('setAge-wean', range(1, 56, ageText), S.weanAge);
+    fillSelect('setOn-wean', YES_NO, S.weanOn ? 1 : 0);
     fillSelect('setJobs', [[1, 'Notify me'], [0, 'Don’t notify me']], S.jobsOn ? 1 : 0);
     disarmReset();
   }
@@ -3084,7 +3118,59 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   bindSelect('setHeatDay', 'heatDay', true);
   bindSelect('setCrate', 'crateDays');
   bindSelect('setFarrowDay', 'farrowDay', true);
-  TASKS.forEach(function (t) { bindSelect('setAge-' + t.k, t.k + 'Age'); bindSelect('setOn-' + t.k, t.k + 'On', true); });
+  bindSelect('setAge-wean', 'weanAge');
+  bindSelect('setOn-wean', 'weanOn', true);
+
+  // One card per vaccination: its name, the age to give it, a reminder choice, and Remove.
+  function renderVaccList(focusId) {
+    var box = $('vaccList');
+    box.textContent = '';
+    if (!S.vaccines.length) box.appendChild(el('p', 'none', 'No vaccinations yet. Tap Add vaccination.'));
+    S.vaccines.forEach(function (v, i) {
+      var card = el('div', 'vcard');
+      var name = document.createElement('input');
+      name.type = 'text'; name.id = 'vName-' + v.id; name.maxLength = 60; name.value = v.name;
+      name.placeholder = 'What is it? For example: Iron shot';
+      name.setAttribute('aria-label', 'Vaccination ' + (i + 1) + ' name');
+      name.autocomplete = 'off'; name.setAttribute('autocapitalize', 'words');
+      name.addEventListener('change', function () {
+        v.name = tidy(name.value).slice(0, 60);
+        name.value = v.name;
+        settingChanged();
+      });
+      var age = document.createElement('select'); age.id = 'vAge-' + v.id;
+      var on = document.createElement('select'); on.id = 'vOn-' + v.id;
+      var ageLab = el('label', 'sublabel', 'Give it when the pigs are'); ageLab.htmlFor = age.id;
+      var onLab = el('label', 'sublabel', 'Reminder'); onLab.htmlFor = on.id;
+      var remove = el('button', 'btn danger', 'Remove');
+      remove.type = 'button';
+      var armed = false, timer;
+      remove.addEventListener('click', function () {
+        if (!armed) {
+          armed = true; remove.classList.add('armed'); remove.textContent = 'Tap again to remove';
+          timer = setTimeout(function () { armed = false; remove.classList.remove('armed'); remove.textContent = 'Remove'; }, 4000);
+          return;
+        }
+        clearTimeout(timer);
+        S.vaccines = S.vaccines.filter(function (x) { return x.id !== v.id; });
+        renderVaccList();
+        settingChanged();
+      });
+      [name, ageLab, age, onLab, on, remove].forEach(function (n) { card.appendChild(n); });
+      box.appendChild(card);
+      fillSelect(age.id, range(1, 56, ageText), v.age);
+      fillSelect(on.id, YES_NO, v.on ? 1 : 0);
+      age.addEventListener('change', function () { v.age = parseInt(age.value, 10); settingChanged(); });
+      on.addEventListener('change', function () { v.on = on.value === '1'; settingChanged(); });
+      if (focusId === v.id) setTimeout(function () { name.focus(); name.scrollIntoView({ block: 'center' }); }, 50);
+    });
+  }
+  $('addVaccBtn').addEventListener('click', function () {
+    var v = { id: 'v' + newId(), name: '', age: 14, on: true };
+    S.vaccines.push(v);
+    renderVaccList(v.id);
+    settingChanged();
+  });
   bindSelect('setJobs', 'jobsOn', true);
   $('setName').addEventListener('change', function () {
     S.name = tidy($('setName').value).slice(0, 40);
