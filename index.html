@@ -247,14 +247,14 @@ select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var
 body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 15;
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   background: var(--surface); border-top: 2px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);
 }
 .nav button {
   min-height: 68px; border: 0; background: transparent; color: var(--muted);
-  font-weight: 700; font-size: 13px; padding: 6px 0; white-space: nowrap;
+  font-weight: 700; font-size: 14px; padding: 6px 0; white-space: nowrap;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
 }
 .nav svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -380,6 +380,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   </section>
 
   <section class="listhead" id="listhead" aria-label="Records" hidden>
+    <div class="tabs two" id="jobSwitch" hidden>
+      <button type="button" class="tab on" id="swJobs" aria-pressed="true">Jobs</button>
+      <button type="button" class="tab" id="swVacc" aria-pressed="false">Vaccines</button>
+    </div>
     <div class="tabs two" id="heatSwitch" hidden>
       <button type="button" class="tab on" id="swHeat" aria-pressed="true">Heat records</button>
       <button type="button" class="tab" id="swDue" aria-pressed="false">Coming in</button>
@@ -585,7 +589,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 17.1</p>
+  <p class="version" id="version">Version 18</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -593,7 +597,6 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   <button type="button" data-go="breeding"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg>Breeding<span class="badge" id="navBadgeF" hidden></span></button>
   <button type="button" data-go="heat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/></svg>Heat<span class="badge" id="navBadge" hidden></span></button>
   <button type="button" data-go="litters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></svg>Litters</button>
-  <button type="button" data-go="vacc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3l4 4M19 5l-3 3M14 6l4 4-8.5 8.5H5.5v-4zM9 11l2 2M4 20l1.5-1.5"/></svg>Vaccines<span class="badge" id="navBadgeV" hidden></span></button>
   <button type="button" data-go="jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5v15h14v-15h-2M8.5 12.5l2 2 4.5-4.5M8.5 17.5h7"/></svg>Jobs<span class="badge" id="navBadgeJ" hidden></span></button>
 </nav>
 
@@ -1551,9 +1554,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       return { k: v.id, label: vaccName(v), day: v.age, age: ageText(v.age), on: v.on };
     }).concat([{ k: 'wean', label: 'Wean', day: S.weanAge, age: ageText(S.weanAge), on: S.weanOn }]);
     var intro = document.getElementById('vaccIntro');
-    if (intro) intro.textContent = 'Each litter with a farrowing date gets these jobs: '
-      + TASKS.map(function (t) { return (t.k === 'wean' ? 'weaning' : t.label) + ' at ' + t.age; }).join(', ')
-      + '. Tap a job to mark it done. To change the list, open Options, Notification settings.';
+    if (intro) intro.textContent = 'Each litter with a farrowing date gets these vaccinations: '
+      + TASKS.filter(function (t) { return t.k !== 'wean'; }).map(function (t) { return t.label + ' at ' + t.age; }).join(', ')
+      + '. Tap one to mark it done. Weaning is on the Jobs side. To change the list, open Options, Notification settings.';
   }
   function loadSettings() {
     var got = {};
@@ -1957,12 +1960,42 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     li.appendChild(b);
     return li;
   }
+  // Weaning shows on the Jobs side, written like a job: "Wean litter 7"
+  function makeWeanRow(x) {
+    var left = daysUntil(x.due);
+    var li = el('li');
+    var b = el('button', 'row plain' + (x.done ? ' done' : left < 0 ? ' late' : left <= 1 ? ' soon' : ''));
+    b.type = 'button';
+    var who = el('span', 'who');
+    who.appendChild(el('b', '', 'Wean litter ' + x.l.num));
+    who.appendChild(el('small', '', pedigree(x.l) + ' \u00B7 ' + x.t.age));
+    b.appendChild(who);
+    var when = el('span', 'when');
+    if (x.done) {
+      when.appendChild(el('b', '', 'Weaned'));
+      when.appendChild(document.createTextNode(shortDate(x.done) + (x.l.weanedCount !== '' && x.l.weanedCount != null ? ', ' + x.l.weanedCount + ' pigs' : '')));
+    } else {
+      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(x.due)));
+      when.appendChild(document.createTextNode(dueText(x.due)));
+    }
+    b.appendChild(when);
+    b.addEventListener('click', function () { openTask(x); });
+    li.appendChild(b);
+    return li;
+  }
   function renderJobs(q) {
     function match(j) { return !q || key(j.text + ' ' + (j.who || '') + ' ' + (j.by || '')).indexOf(q) !== -1; }
-    var open = farmJobsOpen().filter(match), done = farmJobsDone().filter(match);
+    function matchWean(x) { return !q || key('wean litter ' + x.l.num + ' ' + pedigree(x.l)).indexOf(q) !== -1; }
+    var weans = litterTasks().filter(function (x) { return x.t.k === 'wean' && matchWean(x); });
+    var open = farmJobsOpen().filter(match).map(function (j) { return { due: j.due || '9999', at: j.created, row: function () { return makeJobRow(j); } }; })
+      .concat(weans.filter(function (x) { return !x.done; }).map(function (x) { return { due: x.due, at: 0, row: function () { return makeWeanRow(x); } }; }))
+      .sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : a.at - b.at; });
+    var done = farmJobsDone().filter(match).map(function (j) { return { done: j.done, row: function () { return makeJobRow(j); } }; })
+      .concat(weans.filter(function (x) { return x.done; }).map(function (x) { return { done: x.done, row: function () { return makeWeanRow(x); } }; }))
+      .sort(function (a, b) { return a.done < b.done ? 1 : a.done > b.done ? -1 : 0; });
     $('jobsTodo').textContent = ''; $('jobsDone').textContent = '';
-    open.forEach(function (j) { $('jobsTodo').appendChild(makeJobRow(j)); });
-    done.forEach(function (j) { $('jobsDone').appendChild(makeJobRow(j)); });
+    open.forEach(function (o) { $('jobsTodo').appendChild(o.row()); });
+    done.forEach(function (o) { $('jobsDone').appendChild(o.row()); });
     $('jobsTodoNone').hidden = open.length > 0;
     $('jobsDoneNone').hidden = done.length > 0;
     $('jobsDoneHead').hidden = !done.length;
@@ -2066,13 +2099,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   // Which screen is showing: home, breeding, heat or due (Coming in)
   var tab = 'home';
-  var TITLES = { jobs: 'Jobs', breeding: 'Breeding', heat: 'Heat', due: 'Heat', litters: 'Litters', vacc: 'Vaccines', farrow: 'Breeding' };   // Farrowing is a switch inside Breeding; Coming in is a switch inside Heat
+  var TITLES = { jobs: 'Jobs', breeding: 'Breeding', heat: 'Heat', due: 'Heat', litters: 'Litters', vacc: 'Jobs', farrow: 'Breeding' };   // Farrowing is a switch inside Breeding; Coming in is a switch inside Heat; Vaccines is a switch inside Jobs
   function setTab(t) {
     if (currentSow != null) closeSow();
     closeDrawer();
     tab = t;
     Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) {
-      var on = b.getAttribute('data-go') === (t === 'farrow' ? 'breeding' : t === 'due' ? 'heat' : t);
+      var on = b.getAttribute('data-go') === (t === 'farrow' ? 'breeding' : t === 'due' ? 'heat' : t === 'vacc' ? 'jobs' : t);
       b.classList.toggle('on', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
@@ -2087,6 +2120,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('swFarrow').addEventListener('click', function () { if (tab !== 'farrow') setTab('farrow'); });
   $('swHeat').addEventListener('click', function () { if (tab !== 'heat') setTab('heat'); });
   $('swDue').addEventListener('click', function () { if (tab !== 'due') setTab('due'); });
+  $('swJobs').addEventListener('click', function () { if (tab !== 'jobs') setTab('jobs'); });
+  $('swVacc').addEventListener('click', function () { if (tab !== 'vacc') setTab('vacc'); });
   // Options side bar on Home: archives, backup, sharing and reminders
   var PANEL_TITLES = { backup: 'Backup', sharing: 'Sharing', reminders: 'Reminders', settings: 'Notification settings' };
   function showPanel(name) {
@@ -2159,7 +2194,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var soonF = due.farrow.filter(function (o) { return daysUntil(o.farrow) <= 1; }).length;
     var bar = $('dueAlert');
     bar.hidden = soonH + soonF + soonT === 0;
-    bar.setAttribute('data-to', soonH ? 'due' : soonF ? 'farrow' : 'vacc');
+    var soonVacc = jobsOpen.some(function (x) { return x.t.k !== 'wean' && daysUntil(x.due) <= 1; });
+    bar.setAttribute('data-to', soonH ? 'due' : soonF ? 'farrow' : soonVacc ? 'vacc' : 'jobs');
     bar.textContent = '';
     if (soonH + soonF + soonT) {
       var parts = [];
@@ -2189,6 +2225,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('farrowAddBtn').hidden = !isFarrow;
     $('breedSwitch').hidden = !(tab === 'breeding' || isFarrow);
     $('heatSwitch').hidden = !(tab === 'heat' || isDue);
+    $('jobSwitch').hidden = !(isJobs || isVacc);
+    $('swJobs').classList.toggle('on', isJobs);
+    $('swVacc').classList.toggle('on', isVacc);
+    $('swJobs').setAttribute('aria-pressed', isJobs);
+    $('swVacc').setAttribute('aria-pressed', isVacc);
     $('swHeat').classList.toggle('on', tab === 'heat');
     $('swDue').classList.toggle('on', isDue);
     $('swHeat').setAttribute('aria-pressed', tab === 'heat');
@@ -2222,7 +2263,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     listEl.hidden = isDue || isHome || isVacc || isFarrow || isJobs;
     $('vaccView').hidden = !isVacc;
     if (isVacc) {
-      var mt = function (x) { return matchLitter(x.l); };
+      var mt = function (x) { return x.t.k !== 'wean' && matchLitter(x.l); };
       var todo = jobsOpen.filter(mt).sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
       var done = jobs.filter(function (x) { return x.done; }).filter(mt).sort(function (a, b) { return a.done < b.done ? 1 : a.done > b.done ? -1 : 0; });
       $('vaccTodo').textContent = ''; $('vaccDone').textContent = '';
@@ -2233,7 +2274,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       var undated = data.litters.filter(function (l) { return !l.date; }).length;
       $('vaccNoDate').hidden = !undated;
       $('vaccNoDate').textContent = undated ? plural(undated, 'litter') + (undated === 1 ? ' has' : ' have') + ' no farrowing date, so no jobs are listed for ' + (undated === 1 ? 'it' : 'them') + '. Add the date on the Litters screen.' : '';
-      $('vaccIntro').hidden = jobs.length > 0;
+      $('vaccIntro').hidden = jobs.some(function (x) { return x.t.k !== 'wean'; });
     }
     $('dueView').hidden = !isDue;
     listEl.textContent = '';
@@ -2263,16 +2304,15 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('nomatch').hidden = !(!isDue && all.length > 0 && rows.length === 0);
     var nb = data.breedings.length, nh = data.heats.length;
     var nDue = due.heat.length;   // Coming in is heat only; sows due to farrow are on the Farrowing screen
-    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? nDue + ' due' : isJobs ? farmJobsOpen().length + ' to do' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? jobsOpen.length + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
+    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? nDue + ' due' : isJobs ? (farmJobsOpen().length + jobsOpen.filter(function (x) { return x.t.k === 'wean'; }).length) + ' to do' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? jobsOpen.filter(function (x) { return x.t.k !== 'wean'; }).length + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
     $('navBadge').hidden = !nDue;
     $('navBadge').textContent = nDue;
     $('navBadgeF').hidden = !due.farrow.length;
     $('navBadgeF').textContent = due.farrow.length;
     $('swFarrow').textContent = 'Farrowing';
-    var nJobs = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; }).length;
-    $('navBadgeV').hidden = !nJobs;
-    $('navBadgeV').textContent = nJobs;
-    var jobsNow = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length;
+    // Jobs button: farm jobs due today or overdue, plus vaccinations and weaning due within 3 days
+    var jobsNow = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length
+      + jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; }).length;
     $('navBadgeJ').hidden = !jobsNow;
     $('navBadgeJ').textContent = jobsNow;
     fitLines();
