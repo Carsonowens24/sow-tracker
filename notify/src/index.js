@@ -1,4 +1,4 @@
-// Sow Tracker online service: notifications, and sharing records between phones.
+// Sow Tracker online service: notifications, and farm accounts that keep a farm's records in step across its phones.
 //
 // What it stores for each phone: the phone's push address, its time zone, and a
 // list of DATES on which something is due. It never receives sow names, boars or
@@ -63,6 +63,9 @@ export class Store extends DurableObject {
     return k;
   }
   async publicKey() { return (await this.keys()).publicKey; }
+  async setIndex(k, v) { await this.ctx.storage.put('ix:' + k, v); }
+  async getIndex(k) { return (await this.ctx.storage.get('ix:' + k)) || null; }
+  async delIndex(k) { await this.ctx.storage.delete('ix:' + k); }
 
   // farm: a fingerprint of the farm's share code, so jobs reach the other phones on the same farm.
   // jobs: whether this phone wants a notification when someone adds a job.
@@ -191,16 +194,143 @@ function cleanRecord(r) {
   if (JSON.stringify(r).length > 1500) return null;
   return r;
 }
+// Random codes from letters and numbers that are easy to read aloud (no 0/O, 1/I).
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function randomCode(n) {
+  const bytes = crypto.getRandomValues(new Uint8Array(n));
+  let out = '';
+  for (let i = 0; i < n; i++) out += CODE_ABC[bytes[i] % 32];
+  return out;
+}
+function randomToken() { return b64url(crypto.getRandomValues(new Uint8Array(32))); }
+function cleanName(v, max) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, max); }
+// Free plan: 1 phone and 3 sows. The limits only apply when the LIMITS setting is "on" (App Store version).
+const FREE_PHONES = 1;
+const FREE_SOWS = 3;
+
+// One of these per farm. It holds the farm's records, its members, and who may get in.
+// Each phone that joins gets its own secret token; removing a member makes their token useless.
 export class Farm extends DurableObject {
-  async create() {
-    if (!(await this.ctx.storage.get('meta'))) await this.ctx.storage.put('meta', { created: Date.now(), ver: 1 });
-    return true;
+  async meta() { return this.ctx.storage.get('meta'); }
+  async members() { return (await this.ctx.storage.get('members')) || []; }
+  async putMembers(list) { await this.ctx.storage.put('members', list); }
+  async addMember(list, name, role) {
+    const token = randomToken();
+    const m = { id: randomCode(8), name: cleanName(name, 40) || 'Someone', role, tokenHash: await hash('tok:' + token), joined: Date.now(), lastSeen: Date.now() };
+    list.push(m);
+    await this.putMembers(list);
+    return { member: m, token };
+  }
+  async auth(token) {
+    if (typeof token !== 'string' || token.length < 20) return null;
+    const h = await hash('tok:' + token);
+    const list = await this.members();
+    const m = list.find((x) => x.tokenHash === h);
+    if (!m) return null;
+    if (Date.now() - (m.lastSeen || 0) > 3600000) { m.lastSeen = Date.now(); await this.putMembers(list); }
+    return m;
+  }
+  // What a member sees about the farm. Only the owner sees the invite code.
+  async info(me, enforce) {
+    const meta = await this.meta();
+    const list = await this.members();
+    return {
+      farmId: meta.farmId, name: meta.name, plan: meta.plan || 'free', enforce: !!enforce,
+      limits: { phones: FREE_PHONES, sows: FREE_SOWS },
+      memberId: me.id, role: me.role,
+      invite: me.role === 'owner' ? meta.invite : '',
+      members: list.map((m) => ({ id: m.id, name: m.name, role: m.role, lastSeen: m.lastSeen, joined: m.joined }))
+    };
+  }
+  async setup(farmId, farmName, ownerName, plan, invite, recoveryHash) {
+    if (await this.meta()) return { error: 'exists' };
+    await this.ctx.storage.put('meta', { farmId, created: Date.now(), ver: 1, name: cleanName(farmName, 60) || 'My farm', plan, invite, recoveryHash, legacyOpen: false });
+    const { member, token } = await this.addMember([], ownerName, 'owner');
+    return { token, memberId: member.id };
+  }
+  async join(name, enforce) {
+    const meta = await this.meta();
+    if (!meta) return { error: 'no farm' };
+    const list = await this.members();
+    if (enforce && (meta.plan || 'free') === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
+    const { member, token } = await this.addMember(list, name, list.length ? 'member' : 'owner');
+    return { token, memberId: member.id };
+  }
+  // A phone from before farm accounts, holding the old 12-letter share code, moves onto the new system.
+  // The first one becomes the owner. This stops working once the owner removes someone or makes a new invite.
+  async upgrade(farmId, name) {
+    const meta = await this.meta();
+    if (!meta) return { error: 'no farm' };
+    if (meta.legacyOpen === false) return { error: 'closed' };
+    const list = await this.members();
+    if (!list.length) {
+      meta.farmId = farmId; meta.name = meta.name || 'My farm'; meta.plan = meta.plan || 'founder';
+      meta.invite = meta.invite || randomCode(8); meta.legacyOpen = true;
+      await this.ctx.storage.put('meta', meta);
+    }
+    const { member, token } = await this.addMember(list, name, list.length ? 'member' : 'owner');
+    return { token, memberId: member.id, invite: meta.invite };
+  }
+  async recover(recoveryHash, name) {
+    const meta = await this.meta();
+    if (!meta || meta.recoveryHash !== recoveryHash) return { error: 'bad recovery' };
+    const list = await this.members();
+    list.forEach((m) => { if (m.role === 'owner') m.role = 'member'; });
+    const { member, token } = await this.addMember(list, name, 'owner');
+    return { token, memberId: member.id };
+  }
+  // Owner-only changes. Returns what the Worker needs to update its lookups.
+  async admin(token, action, target, value) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    if (me.role !== 'owner') return { error: 'owner only' };
+    const meta = await this.meta();
+    let list = await this.members();
+    const out = { ok: true };
+    if (action === 'remove') {
+      if (target === me.id) return { error: 'use leave' };
+      list = list.filter((m) => m.id !== target);
+      await this.putMembers(list);
+      meta.legacyOpen = false;
+    } else if (action === 'makeOwner') {
+      const t = list.find((m) => m.id === target);
+      if (!t) return { error: 'no member' };
+      list.forEach((m) => { m.role = m.id === target ? 'owner' : 'member'; });
+      await this.putMembers(list);
+    } else if (action === 'newInvite') {
+      out.oldInvite = meta.invite;
+      meta.invite = randomCode(8);
+      out.invite = meta.invite;
+      meta.legacyOpen = false;
+    } else if (action === 'rename') {
+      meta.name = cleanName(value, 60) || meta.name;
+    } else if (action === 'delete') {
+      out.invite = meta.invite; out.recoveryHash = meta.recoveryHash; out.deleted = true;
+      await this.ctx.storage.deleteAll();
+      return out;
+    } else return { error: 'bad action' };
+    await this.ctx.storage.put('meta', meta);
+    return out;
+  }
+  async leave(token) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    let list = await this.members();
+    if (me.role === 'owner' && list.length > 1) return { error: 'owner must hand over' };
+    list = list.filter((m) => m.id !== me.id);
+    await this.putMembers(list);
+    return { ok: true, empty: !list.length };
   }
   // records: everything the phone has (or null if it has nothing new). ver: the version the phone last saw.
-  async sync(records, ver) {
-    const meta = await this.ctx.storage.get('meta');
-    if (!meta) return null;                                   // no farm with this code
-    if (!records && ver === meta.ver) return { same: true, ver: meta.ver };
+  // token: this phone's farm token. Old app versions send no token and are let in only while legacyOpen.
+  async sync(token, records, ver, enforce) {
+    const meta = await this.meta();
+    if (!meta) return { error: 'no farm' };
+    let me = null;
+    if (token) { me = await this.auth(token); if (!me) return { error: 'not member' }; }
+    else if (meta.legacyOpen === false) return { error: 'closed' };
+    const farm = me ? await this.info(me, enforce) : null;
+    if (!records && ver === meta.ver) return { same: true, ver: meta.ver, farm };
     const all = await this.ctx.storage.list({ prefix: 'r:' });
     const changed = {};
     const newJobs = [];
@@ -226,12 +356,25 @@ export class Farm extends DurableObject {
       await this.ctx.storage.put(batch);
     }
     if (keys.length) { meta.ver++; await this.ctx.storage.put('meta', meta); }
-    return { ver: meta.ver, records: [...all.values()], newJobs };
+    return { ver: meta.ver, records: [...all.values()], newJobs, farm };
+  }
+  // Before farm accounts: create an empty shared space for a share code
+  async create() {
+    if (!(await this.meta())) await this.ctx.storage.put('meta', { created: Date.now(), ver: 1 });
+    return true;
   }
 }
 function shareCode(v) {
   const code = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   return /^[A-Z0-9]{12}$/.test(code) ? code : null;
+}
+function inviteCode(v) {
+  const code = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return /^[A-Z0-9]{8}$/.test(code) ? code : null;
+}
+function recoveryCode(v) {
+  const code = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return /^[A-Z0-9]{16}$/.test(code) ? code : null;
 }
 
 /* ---------- web addresses the app talks to ---------- */
@@ -259,26 +402,95 @@ export default {
     if (request.method === 'GET' && url.pathname === '/') return reply(request, { ok: true, service: 'sow-tracker-notify' });
     if (request.method === 'GET' && url.pathname === '/key') return reply(request, { key: await store.publicKey() });
 
+    // Tell the other phones on the farm about jobs that were just added
+    async function jobNotices(out, farmId, body) {
+      const newJobs = out.newJobs || [];
+      delete out.newJobs;
+      if (!newJobs.length) return;
+      const fp = await hash('farm:' + farmId);
+      const from = typeof body.endpoint === 'string' ? body.endpoint : '';
+      if (ctx) ctx.waitUntil(store.notifyFarm(fp, newJobs, from)); else await store.notifyFarm(fp, newJobs, from);
+    }
     if (request.method === 'POST') {
       let body;
       try { body = await request.json(); } catch (e) { return reply(request, { error: 'bad request' }, 400); }
+      if (!body || typeof body !== 'object') return reply(request, { error: 'bad request' }, 400);
       if (url.pathname === '/share/create' || url.pathname === '/share/sync') {
         const code = shareCode(body && body.code);
         if (!code) return reply(request, { error: 'bad code' }, 400);
         const farm = env.FARM.get(env.FARM.idFromName('farm:' + code));
         if (url.pathname === '/share/create') { await farm.create(); return reply(request, { ok: true }); }
         const records = Array.isArray(body.records) ? body.records.slice(0, MAX_RECORDS) : null;
-        const out = await farm.sync(records, Number(body.ver) || 0);
-        if (!out) return reply(request, { error: 'no farm' }, 404);
-        const newJobs = out.newJobs || [];
-        delete out.newJobs;
-        if (newJobs.length) {
-          const fp = await hash('farm:' + code);
-          const from = typeof body.endpoint === 'string' ? body.endpoint : '';
-          if (ctx) ctx.waitUntil(store.notifyFarm(fp, newJobs, from)); else await store.notifyFarm(fp, newJobs, from);
-        }
+        const out = await farm.sync('', records, Number(body.ver) || 0, false);
+        if (out.error) return reply(request, { error: 'no farm' }, 404);   // also when the farm has moved to accounts
+        delete out.farm;
+        await jobNotices(out, code, body);
         return reply(request, { ok: true, ...out });
       }
+      // ---- Farm accounts ----
+      if (url.pathname.startsWith('/farm/')) {
+        const enforce = env.LIMITS === 'on';
+        const farmOf = (id) => env.FARM.get(env.FARM.idFromName('farm:' + id));
+        const action = url.pathname.slice(6);
+        const name = cleanName(body.name, 40);
+        if (action === 'create') {
+          const farmId = randomCode(12), invite = randomCode(8), recovery = randomCode(16);
+          const rh = await hash('rec:' + recovery);
+          const out = await farmOf(farmId).setup(farmId, body.farmName, name, 'free', invite, rh);
+          if (out.error) return reply(request, out, 409);
+          await store.setIndex('inv:' + invite, farmId);
+          await store.setIndex('rec:' + rh, farmId);
+          return reply(request, { ok: true, farmId, invite, recovery, ...out });
+        }
+        if (action === 'join') {
+          const code = inviteCode(body.invite);
+          const farmId = code ? await store.getIndex('inv:' + code) : null;
+          if (!farmId) return reply(request, { error: 'bad invite' }, 404);
+          const out = await farmOf(farmId).join(name, enforce);
+          return out.error ? reply(request, out, out.error === 'upgrade' ? 402 : 404) : reply(request, { ok: true, farmId, ...out });
+        }
+        if (action === 'recover') {
+          const code = recoveryCode(body.recovery);
+          const rh = code ? await hash('rec:' + code) : '';
+          const farmId = rh ? await store.getIndex('rec:' + rh) : null;
+          if (!farmId) return reply(request, { error: 'bad recovery' }, 404);
+          const out = await farmOf(farmId).recover(rh, name);
+          return out.error ? reply(request, out, 404) : reply(request, { ok: true, farmId, ...out });
+        }
+        if (action === 'upgrade') {
+          const code = shareCode(body.code);
+          if (!code) return reply(request, { error: 'bad code' }, 400);
+          const out = await farmOf(code).upgrade(code, name);
+          if (out.error) return reply(request, out, 404);
+          await store.setIndex('inv:' + out.invite, code);
+          delete out.invite;
+          return reply(request, { ok: true, farmId: code, ...out });
+        }
+        const farmId = shareCode(body.farmId);
+        if (!farmId) return reply(request, { error: 'bad farm' }, 400);
+        const farm = farmOf(farmId);
+        if (action === 'sync') {
+          const records = Array.isArray(body.records) ? body.records.slice(0, MAX_RECORDS) : null;
+          const out = await farm.sync(String(body.token || ''), records, Number(body.ver) || 0, enforce);
+          if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
+          await jobNotices(out, farmId, body);
+          return reply(request, { ok: true, ...out });
+        }
+        if (action === 'admin') {
+          const out = await farm.admin(String(body.token || ''), String(body.action || ''), String(body.target || ''), body.value);
+          if (out.error) return reply(request, out, 403);
+          if (out.oldInvite) await store.delIndex('inv:' + out.oldInvite);
+          if (out.invite && !out.deleted) await store.setIndex('inv:' + out.invite, farmId);
+          if (out.deleted) { await store.delIndex('inv:' + out.invite); if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash); }
+          return reply(request, { ok: true, deleted: !!out.deleted });
+        }
+        if (action === 'leave') {
+          const out = await farm.leave(String(body.token || ''));
+          return out.error ? reply(request, out, 403) : reply(request, out);
+        }
+        return reply(request, { error: 'not found' }, 404);
+      }
+
       const endpoint = body && body.endpoint;
       if (typeof endpoint !== 'string' || endpoint.length > 2000 || !validEndpoint(endpoint)) return reply(request, { error: 'bad endpoint' }, 400);
 

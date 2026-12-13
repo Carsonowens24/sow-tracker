@@ -5,6 +5,8 @@
   "compatibility_date": "2025-10-01",
   // Wakes up once an hour to see whether any phone has a sow due today.
   "triggers": { "crons": ["0 * * * *"] },
+  // Free plan limits (3 sows, 1 phone). "off" until the App Store version can take payments.
+  "vars": { "LIMITS": "off" },
   "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }, { "name": "FARM", "class_name": "Farm" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }, { "tag": "v2", "new_sqlite_classes": ["Farm"] }]
 }
