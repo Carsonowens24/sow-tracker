@@ -519,6 +519,17 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <button type="button" class="btn wide" id="restoreBtn">Restore from a spreadsheet</button>
       <input type="file" id="restoreFile" accept=".csv,text/csv,text/comma-separated-values" hidden>
       <p class="hint">Restore adds any entries from an exported file that are not already here. It never deletes anything.</p>
+      <h3>Automatic backups on this phone</h3>
+      <p class="hint">Sow Tracker saves a copy of everything on this phone once a day and keeps the last 14 days, even with no internet.</p>
+      <div class="tools-group" id="autoBackupBox" hidden>
+        <div class="field">
+          <label for="autoBackupDay">Backup from</label>
+          <select id="autoBackupDay"></select>
+        </div>
+        <button type="button" class="btn wide" id="autoBackupBtn">Bring back anything missing since then</button>
+        <p class="hint">Brings back entries that were deleted or lost since that day. Nothing you have now is removed or changed.</p>
+      </div>
+      <p class="hint" id="autoBackupNone">The first automatic backup is made the first time you save something today.</p>
     </div>
     <div class="panel" id="panel-sharing" hidden>
     <div class="tools-group" id="shareBox" hidden>
@@ -589,6 +600,16 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
             <input type="text" id="farmRenameInput" autocomplete="off" autocapitalize="words" maxlength="60" aria-label="Farm name">
             <button type="submit" class="btn">Save</button>
           </form>
+        </div>
+        <div class="tools-group" id="farmBackupBox" hidden>
+          <h3>Farm backups</h3>
+          <p class="hint">The online service keeps a copy of the farm's records each day for 30 days, separate from the phones.</p>
+          <div class="field">
+            <label for="farmBackupDay">Backup from</label>
+            <select id="farmBackupDay"></select>
+          </div>
+          <button type="button" class="btn wide" id="farmBackupBtn">Bring back anything deleted since then</button>
+          <p class="hint">Brings back entries deleted on any phone since that day, for the whole farm. Nothing that is there now is removed or changed.</p>
         </div>
         <h3>Leave or delete</h3>
         <button type="button" class="btn wide danger" id="shareStopBtn">Leave this farm</button>
@@ -661,7 +682,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 20</p>
+  <p class="version" id="version">Version 21</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1248,8 +1269,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   var KEY = 'sowtracker.v1';
   var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [] };
   var storageOK = true;
-  function load() {
-    try {
+  // skipRead: data was already filled in (from the iPhone app's file); just tidy it up
+  function load(skipRead) {
+    if (!skipRead) try {
       var s = localStorage.getItem(KEY);
       if (s) { var d = JSON.parse(s); if (d && Array.isArray(d.breedings)) data = d; }
     } catch (e) { storageOK = false; }
@@ -1265,13 +1287,18 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   // fromShare: the change came from another phone, so do not send it straight back
   function save(fromShare) {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(data));
+    data.savedAt = Date.now();
+    var ok = true;
+    try { localStorage.setItem(KEY, JSON.stringify(data)); }
+    catch (e) { storageOK = false; ok = false; }
+    if (typeof saveFileSoon === 'function') saveFileSoon();          // the iPhone app's own durable copy
+    if (typeof autoBackup === 'function') autoBackup();              // once a day
+    if (typeof FS !== 'undefined' && FS) ok = true;                  // the file copy counts as saved
+    if (ok) {
       if (typeof syncPushSoon === 'function') syncPushSoon();
       if (!fromShare && typeof markChanged === 'function') markChanged();
-      return true;
     }
-    catch (e) { storageOK = false; return false; }
+    return ok;
   }
   function key(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   function isHeat(r) { return !!r.type; }
@@ -2665,7 +2692,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('fileLink').hidden = true;
     $('drawer').scrollTop = 0;
     if (name === 'backup') showLastBackup();
-    if (name === 'sharing') showShareState();
+    if (name === 'sharing') { showShareState(); if (share && share.token) showFarmBackups(); }
+    if (name === 'backup') showAutoBackups();
     if (name === 'reminders') showPushState();
     if (name === 'settings') showSettings();
     if (!name) updateMenuNotes();
@@ -4006,6 +4034,189 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
   $('openSettingsBtn').addEventListener('click', function () { showPanel('settings'); });
 
+  /* ---------- Keeping records safe on the phone ---------- */
+  // The app's records live in the browser's storage (localStorage). Inside the iPhone app, iOS can
+  // clear that storage when the phone runs low on space, so the app also writes them to its own
+  // file (backed up with the phone), and reads that file back if the browser storage was lost.
+  // Every phone also keeps a daily automatic backup for the last 14 days.
+  var FS = NATIVE && window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins.Filesystem : null;
+  var FS_DIR = 'LIBRARY', FS_FILE = 'SowTracker/records.json', FS_BACKUPS = 'SowTracker/backups';
+  var KEEP_BACKUPS = 14;
+  function fsWrite(path, text) {
+    return FS.writeFile({ path: path, data: text, directory: FS_DIR, encoding: 'utf8', recursive: true });
+  }
+  function fsRead(path) {
+    return FS.readFile({ path: path, directory: FS_DIR, encoding: 'utf8' }).then(function (r) { return r.data; }, function () { return null; });
+  }
+  var fileTimer;
+  function saveFileSoon() {
+    if (!FS) return;
+    clearTimeout(fileTimer);
+    fileTimer = setTimeout(function () { fsWrite(FS_FILE, JSON.stringify(data)).catch(function () {}); }, 400);
+  }
+  // At start: if the file is newer than what the browser storage has (or that was wiped), use the file.
+  function loadFromFile() {
+    if (!FS) return Promise.resolve(false);
+    return fsRead(FS_FILE).then(function (text) {
+      if (!text) { saveFileSoon(); return false; }
+      var d = null;
+      try { d = JSON.parse(text); } catch (e) {}
+      if (!d || !Array.isArray(d.breedings)) return false;
+      if ((d.savedAt || 0) <= (data.savedAt || 0)) return false;
+      data = d;
+      load(true);
+      try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
+      render(); showLastBackup();
+      return true;
+    });
+  }
+  // Ask the browser not to clear this app's storage (web version)
+  try { if (!NATIVE && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
+
+  // Daily automatic backups: files in the iPhone app, the browser's database on the web
+  var idbPromise = null;
+  function idb() {
+    if (!idbPromise) idbPromise = new Promise(function (resolve, reject) {
+      var req = indexedDB.open('sowtracker-backups', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('backups'); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+    return idbPromise;
+  }
+  function idbDo(mode, fn) {
+    return idb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('backups', mode), st = tx.objectStore('backups'), out;
+        var req = fn(st);
+        if (req) req.onsuccess = function () { out = req.result; };
+        tx.oncomplete = function () { resolve(out); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+  var backups = {
+    list: function () {
+      if (FS) return FS.readdir({ path: FS_BACKUPS, directory: FS_DIR }).then(function (r) {
+        return (r.files || []).map(function (f) { return (f.name || f).replace(/\.json$/, ''); }).filter(function (n) { return /^\d{4}-\d{2}-\d{2}$/.test(n); }).sort().reverse();
+      }, function () { return []; });
+      if (!window.indexedDB) return Promise.resolve([]);
+      return idbDo('readonly', function (st) { return st.getAllKeys(); }).then(function (k) { return (k || []).slice().sort().reverse(); }, function () { return []; });
+    },
+    read: function (day) {
+      if (FS) return fsRead(FS_BACKUPS + '/' + day + '.json');
+      return idbDo('readonly', function (st) { return st.get(day); });
+    },
+    write: function (day, text) {
+      if (FS) return fsWrite(FS_BACKUPS + '/' + day + '.json', text);
+      if (!window.indexedDB) return Promise.resolve();
+      return idbDo('readwrite', function (st) { st.put(text, day); });
+    },
+    remove: function (day) {
+      if (FS) return FS.deleteFile({ path: FS_BACKUPS + '/' + day + '.json', directory: FS_DIR }).catch(function () {});
+      return idbDo('readwrite', function (st) { st.delete(day); });
+    }
+  };
+  // Today's backup keeps everything saved today, and never drops anything during the day, so an
+  // entry deleted by mistake can be brought back the same day. Older days are kept as they ended.
+  var todayBackup = null, backupTimer, prunedOn = '';
+  function autoBackup() {
+    if (!allRecords().length) return Promise.resolve();
+    clearTimeout(backupTimer);
+    return new Promise(function (resolve) { backupTimer = setTimeout(function () { writeBackup().then(resolve, resolve); }, 800); });
+  }
+  function writeBackup() {
+    var today = toISO(new Date());
+    var start = todayBackup && todayBackup.day === today ? Promise.resolve(todayBackup)
+      : backups.read(today).then(function (text) {
+          var d = null;
+          try { d = JSON.parse(text); } catch (e) {}
+          return { day: today, records: d ? recordsIn(d) : [] };
+        }, function () { return { day: today, records: [] }; });
+    return start.then(function (tb) {
+      todayBackup = tb;
+      var byId = {};
+      tb.records.forEach(function (r) { byId[r.id] = r; });
+      allRecords().forEach(function (r) { if (!byId[r.id] || stampOf(r) >= stampOf(byId[r.id])) byId[r.id] = r; });
+      tb.records = Object.keys(byId).map(function (k) { return byId[k]; });
+      return backups.write(today, JSON.stringify({ day: today, records: tb.records }));
+    }).then(function () {
+      if (prunedOn === today) return;
+      prunedOn = today;
+      return backups.list().then(function (days) {
+        return Promise.all(days.filter(function (d) { return d !== today; }).slice(KEEP_BACKUPS - 1).map(function (d) { return backups.remove(d); }));
+      });
+    }).then(function () { if (!$('autoBackupBox').offsetParent && !$('autoBackupNone').offsetParent) return; showAutoBackups(); });
+  }
+  // Bring back records from a backup: anything in it that is missing or deleted here comes back.
+  // Nothing that is here now is removed or changed.
+  function recordsIn(d) {
+    if (Array.isArray(d.records)) return d.records;
+    var out = [];
+    ['breedings', 'heats', 'litters', 'archived', 'archives', 'jobs', 'sows', 'sales'].forEach(function (k) {
+      if (Array.isArray(d[k])) out = out.concat(d[k]);
+    });
+    return out;
+  }
+  function bringBack(list) {
+    var have = {};
+    allRecords().forEach(function (r) { have[r.id] = true; });
+    var now = Date.now(), back = [];
+    list.forEach(function (r) {
+      if (!r || !r.id || r.deleted || have[r.id]) return;
+      var copy = JSON.parse(JSON.stringify(r));
+      copy.updated = now;
+      back.push(copy);
+    });
+    if (!back.length) return 0;
+    var ids = {};
+    back.forEach(function (r) { ids[r.id] = true; });
+    data.gone = data.gone.filter(function (g) { return !ids[g.id]; });
+    applyShared(back);
+    save();
+    render(); showLastBackup();
+    return back.length;
+  }
+  function showAutoBackups() {
+    backups.list().then(function (days) {
+      fillSelect('autoBackupDay', days.map(function (d) { return [d, niceDate(d)]; }), days[0] || '');
+      $('autoBackupBox').hidden = !days.length;
+      $('autoBackupNone').hidden = !!days.length;
+    });
+  }
+
+  armButton($('autoBackupBtn'), 'Bring back anything missing since then', 'Tap again to bring it back', function () {
+    var day = $('autoBackupDay').value;
+    if (!day) return;
+    backups.read(day).then(function (text) {
+      var d = null;
+      try { d = JSON.parse(text); } catch (e) {}
+      if (!d) { toast('That backup could not be read'); return; }
+      var n = bringBack(recordsIn(d));
+      if (n) flashSaved();
+      toast(n ? 'Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + ' from ' + niceDate(day) : 'Nothing was missing. Everything in that backup is still here.');
+    });
+  });
+  // Farm backups kept by the online service (owner only)
+  function showFarmBackups() {
+    if (!isOwner()) { $('farmBackupBox').hidden = true; return; }
+    post('/farm/backups', { farmId: share.code, token: share.token }).then(function (r) {
+      var days = r && r.ok ? r.days : [];
+      $('farmBackupBox').hidden = !days.length;
+      fillSelect('farmBackupDay', days.map(function (d) { return [d.date, niceDate(d.date) + ' (' + plural(d.count, 'entry').replace('entrys', 'entries') + ')']; }), days.length ? days[0].date : '');
+    }).catch(function () { $('farmBackupBox').hidden = true; });
+  }
+  armButton($('farmBackupBtn'), 'Bring back anything deleted since then', 'Tap again to bring it back', function () {
+    var day = $('farmBackupDay').value;
+    if (!day || !share) return;
+    post('/farm/backup', { farmId: share.code, token: share.token, date: day }).then(function (r) {
+      if (!r || !r.ok) { toast('That backup could not be fetched. Check your connection.'); return; }
+      var n = bringBack(r.records || []);
+      if (n) flashSaved();
+      toast(n ? 'Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + '. Every phone on the farm will get them.' : 'Nothing was missing. Everything in that backup is still here.');
+    }).catch(function () { toast(OFFLINE); });
+  });
+
   /* ---------- Start ---------- */
   loadSettings();
   load();
@@ -4017,6 +4228,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   syncPush();
   showShareState();
   syncShare();
+  loadFromFile().then(autoBackup, autoBackup);   // iPhone app: use its own file if the browser storage was cleared
   function reportFromLink() {
     if (location.hash !== '#report') return;
     openReport();

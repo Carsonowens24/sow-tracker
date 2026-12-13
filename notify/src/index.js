@@ -13,7 +13,7 @@ import { DurableObject } from 'cloudflare:workers';
 // The web app, and the iPhone app (which loads the same app from capacitor://localhost)
 const ALLOWED_ORIGINS = ['https://carsonowens24.github.io', 'capacitor://localhost'];
 const CONTACT = 'https://carsonowens24.github.io/sow-tracker/';
-const MAX_PHONES = 50;
+const MAX_PHONES = 100000;   // phones with notifications turned on, across all farms
 const MAX_DATES = 800;
 
 /* ---------- small helpers ---------- */
@@ -207,6 +207,8 @@ function randomToken() { return b64url(crypto.getRandomValues(new Uint8Array(32)
 function cleanName(v, max) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, max); }
 // Free plan: 1 phone and 3 sows. The limits only apply when the LIMITS setting is "on" (App Store version).
 const FREE_PHONES = 1;
+const BACKUP_DAYS = 30;     // daily farm backups kept
+const BACKUP_PART = 50;     // records per stored piece
 const FREE_SOWS = 3;
 
 // One of these per farm. It holds the farm's records, its members, and who may get in.
@@ -357,7 +359,42 @@ export class Farm extends DurableObject {
       await this.ctx.storage.put(batch);
     }
     if (keys.length) { meta.ver++; await this.ctx.storage.put('meta', meta); }
+    if (me) await this.dailyBackup(meta, all);
     return { ver: meta.ver, records: [...all.values()], newJobs, farm };
+  }
+  // Once a day, keep a copy of the farm's records, in pieces small enough to store; keep 30 days.
+  async dailyBackup(meta, all) {
+    const day = new Date().toISOString().slice(0, 10);
+    if (meta.backupDay === day) return;
+    const live = [...all.values()].filter((r) => !r.deleted);
+    const parts = Math.ceil(live.length / BACKUP_PART);
+    for (let i = 0; i < parts; i++) await this.ctx.storage.put('bk:' + day + ':' + i, live.slice(i * BACKUP_PART, (i + 1) * BACKUP_PART));
+    await this.ctx.storage.put('bkday:' + day, { count: live.length, parts });
+    meta.backupDay = day;
+    await this.ctx.storage.put('meta', meta);
+    const days = [...(await this.ctx.storage.list({ prefix: 'bkday:' })).keys()].map((k) => k.slice(6)).sort();
+    for (const old of days.slice(0, Math.max(0, days.length - BACKUP_DAYS))) {
+      const info = await this.ctx.storage.get('bkday:' + old);
+      for (let i = 0; i < ((info && info.parts) || 0); i++) await this.ctx.storage.delete('bk:' + old + ':' + i);
+      await this.ctx.storage.delete('bkday:' + old);
+    }
+  }
+  async backupList(token) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    if (me.role !== 'owner') return { error: 'owner only' };
+    const list = await this.ctx.storage.list({ prefix: 'bkday:' });
+    return { days: [...list.entries()].map(([k, v]) => ({ date: k.slice(6), count: v.count })).sort((a, b) => (a.date < b.date ? 1 : -1)) };
+  }
+  async backupGet(token, day) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    if (me.role !== 'owner') return { error: 'owner only' };
+    const info = await this.ctx.storage.get('bkday:' + day);
+    if (!info) return { error: 'no backup' };
+    let records = [];
+    for (let i = 0; i < info.parts; i++) records = records.concat((await this.ctx.storage.get('bk:' + day + ':' + i)) || []);
+    return { records };
   }
   // Before farm accounts: create an empty shared space for a share code
   async create() {
@@ -420,7 +457,8 @@ export default {
         const code = shareCode(body && body.code);
         if (!code) return reply(request, { error: 'bad code' }, 400);
         const farm = env.FARM.get(env.FARM.idFromName('farm:' + code));
-        if (url.pathname === '/share/create') { await farm.create(); return reply(request, { ok: true }); }
+        // Old-style shared spaces can no longer be made; new farms use farm accounts (which have plans).
+        if (url.pathname === '/share/create') return reply(request, { error: 'use farm accounts' }, 410);
         const records = Array.isArray(body.records) ? body.records.slice(0, MAX_RECORDS) : null;
         const out = await farm.sync('', records, Number(body.ver) || 0, false);
         if (out.error) return reply(request, { error: 'no farm' }, 404);   // also when the farm has moved to accounts
@@ -484,6 +522,15 @@ export default {
           if (out.invite && !out.deleted) await store.setIndex('inv:' + out.invite, farmId);
           if (out.deleted) { await store.delIndex('inv:' + out.invite); if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash); }
           return reply(request, { ok: true, deleted: !!out.deleted });
+        }
+        if (action === 'backups') {
+          const out = await farm.backupList(String(body.token || ''));
+          return out.error ? reply(request, out, 403) : reply(request, { ok: true, ...out });
+        }
+        if (action === 'backup') {
+          const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date)) ? String(body.date) : '';
+          const out = await farm.backupGet(String(body.token || ''), day);
+          return out.error ? reply(request, out, 404) : reply(request, { ok: true, ...out });
         }
         if (action === 'leave') {
           const out = await farm.leave(String(body.token || ''));
