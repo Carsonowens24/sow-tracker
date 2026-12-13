@@ -1,0 +1,9 @@
+{
+  "appId": "com.sowtracker.app",
+  "appName": "Sow Tracker",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#121110"
+  }
+}

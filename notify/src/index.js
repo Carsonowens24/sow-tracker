@@ -10,7 +10,8 @@
 
 import { DurableObject } from 'cloudflare:workers';
 
-const ALLOWED_ORIGINS = ['https://carsonowens24.github.io'];
+// The web app, and the iPhone app (which loads the same app from capacitor://localhost)
+const ALLOWED_ORIGINS = ['https://carsonowens24.github.io', 'capacitor://localhost'];
 const CONTACT = 'https://carsonowens24.github.io/sow-tracker/';
 const MAX_PHONES = 50;
 const MAX_DATES = 800;

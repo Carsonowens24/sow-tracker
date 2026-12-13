@@ -1,0 +1,17 @@
+{
+  "name": "sow-tracker",
+  "private": true,
+  "description": "Sow Tracker: the web app, plus the iPhone (App Store) version built with Capacitor.",
+  "scripts": {
+    "build:www": "node scripts/build-www.js",
+    "ios": "npm run build:www && npx cap sync ios",
+    "open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.6.3",
+    "@capacitor/ios": "8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}

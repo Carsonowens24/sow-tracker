@@ -120,6 +120,34 @@ When the app is updated, close it fully (swipe it away) and open it again while 
 - **Your records live on this phone.** They are not sent anywhere unless you turn on sharing; with sharing on, a copy is also kept in the online service so the other phones can get it. Deleting the home screen icon or clearing Safari's website data erases them, so export the spreadsheet regularly and keep the file somewhere off the phone (email it to yourself). The app shows when you last exported.
 - **Public repository.** Only the app's code is public. Your breeding records are never in it.
 
+## The iPhone app (App Store version)
+
+The same app is packaged as a real iPhone app with Capacitor. The Xcode project is in `ios/`, and it is built from the files in `www/` (copied from the main folder by `npm run ios`).
+
+On a Mac, one time:
+
+1. Install **Xcode** from the Mac App Store (free, large download).
+2. Install **Node.js** (the LTS version from nodejs.org).
+3. Get this repository onto the Mac (GitHub Desktop, or `git clone https://github.com/Carsonowens24/sow-tracker`).
+
+Each time you want to run the latest version, in Terminal inside the `sow-tracker` folder:
+
+```bash
+npm install
+```
+
+```bash
+npm run ios
+```
+
+```bash
+npm run open:ios
+```
+
+That opens the project in Xcode. Choose your iPhone or a simulator at the top and press the Run button. To run on your own iPhone before the Apple Developer account is approved, sign in to Xcode with your Apple ID (Xcode, Settings, Accounts) and pick your "Personal Team" under Signing & Capabilities; the app then works on your phone for 7 days at a time.
+
+Still to come in the iPhone version: notifications through Apple's system, voice entry through the phone's own speech recognition, saving and sharing files (backup and calendar), and the Farm plan subscription.
+
 ## Files
 
 | File | What it is |
@@ -129,4 +157,5 @@ When the app is updated, close it fully (swipe it away) and open it again while 
 | `manifest.webmanifest` | Name, colors and icon for the home screen |
 | `app-icon-180.png`, `app-icon-512.png` | Home screen icons (the farm logo) |
 | `logo.jpg` | The farm logo shown on the Home screen |
+| `ios/`, `capacitor.config.json`, `package.json`, `scripts/` | The iPhone app (Xcode project) and the script that prepares it |
 | `notify/`, `wrangler.jsonc` | The optional online service for notifications and sharing (runs on Cloudflare) |

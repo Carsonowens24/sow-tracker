@@ -3395,7 +3395,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   // Address of the notification service. Left empty until the service is running.
   var PUSH_URL = 'https://sow-tracker.carsonowens24.workers.dev';
   // The time of day and how far ahead each reminder comes are in Notification settings (S).
-  var myEndpoint = '';   // this phone's notification address, so a job it adds is not sent back to it
+  var myEndpoint = '';
+  // Running inside the App Store (iPhone) app rather than Safari. Notifications, voice and file sharing
+  // there go through the phone's own systems, which are being added step by step.
+  var NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());   // this phone's notification address, so a job it adds is not sent back to it
 
   // What is due and when. The details stay on the phone; only the dates are sent to the service.
   function reminderList() {
@@ -3430,7 +3433,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (report) out.push({ date: report, title: 'Your herd report is ready', body: 'Tap to see how the herd has done.', open: 'report' });
     return out;
   }
-  function pushReady() { return !!PUSH_URL && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function pushReady() { return !NATIVE && !!PUSH_URL && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
   function post(path, body) {
     return fetch(PUSH_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); });
@@ -3472,7 +3475,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     box.hidden = false;
     if (!pushReady()) {
       $('pushBtn').hidden = true; $('pushTestBtn').hidden = true;
-      $('pushNote').textContent = 'To get notifications, open Sow Tracker from its home screen icon.';
+      $('pushNote').textContent = NATIVE ? 'Notifications in the iPhone app version are coming in the next update.' : 'To get notifications, open Sow Tracker from its home screen icon.';
       return;
     }
     getSub().then(function (sub) {
