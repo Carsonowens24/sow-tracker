@@ -682,7 +682,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 21</p>
+  <p class="version" id="version">Version 21.1</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -3732,7 +3732,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     busyMsg('Joining...');
     post('/farm/join', { invite: code, name: name }).then(function (r) {
       if (r && r.error === 'bad invite') { busyMsg('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return; }
-      if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone. The owner can upgrade to add the whole crew.'); return; }
+      if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone. The owner can upgrade to the Farm plan to add the whole crew: ' + FARM_PLAN_PRICE + '.'); return; }
       if (!r || !r.ok) throw new Error('failed');
       $('fjInvite').value = '';
       return joined(r, 'You joined the farm');
@@ -3752,9 +3752,16 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       return joined(r, 'You are back in as the owner');
     }).catch(function () { busyMsg(OFFLINE); });
   });
+  // The Farm plan, sold through the App Store: same plan, paid monthly or yearly.
+  // Product IDs to create in App Store Connect when the subscription is set up.
+  var FARM_PLAN = {
+    monthly: { id: 'com.sowtracker.app.farm.monthly', price: '$19.99 a month' },
+    yearly: { id: 'com.sowtracker.app.farm.yearly', price: '$199.99 a year' }
+  };
+  var FARM_PLAN_PRICE = FARM_PLAN.monthly.price + ' or ' + FARM_PLAN.yearly.price + ' (two months free)';
   var PLAN_TEXT = {
     founder: 'Founding farm: everything included, no charge.',
-    farm: 'Farm plan: unlimited sows and phones.',
+    farm: 'Farm plan: unlimited sows and phones for the whole crew.',
     free: 'Free plan.'
   };
   function showShareState() {
@@ -3772,7 +3779,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var f = share.farm;
     $('farmName').textContent = f ? f.name : 'Your farm';
     var plan = f ? (PLAN_TEXT[f.plan] || PLAN_TEXT.free) : '';
-    if (f && f.plan === 'free') plan += f.enforce ? ' Covers ' + plural(f.limits.sows, 'sow') + ' and ' + plural(f.limits.phones, 'phone') + '.' : ' Unlimited sows and phones for now, while Sow Tracker is being tested.';
+    if (f && f.plan === 'free') plan += (f.enforce ? ' Covers ' + plural(f.limits.sows, 'sow') + ' and ' + plural(f.limits.phones, 'phone') + '.' : ' Unlimited sows and phones for now, while Sow Tracker is being tested.')
+      + ' The Farm plan covers unlimited sows and every phone on the crew: ' + FARM_PLAN_PRICE + '.';
     $('farmPlan').textContent = plan;
     $('shareNote').textContent = !share.token ? 'Moving your old shared records onto the farm account...'
       : share.last ? 'Records are kept in step on every phone. Last synced ' + agoShort(share.last) + '.'
@@ -3900,7 +3908,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var names = herdNames().filter(function (n) { return sowStats(n).status === 'in'; });
     if (names.some(function (n) { return key(n) === key(name); })) return false;
     if (names.length < f.limits.sows) return false;
-    toast('The free plan covers ' + plural(f.limits.sows, 'sow') + '. Upgrade to the Farm plan for unlimited sows and phones.');
+    toast('The free plan covers ' + plural(f.limits.sows, 'sow') + '. The Farm plan covers unlimited sows and phones: ' + FARM_PLAN_PRICE + '.');
     return true;
   }
 
