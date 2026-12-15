@@ -463,7 +463,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   <div class="due" id="dueView" hidden>
     <h2>Due back in heat</h2>
     <ul class="list" id="dueHeat"></ul>
-    <p class="none" id="dueHeatNone">No sows due back in the next 3 weeks.</p>
+    <p class="none" id="dueHeatNone">No sows due back in the next 20 days.</p>
   </div>
   <div class="empty" id="nomatch" hidden><p>Nothing matches that search.</p></div>
 </div>
@@ -682,7 +682,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 21.1</p>
+  <p class="version" id="version">Version 22</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -905,6 +905,21 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   </div>
 </div>
 
+<div class="sheet" id="settleSheet" hidden>
+  <form onsubmit="return false">
+    <div class="sowhead">
+      <span class="tag" id="stTag"></span>
+      <p id="stInfo"></p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn go save" id="stMark">Mark as bred</button>
+      <p class="hint">Use this when she did not come back in heat. She comes off Coming in and you get no more heat reminders for her. She stays on the Farrowing side with her due date.</p>
+      <button type="button" class="btn" id="stSow">See her history</button>
+      <button type="button" class="btn" id="stCancel">Cancel</button>
+    </div>
+  </form>
+</div>
+
 <div class="sheet" id="farrowSheet" hidden>
   <form id="farrowForm" novalidate>
     <h2 id="farTitle">Mark farrowed</h2>
@@ -923,6 +938,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <button type="button" class="btn" id="farSow">See her history</button>
       <button type="button" class="btn" id="farCancel">Cancel</button>
       <button type="button" class="btn danger" id="farUndo" hidden>Mark as not farrowed</button>
+      <button type="button" class="btn" id="farUnsettle" hidden>Not bred after all: put her back on Coming in</button>
     </div>
   </form>
 </div>
@@ -1351,8 +1367,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
 
   /* ---------- Helpful dates ---------- */
-  var HEAT_DAYS = 21, FARROW_DAYS = 114, LOOK_AHEAD = 14, KEEP_OVERDUE = 7;
-  var HEAT_LOOK_AHEAD = 21;   // so a sow shows on Coming in from the day she is bred
+  var HEAT_DAYS = 20, FARROW_DAYS = 114, LOOK_AHEAD = 14, KEEP_OVERDUE = 7;
+  var HEAT_LOOK_AHEAD = HEAT_DAYS;   // so a sow shows on Coming in from the day she is bred
   function plusDays(iso, n) { return toISO(addDays(fromISO(iso), n)); }
   function daysUntil(iso) { return dayDiff(iso, toISO(new Date())); }
   function dueText(iso) {
@@ -1388,6 +1404,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         bred: bred,
         due: bred ? plusDays(bred.date, FARROW_DAYS) : null,            // her due date, farrowed or not
         farrowedOn: bred && bred.farrowed ? bred.farrowed : '',
+        settled: bred && bred.settled ? bred.settled : '',               // marked as bred: she did not come back in heat
         farArch: bred && bred.farArch ? bred.farArch : '',               // put away in a Farrowing archive
         farrow: bred && !bred.farrowed && !bred.farArch ? plusDays(bred.date, FARROW_DAYS) : null   // still waiting to farrow
       };
@@ -1398,7 +1415,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var all = outlook();
     function byDate(f) { return function (a, b) { return a[f] < b[f] ? -1 : a[f] > b[f] ? 1 : 0; }; }
     return {
-      heat: all.filter(function (o) { return !o.farrowedOn && inWindow(o.nextHeat, HEAT_LOOK_AHEAD); }).sort(byDate('nextHeat')),
+      heat: all.filter(function (o) { return !o.farrowedOn && !o.settled && inWindow(o.nextHeat, HEAT_LOOK_AHEAD); }).sort(byDate('nextHeat')),
       farrow: all.filter(function (o) { return o.farrow && inWindow(o.farrow); }).sort(byDate('farrow'))
     };
   }
@@ -1417,10 +1434,34 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     when.appendChild(d);
     when.appendChild(document.createTextNode(dueText(o[field])));
     b.appendChild(when);
-    b.addEventListener('click', function () { openSow(o.sow); });
+    b.addEventListener('click', function () { if (o.bred) openSettle(o); else openSow(o.sow); });
     li.appendChild(b);
     return li;
   }
+  // A bred sow on Coming in: mark her as bred once she has not come back in heat
+  var settleNow = null;
+  function openSettle(o) {
+    settleNow = o;
+    $('stTag').textContent = o.sow;
+    var info = $('stInfo');
+    info.textContent = '';
+    info.appendChild(el('b', '', 'Bred to ' + o.bred.boar + ' on ' + shortDate(o.bred.date)));
+    info.appendChild(document.createTextNode('Due back in heat ' + niceDate(o.nextHeat) + ' if she did not take'));
+    $('settleSheet').hidden = false;
+  }
+  function closeSettle() { $('settleSheet').hidden = true; settleNow = null; }
+  $('stCancel').addEventListener('click', closeSettle);
+  $('stSow').addEventListener('click', function () { var o = settleNow; closeSettle(); if (o) openSow(o.sow); });
+  $('stMark').addEventListener('click', function () {
+    var o = settleNow;
+    if (!o) return;
+    o.bred.settled = toISO(new Date());
+    o.bred.updated = Date.now();
+    var ok = save();
+    closeSettle();
+    render();
+    if (ok) { flashSaved(); toast(o.sow + ' marked as bred. She is off Coming in; her due date is on the Farrowing side.'); }
+  });
 
   /* ---------- Screen ---------- */
   function $(id) { return document.getElementById(id); }
@@ -1552,7 +1593,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       d.appendChild(v);
       dates.appendChild(d);
     }
-    if (mine && !mine.farrowedOn && daysUntil(mine.nextHeat) >= -KEEP_OVERDUE) dateLine(mine.bred ? 'Back in heat if not settled' : 'Next heat expected', mine.nextHeat);
+    if (mine && mine.settled && !mine.farrowedOn) { var sd = el('div'); sd.appendChild(el('span', '', 'Marked as bred')); sd.appendChild(el('b', '', niceDate(mine.settled))); dates.appendChild(sd); }
+    else if (mine && !mine.farrowedOn && daysUntil(mine.nextHeat) >= -KEEP_OVERDUE) dateLine(mine.bred ? 'Back in heat if not settled' : 'Next heat expected', mine.nextHeat);
     if (mine && mine.farrow) dateLine('Due to farrow', mine.farrow);
     if (mine && mine.farrowedOn) {
       var fd = el('div');
@@ -2099,7 +2141,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var done = o.farrowedOn, left = daysUntil(o.due);
     return lineRow(
       [o.sow, o.bred.boar, done ? 'Farrowed ' + dateShort(done) : dateShort(o.due)],
-      done ? 'Bred ' + shortDate(o.bred.date) : dueText(o.due) + ' \u00B7 bred ' + shortDate(o.bred.date) + (S.crateDays && left <= S.crateDays ? ' \u00B7 crate her' : ''),
+      done ? 'Bred ' + shortDate(o.bred.date) : dueText(o.due) + ' \u00B7 bred ' + shortDate(o.bred.date) + (o.bred.settled ? ' \u00B7 marked bred' : '') + (S.crateDays && left <= S.crateDays ? ' \u00B7 crate her' : ''),
       done ? 'done' : left < 0 ? 'late' : left <= 1 ? 'soon' : '',
       function () { openFarrow(o); });
   }
@@ -2112,6 +2154,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('farDate').value = done || toISO(new Date());
     $('farSave').textContent = done ? 'Save date' : 'Mark farrowed';
     $('farUndo').hidden = !done;
+    $('farUnsettle').hidden = !!done || !o.bred.settled;
     $('farSow').hidden = false;
     $('farrowSheet').hidden = false;
     $('farrowSheet').scrollTop = 0;
@@ -2133,6 +2176,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     closeFarrow();
     render();
     if (ok) { flashSaved(); toast(msg); }
+  });
+  $('farUnsettle').addEventListener('click', function () {
+    var o = farrowNow;
+    if (!o) return;
+    o.bred.settled = ''; o.bred.updated = Date.now();
+    save(); closeFarrow(); render();
+    toast(o.sow + ' is back on Coming in');
   });
   $('farUndo').addEventListener('click', function () {
     var o = farrowNow;
@@ -3124,7 +3174,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount'];
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount'];
   function csvCell(v) {
     v = String(v == null ? '' : v);
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
@@ -3171,7 +3221,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (r.type === 'standing') set('Next heat expected', plusDays(r.date, HEAT_DAYS));
     } else {
       set('Boar', r.boar); set('Next heat expected', plusDays(r.date, HEAT_DAYS)); set('Expected farrowing', plusDays(r.date, FARROW_DAYS));
-      set('Farrowed', r.farrowed || ''); set('Farrowing archive', farArchName(r));
+      set('Farrowed', r.farrowed || ''); set('Farrowing archive', farArchName(r)); set('Marked bred', r.settled || '');
     }
     return row;
   }
@@ -3316,6 +3366,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       } else if (type === 'breeding') {
         rec = { sow: sow, boar: tidy(get(r, 'Boar')), date: date };
         if (readDate(get(r, 'Farrowed'))) rec.farrowed = readDate(get(r, 'Farrowed'));
+        if (readDate(get(r, 'Marked bred'))) rec.settled = readDate(get(r, 'Marked bred'));
         var fa = tidy(get(r, 'Farrowing archive'));
         if (fa === '(deleted)') rec.farArch = 'deleted';
         else if (fa) rec.farArch = (data.archives.filter(function (x) { return x.tab === 'farrow' && key(x.name) === key(fa); })[0] || makeArchive(fa, 'farrow')).id;
@@ -3433,10 +3484,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var out = [];
     outlook().forEach(function (o) {
       var how = o.bred ? 'Bred to ' + o.bred.boar + ' on ' + shortDate(o.bred.date) : 'Not bred. Last heat ' + shortDate(o.lastHeat);
-      if (S.heatDay && !o.farrowedOn && daysUntil(o.nextHeat) >= 0) out.push({ date: o.nextHeat, title: o.sow + ' due back in heat', body: how });
+      if (S.heatDay && !o.farrowedOn && !o.settled && daysUntil(o.nextHeat) >= 0) out.push({ date: o.nextHeat, title: o.sow + ' due back in heat', body: how });
       if (S.farrowDay && o.farrow && daysUntil(o.farrow) >= 0) out.push({ date: o.farrow, title: o.sow + ' due to farrow', body: how });
       // Heads-up before each of the two above, as many days ahead as this person chose
-      if (S.heatEarly && !o.farrowedOn) {
+      if (S.heatEarly && !o.farrowedOn && !o.settled) {
         var heatEarly = plusDays(o.nextHeat, -S.heatEarly);
         if (daysUntil(heatEarly) >= 0) out.push({ date: heatEarly, title: o.sow + ' due back in heat in ' + plural(S.heatEarly, 'day'), body: 'Expected ' + niceDate(o.nextHeat) + '. ' + how });
       }
@@ -3607,7 +3658,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   var shareTimer;
   function shareSoon() { clearTimeout(shareTimer); shareTimer = setTimeout(syncShare, 1500); }
-  function busyEditing() { return !$('sheet').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden || !$('saleSheet').hidden || !$('sowNewSheet').hidden || !$('memberSheet').hidden; }
+  function busyEditing() { return !$('sheet').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden || !$('saleSheet').hidden || !$('sowNewSheet').hidden || !$('memberSheet').hidden || !$('settleSheet').hidden; }
   function isOwner() { return !!(share && share.farm && share.farm.role === 'owner'); }
   function farmName() { return share && share.farm ? share.farm.name : 'your farm'; }
 
