@@ -170,6 +170,13 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .sowhead p { margin: 0; color: var(--muted); font-size: 17px; min-width: 0; }
 .sowhead p b { display: block; color: var(--ink); font-size: 19px; }
 .row.plain { grid-template-columns: 1fr auto; }
+/* Small phones (iPhone SE first generation, 320px): put the date under the words */
+@media (max-width: 360px) {
+  .row { grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+  .row .when { grid-column: 2; text-align: left; white-space: normal; }
+  .row.plain { grid-template-columns: minmax(0, 1fr); }
+  .row.plain .when { grid-column: 1; }
+}
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
 .pair .btn { padding: 0 8px; }
 .byhand { width: 100%; display: flex; flex-direction: column; gap: 6px; }
@@ -245,6 +252,15 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .drawerhead { flex-wrap: wrap; }
 .drawerhead h2 { font-size: 26px; order: 3; flex: 0 0 100%; }
 .drawerhead .btn { white-space: nowrap; padding: 0 16px; }
+/* Options header stays at the top while the side bar scrolls */
+.drawer > .drawerhead {
+  position: sticky; z-index: 3; background: var(--bg);
+  top: calc(-16px - env(safe-area-inset-top, 0px));
+  margin-top: calc(-16px - env(safe-area-inset-top, 0px));
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  padding-bottom: 8px; border-bottom: 2px solid var(--line);
+  margin-left: -16px; margin-right: -16px; padding-left: 16px; padding-right: 16px;
+}
 #drawerClose, #herdClose { margin-left: auto; }
 .moneytotal { margin: 0; font-size: 32px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .moneytotal small { display: block; font-size: 15px; font-weight: 400; color: var(--muted); }
@@ -267,9 +283,9 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .remlist { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .remchips { display: flex; flex-wrap: wrap; gap: 8px; }
 .remchip { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 4px 0 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); font-size: 16px; font-weight: 600; }
-.remx { min-width: 40px; min-height: 40px; border: 0; background: transparent; color: var(--muted); font-size: 24px; line-height: 1; border-radius: 20px; }
+.remx { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: var(--muted); font-size: 24px; line-height: 1; border-radius: 22px; }
 .remnone { color: var(--muted); font-size: 15px; padding: 6px 0; }
-.remadd { min-height: 40px; padding: 0 14px; border-radius: 20px; border: 2px dashed var(--line); background: transparent; color: var(--ink); font-weight: 700; font-size: 15px; }
+.remadd { min-height: 44px; padding: 0 14px; border-radius: 20px; border: 2px dashed var(--line); background: transparent; color: var(--ink); font-weight: 700; font-size: 15px; }
 .remform { width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 2px solid var(--line); border-radius: 14px; }
 .remform .btn { min-height: 48px; }
 .sublabel.big { display: block; margin: 0; font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
@@ -308,6 +324,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .splash { position: fixed; inset: 0; z-index: 50; background: #ffffff; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: splashOut 0.35s ease 0.85s forwards; }
 .splash img { width: min(82%, 440px); height: auto; }
 @keyframes splashOut { to { opacity: 0; visibility: hidden; } }
+/* Dark mode: no white flash; the logo sits on a small white card */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .splash { background: var(--bg); }
+  :root:not([data-theme="light"]) .splash img { border-radius: 18px; width: min(72%, 400px); }
+}
+:root[data-theme="dark"] .splash { background: var(--bg); }
+:root[data-theme="dark"] .splash img { border-radius: 18px; width: min(72%, 400px); }
 .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; flex: none; }
 .dot-bred { background: var(--c-bred); }
 .dot-signs { background: var(--c-signs); }
@@ -725,7 +748,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 28</p>
+  <p class="version" id="version">Version 29</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -768,7 +791,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       </div>
     </div>
     <div class="field" id="dueField">
-      <label for="fDue">Or her due date (fills in the date bred)</label>
+      <label for="fDue" id="dueLabel">Or her due date (fills in the date bred)</label>
       <input type="date" id="fDue">
       <p class="hint" id="dueHint"></p>
     </div>
@@ -932,6 +955,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <label for="svSow">Sow (number, name or ear notch)</label>
       <input type="text" id="svSow" list="herdNameList" autocomplete="off" autocapitalize="words" maxlength="40">
       <datalist id="herdNameList"></datalist>
+      <p class="hint newname" id="svNewHint" hidden>This sow is not in your records yet. Check the spelling, or keep it to add her as new.</p>
     </div>
     <div class="field">
       <label for="svWhat">Vaccine</label>
@@ -1031,6 +1055,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <div class="actions">
       <button type="button" class="btn go save" id="stMark">Mark as bred</button>
       <p class="hint">Use this when she did not come back in heat. She comes off Coming in and you get no more heat reminders for her. She stays on the Farrowing side with her due date.</p>
+      <button type="button" class="btn" id="stHeat">She came back in heat</button>
+      <p class="hint">Opens a new heat record for her so you can log it or breed her again.</p>
       <button type="button" class="btn" id="stSow">See her history</button>
       <button type="button" class="btn" id="stCancel">Cancel</button>
     </div>
@@ -1611,7 +1637,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function makeDueRow(o, field) {
     var li = el('li');
     var left = daysUntil(o[field]);
-    var b = el('button', 'row' + (left < 0 ? ' late' : left <= 1 ? ' soon' : ''));
+    // A bred sow past her heat date is good news (she has not come back), not late
+    var waitOk = field === 'nextHeat' && o.bred && left < 0;
+    var b = el('button', 'row' + (waitOk ? '' : left < 0 ? ' late' : left <= 1 ? ' soon' : ''));
     b.type = 'button';
     b.appendChild(tagEl(o.sow));
     var who = el('span', 'who');
@@ -1619,9 +1647,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     who.appendChild(el('small', '', o.bred ? 'Bred ' + shortDate(o.bred.date) : 'Last heat ' + shortDate(o.lastHeat)));
     b.appendChild(who);
     var when = el('span', 'when');
-    var d = el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(o[field]));
-    when.appendChild(d);
-    when.appendChild(document.createTextNode(dueText(o[field])));
+    if (waitOk) {
+      when.appendChild(el('b', '', 'No heat yet'));
+      when.appendChild(document.createTextNode('Day ' + -daysUntil(o.bred.date) + ' since bred'));
+    } else {
+      var d = el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(o[field]));
+      when.appendChild(d);
+      when.appendChild(document.createTextNode(dueText(o[field])));
+    }
     b.appendChild(when);
     b.addEventListener('click', function () { if (o.bred) openSettle(o); else openSow(o.sow); });
     li.appendChild(b);
@@ -1641,6 +1674,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function closeSettle() { $('settleSheet').hidden = true; settleNow = null; }
   $('stCancel').addEventListener('click', closeSettle);
   $('stSow').addEventListener('click', function () { var o = settleNow; closeSettle(); if (o) openSow(o.sow); });
+  $('stHeat').addEventListener('click', function () {
+    var o = settleNow;
+    closeSettle();
+    if (o) openSheet('heat', { sow: o.sow, type: '', date: toISO(new Date()) }, null);
+  });
   $('stMark').addEventListener('click', function () {
     var o = settleNow;
     if (!o) return;
@@ -1741,10 +1779,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
 
   /* ---------- One sow's history ---------- */
-  var currentSow = null, mainScroll = 0;
-  function openSow(name) {
+  var currentSow = null, mainScroll = 0, sowFromHerd = null;
+  var BACK_TO = { home: 'Home', jobs: 'Jobs', breeding: 'Breeding', heat: 'Heat', due: 'Coming in', litters: 'Litters', vacc: 'Vaccines', farrow: 'Farrowing' };
+  // fromHerd: the sow's My herd page to go back to
+  function openSow(name, fromHerd) {
     mainScroll = window.scrollY || 0;
     currentSow = name;
+    sowFromHerd = fromHerd || null;
+    $('backBtn').textContent = '\u2039 Back to ' + (sowFromHerd ? 'My herd' : BACK_TO[tab] || 'list');
     $('mainView').hidden = true;
     $('sowView').hidden = false;
     renderSow();
@@ -1752,6 +1794,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   function closeSow() {
     currentSow = null;
+    sowFromHerd = null;
     $('sowView').hidden = true;
     $('mainView').hidden = false;
     window.scrollTo(0, mainScroll);
@@ -1797,7 +1840,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       list.appendChild(makeRow(r, false, function () { openSheet(isHeat(r) ? 'heat' : 'breeding', r, null); }));
     });
   }
-  $('backBtn').addEventListener('click', closeSow);
+  $('backBtn').addEventListener('click', function () {
+    var h = sowFromHerd;
+    closeSow();
+    if (h) { openHerdSow(h.name); herdFromMenu = h.menu; }
+  });
   $('sowAddBtn').addEventListener('click', function () {
     openSheet('breeding', { sow: $('sowTag').textContent, boar: '', date: toISO(new Date()) }, null);
   });
@@ -1815,6 +1862,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     });
   }
   function count(v) { var n = parseInt(v, 10); return isNaN(n) || n < 0 ? '' : n; }
+  // A pig-count box that has something in it that is not a plain number (like "five" or "5a")
+  function badCount(id, label) {
+    var v = String($(id).value || '').trim(), bad = v !== '' && !/^\d{1,3}$/.test(v);
+    $(id).classList.toggle('missing', bad);
+    if (bad) { toast('Type ' + label + ' as a number, like 5'); $(id).focus(); }
+    return bad;
+  }
   function pigCounts(l) {
     var parts = [];
     if (l.males !== '' && l.males != null) parts.push(plural(l.males, 'male'));
@@ -1894,7 +1948,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   function closeLitterView() { $('litterView').hidden = true; viewing = null; }
   $('lvBack').addEventListener('click', closeLitterView);
-  $('lvEdit').addEventListener('click', function () { var l = viewing; closeLitterView(); if (l) openLitter(l); });
+  var litterBack = null;   // the litter page to go back to after Edit litter
+  $('lvEdit').addEventListener('click', function () { var l = viewing; closeLitterView(); if (l) { openLitter(l); litterBack = l; } });
   $('lvDam').addEventListener('click', function () { var l = viewing; closeLitterView(); if (l && damSow(l)) openSow(damSow(l)); });
   var editingLitter = null, litterArmed = false, litterArmTimer;
   function disarmLitterDelete() {
@@ -1912,7 +1967,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('lFemales').value = l && l.females != null ? l.females : '';
     $('lDate').value = l && l.date ? l.date : '';
     $('lNotes').value = l && l.notes ? l.notes : '';
-    ['lNum', 'lSire', 'lDam'].forEach(function (id) { $(id).classList.remove('missing'); });
+    ['lNum', 'lSire', 'lDam', 'lMales', 'lFemales'].forEach(function (id) { $(id).classList.remove('missing'); });
     $('lDelete').hidden = !editingLitter;
     disarmLitterDelete();
     var chips = $('lSireChips');
@@ -1926,8 +1981,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('litterSheet').hidden = false;
     $('litterSheet').scrollTop = 0;
   }
-  function closeLitter() { $('litterSheet').hidden = true; editingLitter = null; }
-  $('lCancel').addEventListener('click', closeLitter);
+  function closeLitter() { $('litterSheet').hidden = true; editingLitter = null; litterBack = null; }
+  $('lCancel').addEventListener('click', function () { var b = litterBack; closeLitter(); if (b) openLitterView(b); });
   $('lToday').addEventListener('click', function () { $('lDate').value = toISO(new Date()); });
   $('lNoDate').addEventListener('click', function () { $('lDate').value = ''; });
   $('manualLitterBtn').addEventListener('click', function () { openLitter(null); });
@@ -1940,6 +1995,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (!num) { toast('Add the litter number'); $('lNum').focus(); return; }
     if (!sire) { toast('Add the sire'); $('lSire').focus(); return; }
     if (!dam) { toast('Add the dam'); $('lDam').focus(); return; }
+    if (badCount('lMales', 'males') || badCount('lFemales', 'females')) return;
     var l = editingLitter;
     if (!l) { l = { id: newId(), kind: 'litter', created: Date.now() }; data.litters.push(l); }
     l.num = num;
@@ -2114,7 +2170,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     sowVaccOn: true                       // remind me of herd vaccinations
   };
   var S = {};
-  function ageText(d) { return d >= 14 && d % 7 === 0 ? (d / 7) + ' weeks old' : d + ' days old'; }
+  function ageText(d) { return d >= 14 && d % 7 === 0 ? (d / 7) + ' weeks old' : (d === 1 ? '1 day old' : d + ' days old'); }
   function hourLabel(h) { return (h % 12 || 12) + ' ' + (h < 12 ? 'AM' : 'PM'); }
   function vaccName(v) { return tidy(v.name || '') || 'Vaccination'; }
   function applySettings() { buildTasks(); }
@@ -2252,6 +2308,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('tDate').value = x.done || toISO(new Date());
     $('tCountField').hidden = !wean;
     $('tCount').value = wean && x.l.weanedCount != null ? x.l.weanedCount : '';
+    $('tCount').classList.remove('missing');
     $('tSave').textContent = x.done ? 'Save' : wean ? 'Mark weaned' : 'Mark done';
     $('tUndo').hidden = !x.done;
     $('taskSheet').hidden = false;
@@ -2281,6 +2338,15 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     e.preventDefault();
     if (!taskNow) return;
     if (!$('tDate').value) { toast('Pick a date'); return; }
+    if (taskNow.t.k === 'wean') {
+      if (badCount('tCount', 'the pigs weaned')) return;
+      var l0 = taskNow.l, born = (Number(l0.males) || 0) + (Number(l0.females) || 0), w = count($('tCount').value);
+      if (born && w !== '' && w > born) {
+        $('tCount').classList.add('missing');
+        toast('That is more pigs than this litter has (' + born + '). Check the number.');
+        return;
+      }
+    }
     var label = 'Litter ' + taskNow.l.num + ': ' + taskNow.t.label.toLowerCase() + ' done';
     if (setTask($('tDate').value)) { flashSaved(); toast(label); }
   });
@@ -2572,9 +2638,17 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     save(); closeFarrow(); render();
     toast('Marked as not farrowed');
   });
+  // "Add a sow by due date": the due date comes right after the sow, before the boar
+  function dueFirst(on) {
+    var due = $('dueField'), form = $('entryForm');
+    if (on) form.insertBefore(due, $('stageField'));
+    else form.insertBefore(due, $('timeField'));
+    $('dueLabel').textContent = on ? 'Due date (fills in the date bred)' : 'Or her due date (fills in the date bred)';
+  }
   $('farrowAddBtn').addEventListener('click', function () {
     openSheet('breeding', null, null);
     $('sheetTitle').textContent = 'New sow by due date';
+    dueFirst(true);
     $('fDate').value = ''; $('fDue').value = '';
     $('fDue').focus();
   });
@@ -2788,8 +2862,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     renderHerdList();
     showHerdView('list');
   }
-  function closeHerd() { $('herdSheet').hidden = true; herdSowName = null; }
-  $('herdClose').addEventListener('click', closeHerd);
+  var herdFromMenu = false;   // opened from Options: Close goes back there
+  function closeHerd() { $('herdSheet').hidden = true; herdSowName = null; herdFromMenu = false; }
+  $('herdClose').addEventListener('click', function () { var back = herdFromMenu; closeHerd(); if (back) openDrawer(); });
   $('herdBack').addEventListener('click', function () { renderHerdList(); showHerdView('list'); });
   $('herdSearch').addEventListener('input', renderHerdList);
 
@@ -2803,7 +2878,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var gone = all.filter(function (s) { return s.status !== 'in'; });
     function match(s) { return !q || key(s.name).indexOf(q) !== -1; }
     function row(s) {
-      var sub = [s.lastLitter ? 'Last litter ' + monthsAgo(s.lastLitter) : 'No litters yet', plural(s.litters, 'litter'), money(s.money)];
+      var sub = s.litters ? [s.lastLitter ? 'Last litter ' + monthsAgo(s.lastLitter) : '', plural(s.litters, 'litter'), money(s.money)].filter(Boolean) : ['No litters yet', money(s.money)];
       if (s.status !== 'in') sub.unshift(SOW_STATUS.filter(function (x) { return x[0] === s.status; })[0][1]);
       return lineRow([s.name], sub.join(' · '), '', function () { openHerdSow(s.name); });
     }
@@ -2892,7 +2967,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('hsBreed').addEventListener('change', function () { saveDetail('breed', tidy($('hsBreed').value).slice(0, 40)); });
   $('hsBorn').addEventListener('change', function () { saveDetail('born', $('hsBorn').value || ''); });
   $('hsNotes').addEventListener('change', function () { saveDetail('notes', tidy($('hsNotes').value).slice(0, 300)); });
-  $('hsHistory').addEventListener('click', function () { var n = herdSowName; closeHerd(); openSow(n); });
+  $('hsHistory').addEventListener('click', function () { var n = herdSowName, m = herdFromMenu; closeHerd(); openSow(n, { name: n, menu: m }); });
   var hsArmed = false, hsTimer;
   $('hsDelete').addEventListener('click', function () {
     if (!hsArmed) {
@@ -2949,11 +3024,26 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('saleSheet').hidden = false;
     if (!editingSale) setTimeout(function () { $('saleAmount').focus(); }, 60);
   }
+  // Reads 1250.50, $1,250.50, 1.250,50 and 1250,50 the same way. NaN when it is not a number.
+  function moneyIn(text) {
+    var t = String(text || '').replace(/[$\s\u00a0]/g, '');
+    if (!/^-?[\d.,]+$/.test(t) || !/\d/.test(t)) return NaN;
+    var dot = t.lastIndexOf('.'), comma = t.lastIndexOf(',');
+    if (dot !== -1 && comma !== -1) {
+      // The later mark is the decimal point
+      t = dot > comma ? t.replace(/,/g, '') : t.replace(/\./g, '').replace(',', '.');
+    } else if (comma !== -1) {
+      t = /^-?\d+,\d{1,2}$/.test(t) ? t.replace(',', '.') : t.replace(/,/g, '');
+    } else if ((t.match(/\./g) || []).length > 1) {
+      t = t.replace(/\./g, '');
+    }
+    return /^-?\d*\.?\d+$|^-?\d+\.$/.test(t) ? parseFloat(t) : NaN;
+  }
   $('hsAddSale').addEventListener('click', function () { openSale(null); });
   $('saleCancel').addEventListener('click', function () { $('saleSheet').hidden = true; editingSale = null; });
   $('saleForm').addEventListener('submit', function (e) {
     e.preventDefault();
-    var amount = parseFloat(String($('saleAmount').value).replace(/[$,\s]/g, ''));
+    var amount = moneyIn($('saleAmount').value);
     var ok = isFinite(amount) && amount >= 0;
     $('saleAmount').classList.toggle('missing', !ok);
     if (!ok) { toast('Type the amount, like 450 or 1250.50'); return; }
@@ -3044,7 +3134,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     body.appendChild(el('h3', '', 'No litter in the last 6 months'));
     if (idle.length) {
       var ul2 = el('ul', 'list');
-      idle.forEach(function (s) { ul2.appendChild(lineRow([s.name, s.lastLitter ? 'last ' + shortDate(s.lastLitter) : 'never farrowed'], '', '', function () { openHerdSow(s.name); })); });
+      var dueBy = {};
+      outlook().forEach(function (o) { if (o.farrow && !o.out) dueBy[key(o.sow)] = o.farrow; });
+      idle.forEach(function (s) {
+        var due = dueBy[key(s.name)];
+        var note = s.lastLitter ? 'last ' + shortDate(s.lastLitter) : due ? 'no litter yet' : 'never farrowed';
+        ul2.appendChild(lineRow([s.name, note], due ? 'Bred \u00b7 due ' + shortDate(due) : '', '', function () { openHerdSow(s.name); }));
+      });
       body.appendChild(ul2);
     } else body.appendChild(el('p', 'none', 'Every sow in the herd has had a litter in the last 6 months.'));
     fitLines();
@@ -3170,6 +3266,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     svRemDraft = v && v.id ? svRem(v).map(function (e) { return { d: e.d, date: e.date, t: e.t }; }) : [{ d: 0, date: '', t: '' }];
     svRemShow();
     ['svSow', 'svWhat'].forEach(function (id) { $(id).classList.remove('missing'); });
+    svNewShown();
     var st = editingSv ? svState(editingSv) : null;
     $('svInfo').hidden = !editingSv;
     $('svInfo').textContent = editingSv ? ((editingSv.given || []).length ? 'Given ' + editingSv.given.map(shortDate).join(', ') + '.' : 'Not given yet.') + (st && st.due ? ' Next due ' + niceDate(st.due) + '.' : '') : '';
@@ -3183,6 +3280,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('svMode').addEventListener('change', svModeShown);
   $('svDays').addEventListener('change', svDaysHint);
   $('svSow').addEventListener('change', svDaysHint);
+  function svNewShown() { var n = tidy($('svSow').value); $('svNewHint').hidden = !n || knownSow(n); }
+  $('svSow').addEventListener('input', svNewShown);
   $('svCancel').addEventListener('click', closeSv);
   Array.prototype.forEach.call(document.querySelectorAll('[data-svday]'), function (c) {
     c.addEventListener('click', function () { $('svDate').value = toISO(addDays(new Date(), +c.getAttribute('data-svday'))); });
@@ -3317,7 +3416,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     b.addEventListener('click', function () {
       var name = b.getAttribute('data-panel');
       if (name === 'archives') { openArchives(); return; }
-      if (name === 'herd') { openHerd(); return; }
+      if (name === 'herd') { openHerd(); herdFromMenu = true; return; }
       showPanel(name);
     });
   });
@@ -3572,6 +3671,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('timeField').hidden = !heat;
     $('dateLabel').textContent = heat ? 'Date' : 'Date bred';
     $('dueField').hidden = heat;
+    dueFirst(false);
     syncDue('bred');
     $('deleteBtn').hidden = !editing;
     disarmDelete();
@@ -3977,7 +4077,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         return;
       }
       if (type === 'money made') {
-        var amt = parseFloat(String(get(r, 'Amount')).replace(/[$,\s]/g, ''));
+        var amt = moneyIn(get(r, 'Amount'));
         if (!sow || !date || !isFinite(amt)) { bad++; return; }
         var note = tidy(get(r, 'Notes'));
         if (!useId && data.sales.some(function (o) { return key(o.sow) === key(sow) && o.date === date && Number(o.amount) === amt && (o.note || '') === note; })) { skipped++; return; }
