@@ -6,7 +6,7 @@ A phone app for logging sow breedings on a hog operation. It is a web page you a
 
 The app has five screens. Switch between them with the bar at the bottom.
 
-- **Home:** the farm logo and the microphone. **Chat** at the top left opens the farm chat; a red number on it shows how many messages you have not read. The **Options** button at the top opens a side bar with six labels: **My herd**, **Archives**, **Backup**, **Farm account**, **Notification settings** and **Reminders**. Tap a label to open that section, and **Back** to return to the list. Closing My herd brings you back to the side bar.
+- **Home:** the farm logo and the microphone. **Chat** at the top left opens the farm chat; a red number on it shows how many messages you have not read. The **Options** button at the top opens a side bar with seven labels: **My herd**, **Archives**, **Backup**, **Farm account**, **Notification settings**, **Reminders** and **About and help**. Tap a label to open that section, and **Back** to return to the list. Closing My herd brings you back to the side bar.
 - **Breeding:** has a switch at the top between **Breedings** and **Farrowing**. Breedings lists every breeding, newest first, each written on one line as Dam – Boar – Date bred, with an **Add breeding** button.
 - **Heat:** has a switch at the top between **Heat records** and **Coming in**. Heat records lists every heat record, with an **Add heat** button.
 - **Coming in** (the second half of the Heat screen): sows due back in heat, 20 days after their last heat. Tap a bred sow and choose **Mark as bred** once she has not come back in heat: she comes off Coming in and her heat reminders stop, but she stays on the Farrowing side. To undo, tap her on the Farrowing side and choose **Not bred after all**. If she did come back in heat, tap **She came back in heat** to log the new heat. A bred sow past her heat date is not shown in red: her line says **No heat yet** and how many days since she was bred, since that is good news.
@@ -91,7 +91,7 @@ How to read the colors:
 - **Farm backups (owner).** The online service also keeps a copy of the farm's records each day for 30 days. In Options, **Farm account**, the owner can pick a day and bring back anything deleted on any phone since then; it then reaches every phone on the farm.
 - **Working offline.** Every phone keeps its own full copy of the records and works with no signal. Changes sync when a connection comes back. In the iPhone app, records are also saved in the app's own file (included in the phone's iCloud or computer backup), so they survive if iOS clears the app's web storage to free up space.
 - **Calendar reminders.** Makes a calendar file with each sow's expected return to heat and farrowing date, with an alert at 8 AM that day. Once the events are in your iPhone Calendar, the phone reminds you even when the app is closed. If a sow's dates change later, the old calendar events stay until you delete them in Calendar.
-- **Notifications (optional).** Once the notification service in the `notify` folder is running, a **Turn on notifications** button appears in **Options** on the Home screen. You then get a notification at 8 AM on the day a sow is due back in heat or due to farrow, even with the app closed. Only the due dates are sent to the service; sow names and records stay on the phone.
+- **Notifications (optional).** Once the notification service in the `notify` folder is running, a **Turn on notifications** button appears in **Options** on the Home screen. You then get a notification at 8 AM on the day a sow is due back in heat or due to farrow, even with the app closed. The service is sent the upcoming reminders (their dates and wording, such as "Rosie due back in heat in 5 days") so it can send them; see `privacy.html`.
 - **Farm account.** In Options, then **Farm account**. One account covers the whole farm and every phone on the crew.
   - **Owner:** tap **Create farm account** with the farm name and your name. Write down the **recovery code** it shows once; it gets you back in as owner on a new phone (**Owner on a new phone?**). The new phone replaces the old owner phone.
   - **Crew:** the owner taps **Send invite code**; each person enters it under **Join your farm** with their name. No email or password.
@@ -193,3 +193,10 @@ Still to come in the iPhone version: notifications through Apple's system, voice
 | `logo.jpg` | The farm logo shown on the Home screen |
 | `ios/`, `capacitor.config.json`, `package.json`, `scripts/` | The iPhone app (Xcode project) and the script that prepares it |
 | `notify/`, `wrangler.jsonc` | The optional online service for notifications and sharing (runs on Cloudflare) |
+
+## About and help, privacy and App Store notes
+
+- **About and help** (Options) has links to the privacy policy (`privacy.html`), terms of use (`terms.html`) and help page (`support.html`), and a **Contact support** button that opens an email.
+- Before the App Store: fill in the highlighted blanks in those three pages (seller name, state, support email, date) and set `SUPPORT_EMAIL` near `PANEL_TITLES` in `index.html`.
+- **Farm chat:** tap someone else's message to **Report this message** (emails support) or **Hide messages from this person** (this phone only). The owner can remove someone from the farm.
+- **iPhone app:** Export and Send invite code use the iPhone Share sheet (`@capacitor/share`). Web notifications are not in the iPhone app yet, so its Reminders section offers Calendar only, and plan prices are not shown there until the App Store subscription is built in. `ios/App/App/PrivacyInfo.xcprivacy` is Apple's privacy file.

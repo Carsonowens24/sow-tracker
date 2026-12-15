@@ -93,6 +93,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
 .btn.danger.armed { background: var(--danger); color: var(--danger-ink); }
 .btn.wide { width: 100%; }
+a.btn { display: flex; align-items: center; justify-content: center; color: var(--ink); text-decoration: none; }
 
 /* Speak area */
 .speak { display: flex; flex-direction: column; align-items: center; gap: 12px; }
@@ -229,6 +230,8 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .msg.mine { align-self: flex-end; align-items: flex-end; }
 .msg.mine .bubble { background: var(--go); border-color: var(--go); color: var(--go-ink); }
 .msg.sending .bubble { opacity: 0.6; }
+.msg:not(.mine) .bubble { cursor: pointer; }
+.linkish { border: 0; background: transparent; color: var(--ink); text-decoration: underline; font: inherit; min-height: 44px; }
 .chatempty { flex: 1; padding: 24px 16px; display: flex; flex-direction: column; gap: 14px; color: var(--muted); }
 .chatempty p { margin: 0; font-size: 17px; }
 .chatbar { display: flex; gap: 8px; align-items: flex-end; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-top: 2px solid var(--line); background: var(--bg); }
@@ -579,6 +582,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <button type="button" class="menuitem" data-panel="reminders">
         <span class="mtext"><b>Reminders</b><small id="menuReminders">Notifications and calendar.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
+      <button type="button" class="menuitem" data-panel="about">
+        <span class="mtext"><b>About and help</b><small>Privacy, terms and contacting support.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
     </div>
     <div class="panel" id="panel-backup" hidden>
       <button type="button" class="btn wide" id="exportBtn">Export spreadsheet (CSV)</button>
@@ -746,9 +752,17 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <button type="button" class="btn wide" id="calBtn">Add reminders to Calendar</button>
     <p class="hint" id="calHint">Makes a calendar file with the reminders you picked in Notification settings.</p>
     </div>
+    <div class="panel" id="panel-about" hidden>
+      <p class="hint">Sow Tracker keeps your breeding, heat, litter and herd records. They are saved on this phone. With a farm account they are also kept on the Sow Tracker service so every phone on your farm has them. Nothing is sold or used for ads.</p>
+      <a class="btn wide" id="aboutPrivacy" target="_blank" rel="noopener">Privacy policy</a>
+      <a class="btn wide" id="aboutTerms" target="_blank" rel="noopener">Terms of use</a>
+      <a class="btn wide" id="aboutHelp" target="_blank" rel="noopener">Help and questions</a>
+      <button type="button" class="btn wide" id="aboutContact">Contact support</button>
+      <p class="hint" id="aboutEmail"></p>
+    </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 29</p>
+  <p class="version" id="version">Version 30</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1018,6 +1032,18 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Message the farm" aria-label="Message" autocapitalize="sentences"></textarea>
     <button type="submit" class="btn go" id="chatSend">Send</button>
   </form>
+</div>
+
+<div class="sheet" id="msgSheet" hidden style="z-index: 24">
+  <div class="sheetbody">
+    <h2>Message from <span id="msgWho"></span></h2>
+    <p class="heard" id="msgText"></p>
+    <button type="button" class="btn wide" id="msgReport">Report this message</button>
+    <p class="hint">Sends it to Sow Tracker support. Use this for anything abusive or unsafe.</p>
+    <button type="button" class="btn wide" id="msgHide">Hide messages from this person</button>
+    <p class="hint">Only on this phone. The farm owner can also remove someone in Options, Farm account.</p>
+    <button type="button" class="btn wide" id="msgCancel">Cancel</button>
+  </div>
 </div>
 
 <div class="sheet" id="archSheet" hidden>
@@ -3385,7 +3411,23 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('swJobs').addEventListener('click', function () { if (tab !== 'jobs') setTab('jobs'); });
   $('swVacc').addEventListener('click', function () { if (tab !== 'vacc') setTab('vacc'); });
   // Options side bar on Home: archives, backup, sharing and reminders
-  var PANEL_TITLES = { backup: 'Backup', sharing: 'Farm account', reminders: 'Reminders', settings: 'Notification settings' };
+  var PANEL_TITLES = { backup: 'Backup', sharing: 'Farm account', reminders: 'Reminders', settings: 'Notification settings', about: 'About and help' };
+  // Support contact and the web pages for the privacy policy, terms and help.
+  // SUPPORT_EMAIL must be filled in before the app goes to the App Store.
+  var SUPPORT_EMAIL = '';
+  var SITE = 'https://carsonowens24.github.io/sow-tracker/';
+  function contactSupport(subject, body) {
+    if (!SUPPORT_EMAIL) { toast('The support email is not set up yet.'); return; }
+    var url = 'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body || '');
+    try { window.location.href = url; } catch (e) {}
+  }
+  $('aboutPrivacy').href = SITE + 'privacy.html';
+  $('aboutTerms').href = SITE + 'terms.html';
+  $('aboutHelp').href = SITE + 'support.html';
+  $('aboutEmail').textContent = SUPPORT_EMAIL ? 'Or write to ' + SUPPORT_EMAIL + '.' : '';
+  $('aboutContact').addEventListener('click', function () {
+    contactSupport('Sow Tracker help', '\n\n(' + $('version').textContent + (NATIVE ? ', iPhone app' : ', web app') + ')');
+  });
   function showPanel(name) {
     $('optMenu').hidden = !!name;
     Object.keys(PANEL_TITLES).forEach(function (k) { $('panel-' + k).hidden = k !== name; });
@@ -3405,7 +3447,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     try { t = localStorage.getItem(KEY + '.backup'); } catch (e) {}
     $('menuBackup').textContent = t ? 'Last exported ' + agoText(t).toLowerCase() + '.' : 'Not backed up yet.';
     $('menuSharing').textContent = share ? farmName() + (share.farm && share.farm.members ? ', ' + plural(share.farm.members.length, 'person').replace('persons', 'people') : '') + '.' : 'Not set up. One account for your whole crew.';
-    var pushNote = 'Notifications and calendar.';
+    var pushNote = NATIVE ? 'Add your reminders to Calendar.' : 'Notifications and calendar.';
     if (pushReady() && Notification.permission === 'granted') pushNote = 'Notifications on. Calendar.';
     $('menuReminders').textContent = pushNote;
     $('menuSettings').textContent = 'At ' + hourLabel(S.hour) + '. Choose what you are told about.';
@@ -4158,7 +4200,22 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   /* ---------- Handing a file to the phone ---------- */
   // iPhone home-screen apps cannot download directly, so use the Share sheet when there is one.
+  // The iPhone app (App Store version): write the file, then open the iPhone Share sheet
+  function nativePlugin(n) { return NATIVE && window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins[n] : null; }
+  function giveFileNative(name, text, done) {
+    var fs = nativePlugin('Filesystem'), sh = nativePlugin('Share');
+    if (!fs || !sh) return false;
+    fs.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' }).then(function (r) {
+      return sh.share({ title: name, files: [r.uri] });
+    }).then(function () { done(true); }, function (err) {
+      var m = String(err && (err.message || err) || '');
+      if (/cancel/i.test(m)) done(false);
+      else { toast('Could not open the Share sheet. Try again.'); done(false); }
+    });
+    return true;
+  }
   function giveFile(name, type, text, done) {
+    if (giveFileNative(name, text, done)) return;
     var file = null;
     try { file = new File([text], name, { type: type }); } catch (e) {}
     var link = $('fileLink');
@@ -4318,11 +4375,12 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function showPushState() {
     $('calHint').textContent = 'Makes a calendar file with the reminders you picked in Notification settings, each with an alert at ' + hourLabel(S.hour) + '.';
     var box = $('pushBox');
-    if (!PUSH_URL) { box.hidden = true; return; }
+    // The iPhone app has no notifications yet: show only Calendar there rather than a "coming soon" note
+    if (!PUSH_URL || NATIVE) { box.hidden = true; return; }
     box.hidden = false;
     if (!pushReady()) {
       $('pushBtn').hidden = true; $('pushTestBtn').hidden = true;
-      $('pushNote').textContent = NATIVE ? 'Notifications in the iPhone app version are coming in the next update.' : 'To get notifications, open Sow Tracker from its home screen icon.';
+      $('pushNote').textContent = 'To get notifications, open Sow Tracker from its home screen icon.';
       return;
     }
     getSub().then(function (sub) {
@@ -4566,7 +4624,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     busyMsg('Joining...');
     post('/farm/join', { invite: code, name: name }).then(function (r) {
       if (r && r.error === 'bad invite') { busyMsg('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return; }
-      if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone. The owner can upgrade to the Farm plan to add the whole crew: ' + FARM_PLAN_PRICE + '.'); return; }
+      if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone.' + planPitch('The owner can upgrade to the Farm plan to add the whole crew: ')); return; }
       if (!r || !r.ok) throw new Error('failed');
       $('fjInvite').value = '';
       return joined(r, 'You joined the farm');
@@ -4593,6 +4651,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     yearly: { id: 'com.sowtracker.app.farm.yearly', price: '$199.99 a year' }
   };
   var FARM_PLAN_PRICE = FARM_PLAN.monthly.price + ' or ' + FARM_PLAN.yearly.price + ' (two months free)';
+  // Prices are not shown in the iPhone app until the App Store subscription is built into it
+  // (Apple does not allow pointing to a way to pay that is not in the app).
+  function planPitch(lead) { return NATIVE ? '' : ' ' + lead + FARM_PLAN_PRICE + '.'; }
   var PLAN_TEXT = {
     founder: 'Founding farm: everything included, no charge.',
     farm: 'Farm plan: unlimited sows and phones for the whole crew.',
@@ -4614,7 +4675,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('farmName').textContent = f ? f.name : 'Your farm';
     var plan = f ? (PLAN_TEXT[f.plan] || PLAN_TEXT.free) : '';
     if (f && f.plan === 'free') plan += (f.enforce ? ' Covers ' + plural(f.limits.sows, 'sow') + ' and ' + plural(f.limits.phones, 'phone') + '.' : ' Unlimited sows and phones.')
-      + ' The Farm plan covers unlimited sows and every phone on the crew: ' + FARM_PLAN_PRICE + '.';
+      + planPitch('The Farm plan covers unlimited sows and every phone on the crew: ');
     $('farmPlan').textContent = plan;
     $('shareNote').textContent = !share.token ? 'Moving your old shared records onto the farm account...'
       : share.last ? 'Records are kept in step on every phone. Last synced ' + agoShort(share.last) + '.'
@@ -4659,6 +4720,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('shareSendBtn').addEventListener('click', function () {
     if (!share || !share.farm || !share.farm.invite) return;
     var text = 'Join ' + share.farm.name + ' on Sow Tracker. Invite code: ' + prettyCode(share.farm.invite) + '\nOpen Sow Tracker, tap Options on the Home screen, tap Farm account, and enter the code under "Join your farm".';
+    var sh = nativePlugin('Share');
+    if (sh) { sh.share({ text: text }).catch(function () {}); return; }
     if (navigator.share) { navigator.share({ text: text }).catch(function () {}); return; }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () { toast('Invite copied'); }, function () { toast('Read the code out from the screen'); });
@@ -4752,7 +4815,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var names = herdNames().filter(function (n) { return sowStats(n).status === 'in'; });
     if (names.some(function (n) { return key(n) === key(name); })) return false;
     if (names.length < f.limits.sows) return false;
-    toast('The free plan covers ' + plural(f.limits.sows, 'sow') + '. The Farm plan covers unlimited sows and phones: ' + FARM_PLAN_PRICE + '.');
+    toast('The free plan covers ' + plural(f.limits.sows, 'sow') + '.' + planPitch('The Farm plan covers unlimited sows and phones: '));
     return true;
   }
 
@@ -5106,7 +5169,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function chatOpen() { return !$('chatSheet').hidden; }
   function unreadCount() {
     if (!share) return 0;
-    return chat.msgs.filter(function (m) { return m.byId !== share.memberId && m.at > (chat.lastRead || 0); }).length;
+    var hidden = chat.hidden || [];
+    return chat.msgs.filter(function (m) { return m.byId !== share.memberId && m.at > (chat.lastRead || 0) && hidden.indexOf(m.byId) === -1; }).length;
   }
   function showChatBadge() {
     var n = unreadCount();
@@ -5172,7 +5236,15 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('chatTitle').textContent = f ? f.name : 'Farm chat';
     $('chatSub').textContent = f && f.members ? f.members.map(function (m) { return m.name; }).join(', ') : '';
     if (noFarm) return;
-    var all = chat.msgs.concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: S.name || 'You', byId: share.memberId, text: m.text, sending: true }; }));
+    var hidden = chat.hidden || [];
+    var nHidden = chat.msgs.filter(function (m) { return hidden.indexOf(m.byId) !== -1; }).length;
+    if (hidden.length) {
+      var sh = el('button', 'chatday linkish', (nHidden ? plural(nHidden, 'message') + ' hidden. ' : 'Some people are hidden. ') + 'Tap to show everyone again.');
+      sh.type = 'button';
+      sh.addEventListener('click', function () { chat.hidden = []; saveChat(); renderChat(); });
+      box.appendChild(sh);
+    }
+    var all = chat.msgs.filter(function (m) { return hidden.indexOf(m.byId) === -1; }).concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: S.name || 'You', byId: share.memberId, text: m.text, sending: true }; }));
     if (!all.length) box.appendChild(el('p', 'chatday', 'No messages yet. Say hello to the crew.'));
     var day = '';
     all.forEach(function (m) {
@@ -5181,12 +5253,40 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       var mine = m.byId === share.memberId;
       var row = el('div', 'msg' + (mine ? ' mine' : '') + (m.sending ? ' sending' : ''));
       if (!mine) row.appendChild(el('span', 'who', m.by));
-      row.appendChild(el('div', 'bubble', m.text));
+      var bub = el('div', 'bubble', m.text);
+      if (!mine && !m.sending) {
+        bub.setAttribute('role', 'button'); bub.tabIndex = 0;
+        bub.setAttribute('aria-label', m.by + ': ' + m.text + '. Tap to report or hide.');
+        bub.addEventListener('click', function () { openMsg(m); });
+      }
+      row.appendChild(bub);
       row.appendChild(el('span', 'at', m.sending ? 'Sending…' : timeText(m.at)));
       box.appendChild(row);
     });
     if (toBottom || nearBottom) box.scrollTop = box.scrollHeight;
   }
+  // Tap someone else's message: report it to support, or hide that person on this phone
+  var msgNow = null;
+  function openMsg(m) {
+    msgNow = m;
+    $('msgWho').textContent = m.by;
+    $('msgText').textContent = m.text;
+    $('msgSheet').hidden = false;
+  }
+  function closeMsg() { $('msgSheet').hidden = true; msgNow = null; }
+  $('msgCancel').addEventListener('click', closeMsg);
+  $('msgHide').addEventListener('click', function () {
+    var m = msgNow; if (!m) return;
+    chat.hidden = (chat.hidden || []).filter(function (x) { return x !== m.byId; }).concat([m.byId]);
+    saveChat(); closeMsg(); renderChat(); showChatBadge();
+    toast('Messages from ' + m.by + ' are hidden on this phone');
+  });
+  $('msgReport').addEventListener('click', function () {
+    var m = msgNow; if (!m) return;
+    closeMsg();
+    contactSupport('Report a chat message', 'I am reporting this message in Sow Tracker farm chat.\n\nFarm: ' + (share && share.farm ? share.farm.name : '') +
+      '\nFrom: ' + m.by + '\nSent: ' + new Date(m.at).toString() + '\nMessage: ' + m.text + '\n');
+  });
   var chatTimer = null;
   function openChat() {
     closeDrawer();
