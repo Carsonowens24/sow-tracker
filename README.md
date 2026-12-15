@@ -6,7 +6,7 @@ A phone app for logging sow breedings on a hog operation. It is a web page you a
 
 The app has five screens. Switch between them with the bar at the bottom.
 
-- **Home:** the farm logo and the microphone. The **Options** button at the top opens a side bar with five labels: **Archives**, **Backup**, **Sharing**, **Notification settings** and **Reminders**. Tap a label to open that section, and **Back** to return to the list.
+- **Home:** the farm logo and the microphone. **Chat** at the top left opens the farm chat; a red number on it shows how many messages you have not read. The **Options** button at the top opens a side bar with five labels: **Archives**, **Backup**, **Sharing**, **Notification settings** and **Reminders**. Tap a label to open that section, and **Back** to return to the list.
 - **Breeding:** has a switch at the top between **Breedings** and **Farrowing**. Breedings lists every breeding, newest first, each written on one line as Dam – Boar – Date bred, with an **Add breeding** button.
 - **Heat:** has a switch at the top between **Heat records** and **Coming in**. Heat records lists every heat record, with an **Add heat** button.
 - **Coming in** (the second half of the Heat screen): sows due back in heat, 20 days after their last heat. Tap a bred sow and choose **Mark as bred** once she has not come back in heat: she comes off Coming in and her heat reminders stop, but she stays on the Farrowing side. To undo, tap her on the Farrowing side and choose **Not bred after all**.
@@ -15,6 +15,14 @@ The app has five screens. Switch between them with the bar at the bottom.
 - **Sow vaccinations** (on the Vaccines side, **Add vaccination**): pick the sow, type the vaccine, and choose when: **on a date** (just once, or repeating every 3 months, 6 months or year), or **before she farrows** (1 to 60 days before her due date, every litter or just this one). Tap one to mark it given; a repeating one moves to its next date, and an every-litter one comes back when she is bred again. A before-farrowing one for a sow that is not bred waits under "Waiting for her next breeding". Each one has its own **Notify me** choice: on the day it is due, 1, 2 or 3 days before, 1 or 2 weeks before, on a date you pick, or not at all. Notifications come at your notification time (all sow vaccination notifications can be turned off in Notification settings). They count toward the Jobs badge, and are shared and backed up.
 - **Litters:** a numbered list of litters with each one's pedigree, for example "1  Hang Time × 10-7 QF". Tap a litter to see everything about it (number, sire, dam, number of males and females, farrowing date and notes), and tap **Edit litter** to change it. Add one with **Add litter**, or tap a sow on the Farrowing side of the Breeding screen and choose **Add a litter from this breeding**. Litters are included in the spreadsheet export, restore, and sharing.
 - **Jobs:** has a switch at the top between **Jobs** and **Vaccines**. The Jobs side is a to-do list for the farm, and also lists **Wean litter** jobs when each litter reaches weaning age (tap one to mark it weaned and enter the number weaned). Tap **Add job**, type the job, and optionally pick a do-by date and who it is for. Tap a job to mark it done, edit it or delete it. With **Sharing** on, a job added on one phone shows up on every phone on the farm, and each of those phones gets a notification ("New job: ...") right away. The phone that added it is not notified.
+
+Farm chat (**Chat**, top left of Home):
+
+- One conversation for everyone on the farm account. Your messages are on the right in orange; everyone else's are on the left with their name.
+- A red number on the Chat button shows unread messages (it is not in the yellow bar). Opening the chat clears it.
+- New messages appear within a few seconds while the chat is open, and the phone checks every minute otherwise.
+- Messages typed with no signal say "Sending…" and go out when the signal comes back. The chat is kept on the phone, so it opens with no signal.
+- The online service keeps each farm's last 500 messages. A person removed from the farm loses the chat from their phone.
 
 My herd (Options, then **My herd**):
 

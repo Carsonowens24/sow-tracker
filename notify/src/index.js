@@ -209,6 +209,7 @@ function cleanName(v, max) { return String(v || '').replace(/\s+/g, ' ').trim().
 const FREE_PHONES = 1;
 const BACKUP_DAYS = 30;     // daily farm backups kept
 const BACKUP_PART = 50;     // records per stored piece
+const CHAT_KEEP = 500;      // farm chat messages kept (oldest drop off)
 const FREE_SOWS = 3;
 
 // One of these per farm. It holds the farm's records, its members, and who may get in.
@@ -314,6 +315,35 @@ export class Farm extends DurableObject {
     } else return { error: 'bad action' };
     await this.ctx.storage.put('meta', meta);
     return out;
+  }
+  // Farm chat. Stored apart from the farm's records, keyed by time so new messages are easy to find.
+  async chatSend(token, text, clientId) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const body = String(text || '').replace(/\r/g, '').trim().slice(0, 1000);
+    if (!body) return { error: 'empty' };
+    const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
+    const already = await this.ctx.storage.get('cid:' + id);
+    if (already) return { msg: already };                    // sent twice (no signal the first time): keep one
+    const msg = { id, at: Date.now(), by: me.name, byId: me.id, text: body };
+    const k = 'c:' + String(msg.at).padStart(15, '0') + ':' + id;
+    await this.ctx.storage.put(k, msg);
+    await this.ctx.storage.put('cid:' + id, msg);
+    const all = await this.ctx.storage.list({ prefix: 'c:' });
+    if (all.size > CHAT_KEEP) {
+      for (const [old, m] of [...all.entries()].slice(0, all.size - CHAT_KEEP)) {
+        await this.ctx.storage.delete(old);
+        await this.ctx.storage.delete('cid:' + m.id);
+      }
+    }
+    return { msg };
+  }
+  async chatSince(token, since) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const start = 'c:' + String(Math.max(0, Number(since) || 0) + 1).padStart(15, '0');
+    const list = await this.ctx.storage.list({ prefix: 'c:', start });
+    return { messages: [...list.values()] };
   }
   async leave(token) {
     const me = await this.auth(token);
@@ -531,6 +561,12 @@ export default {
           const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date)) ? String(body.date) : '';
           const out = await farm.backupGet(String(body.token || ''), day);
           return out.error ? reply(request, out, 404) : reply(request, { ok: true, ...out });
+        }
+        if (action === 'chat') {
+          const out = body.text != null
+            ? await farm.chatSend(String(body.token || ''), body.text, body.id)
+            : await farm.chatSince(String(body.token || ''), body.since);
+          return out.error ? reply(request, out, out.error === 'not member' ? 403 : 400) : reply(request, { ok: true, ...out });
         }
         if (action === 'leave') {
           const out = await farm.leave(String(body.token || ''));

@@ -201,6 +201,32 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .homebar { display: flex; justify-content: flex-end; margin-bottom: -6px; }
 .menubtn { min-height: 52px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; border-radius: 14px; border: 2px solid var(--line); background: var(--surface); font-weight: 700; font-size: 18px; }
 .menubtn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.chatbtn svg { stroke-linejoin: round; }
+.homebar { justify-content: space-between; }
+.chatbtn { position: relative; }
+.chatbtn .badge { position: absolute; top: -8px; right: -8px; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: #e5332a; color: #fff; font-size: 15px; line-height: 26px; font-weight: 800; text-align: center; }
+.chatsheet { position: fixed; inset: 0; z-index: 22; background: var(--bg); display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.chathead { display: flex; align-items: center; gap: 12px; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-bottom: 2px solid var(--line); }
+.chathead .btn { min-height: 48px; padding: 0 14px; white-space: nowrap; }
+.chattitle { min-width: 0; display: flex; flex-direction: column; }
+.chattitle b { font-size: 20px; }
+.chattitle small { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chatlist { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 6px; padding: 12px max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); }
+.chatday { align-self: center; margin: 8px 0 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.msg { max-width: 82%; display: flex; flex-direction: column; gap: 2px; }
+.msg .who { font-size: 13px; font-weight: 700; color: var(--muted); padding: 0 6px; }
+.msg .bubble { padding: 10px 14px; border-radius: 18px; font-size: 18px; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 2px solid var(--line); }
+.msg .at { font-size: 12px; color: var(--muted); padding: 0 6px; }
+.msg.mine { align-self: flex-end; align-items: flex-end; }
+.msg.mine .bubble { background: var(--go); border-color: var(--go); color: var(--go-ink); }
+.msg.sending .bubble { opacity: 0.6; }
+.chatempty { flex: 1; padding: 24px 16px; display: flex; flex-direction: column; gap: 14px; color: var(--muted); }
+.chatempty p { margin: 0; font-size: 17px; }
+.chatbar { display: flex; gap: 8px; align-items: flex-end; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-top: 2px solid var(--line); background: var(--bg); }
+.chatbar textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 140px; resize: none; padding: 12px 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 18px; }
+.chatbar .btn { min-height: 52px; }
+
 .scrim { position: fixed; inset: 0; z-index: 17; background: rgba(0, 0, 0, 0.45); }
 .drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 18;
@@ -360,6 +386,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 <div class="splash" aria-hidden="true"><img src="logo.jpg" alt="" width="1000" height="489"></div>
 <div class="wrap" id="mainView">
   <div class="homebar" id="homeBar">
+    <button type="button" class="menubtn chatbtn" id="chatBtn" aria-label="Farm chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v10.5H9.5L5.5 19.5V16H4z"/></svg>Chat<span class="badge" id="chatBadge" hidden></span>
+    </button>
     <button type="button" class="menubtn" id="menuBtn" aria-controls="drawer" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Options
     </button>
@@ -690,7 +719,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 23.1</p>
+  <p class="version" id="version">Version 24</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -941,6 +970,22 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <button type="button" class="btn" id="svCancel">Cancel</button>
       <button type="button" class="btn danger" id="svDelete" hidden>Delete this vaccination</button>
     </div>
+  </form>
+</div>
+
+<div class="chatsheet" id="chatSheet" hidden>
+  <div class="chathead">
+    <button type="button" class="btn" id="chatClose">&lsaquo; Back</button>
+    <div class="chattitle"><b id="chatTitle">Farm chat</b><small id="chatSub"></small></div>
+  </div>
+  <div class="chatlist" id="chatList" role="log" aria-live="polite"></div>
+  <div class="chatempty" id="chatNoFarm" hidden>
+    <p>Farm chat is for everyone on your farm account. Set one up first, then your whole crew can talk here.</p>
+    <button type="button" class="btn go wide" id="chatSetup">Set up a farm account</button>
+  </div>
+  <form class="chatbar" id="chatForm" novalidate>
+    <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Message the farm" aria-label="Message" autocapitalize="sentences"></textarea>
+    <button type="submit" class="btn go" id="chatSend">Send</button>
   </form>
 </div>
 
@@ -2986,7 +3031,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('fileLink').hidden = true;
     $('drawer').scrollTop = 0;
     if (name === 'backup') showLastBackup();
-    if (name === 'sharing') { showShareState(); if (share && share.token) showFarmBackups(); }
+    if (name === 'sharing') { showShareState(); if (share && share.token) { showFarmBackups(); syncShare(); } }
     if (name === 'backup') showAutoBackups();
     if (name === 'reminders') showPushState();
     if (name === 'settings') showSettings();
@@ -3978,6 +4023,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   function lostFarm(why) {
     var name = farmName();
+    if (typeof clearChat === 'function') clearChat();
     share = null; saveShare();
     if (why === 'removed') {
       clearFarmRecords(); render(); showLastBackup();
@@ -4014,6 +4060,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       }
       if (shareSeq === seqAtStart) share.dirty = false; else shareSoon();
       share.last = Date.now();
+      if (typeof fetchChat === 'function') fetchChat();
       saveShare(); showShareState();
       return true;
     }).catch(function () { shareBusy = false; return false; });   // no signal: try again later
@@ -4203,14 +4250,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (r && r.error === 'owner must hand over') { toast('Make someone else the owner first'); return; }
       if (!r || (!r.ok && r.error !== 'not member')) throw new Error('failed');
       var name = farmName();
-      share = null; saveShare(); clearFarmRecords(); render(); showLastBackup(); showShareState(); updateMenuNotes();
+      share = null; saveShare(); clearFarmRecords(); clearChat(); render(); showLastBackup(); showShareState(); updateMenuNotes();
       toast('You left ' + name + '.');
     }).catch(function () { toast(OFFLINE); });
   });
   armButton($('farmDeleteBtn'), 'Delete farm account', 'Tap again to delete it for everyone', function () {
     adminAction('delete', '', '', function () {
       var name = farmName();
-      share = null; saveShare(); showShareState(); updateMenuNotes();
+      share = null; saveShare(); clearChat(); showShareState(); updateMenuNotes();
       toast(name + ' was deleted from the online service. Your records are still on this phone.');
     });
   });
@@ -4560,6 +4607,141 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       toast(n ? 'Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + '. Every phone on the farm will get them.' : 'Nothing was missing. Everything in that backup is still here.');
     }).catch(function () { toast(OFFLINE); });
   });
+
+  /* ---------- Farm chat ---------- */
+  // Messages live on the online service (the last 500 per farm). Each phone keeps a copy so the
+  // chat opens with no signal, and messages typed with no signal are sent once it comes back.
+  var CHAT_KEY = KEY + '.chat';
+  var chat = { farmId: '', msgs: [], pending: [], lastRead: 0 };
+  function loadChat() {
+    try { chat = JSON.parse(localStorage.getItem(CHAT_KEY) || 'null') || chat; } catch (e) {}
+    if (!Array.isArray(chat.msgs)) chat.msgs = [];
+    if (!Array.isArray(chat.pending)) chat.pending = [];
+    if (share && chat.farmId && chat.farmId !== share.code) chat = { farmId: share.code, msgs: [], pending: [], lastRead: 0 };
+  }
+  function saveChat() { try { localStorage.setItem(CHAT_KEY, JSON.stringify(chat)); } catch (e) {} }
+  function clearChat() { chat = { farmId: '', msgs: [], pending: [], lastRead: 0 }; saveChat(); showChatBadge(); }
+  function chatOpen() { return !$('chatSheet').hidden; }
+  function unreadCount() {
+    if (!share) return 0;
+    return chat.msgs.filter(function (m) { return m.byId !== share.memberId && m.at > (chat.lastRead || 0); }).length;
+  }
+  function showChatBadge() {
+    var n = unreadCount();
+    $('chatBadge').hidden = !n;
+    $('chatBadge').textContent = n > 99 ? '99+' : n;
+    $('chatBtn').setAttribute('aria-label', n ? 'Farm chat, ' + n + ' unread' : 'Farm chat');
+  }
+  function lastAt() { return chat.msgs.length ? chat.msgs[chat.msgs.length - 1].at : 0; }
+  var chatBusy = false;
+  function fetchChat() {
+    if (!share || !share.token || !PUSH_URL || chatBusy) return Promise.resolve();
+    if (chat.farmId !== share.code) chat = { farmId: share.code, msgs: [], pending: [], lastRead: Date.now() };
+    chatBusy = true;
+    var hadPending = chat.pending.length;
+    return sendPending().then(function () {
+      if (hadPending !== chat.pending.length && chatOpen()) renderChat(true);   // queued messages went out
+      return post('/farm/chat', { farmId: share.code, token: share.token, since: lastAt() });
+    }).then(function (r) {
+      chatBusy = false;
+      if (!r || !r.ok) return;
+      var have = {};
+      chat.msgs.forEach(function (m) { have[m.id] = true; });
+      var added = (r.messages || []).filter(function (m) { return !have[m.id]; });
+      if (!added.length) return;
+      chat.msgs = chat.msgs.concat(added).sort(function (a, b) { return a.at - b.at; }).slice(-500);
+      if (chatOpen() && !document.hidden) chat.lastRead = lastAt();
+      saveChat();
+      if (chatOpen()) renderChat(true);
+      showChatBadge();
+    }).catch(function () { chatBusy = false; });
+  }
+  function sendPending() {
+    if (!chat.pending.length || !share || !share.token) return Promise.resolve();
+    var list = chat.pending.slice();
+    return list.reduce(function (p, m) {
+      return p.then(function () {
+        return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, id: m.id }).then(function (r) {
+          if (r && r.ok && r.msg) {
+            chat.pending = chat.pending.filter(function (x) { return x.id !== m.id; });
+            if (!chat.msgs.some(function (x) { return x.id === r.msg.id; })) chat.msgs.push(r.msg);
+            chat.msgs.sort(function (a, b) { return a.at - b.at; });
+            chat.lastRead = Math.max(chat.lastRead || 0, r.msg.at);
+            saveChat();
+          }
+        });
+      });
+    }, Promise.resolve()).catch(function () {});
+  }
+  function timeText(at) {
+    var d = new Date(at), h = d.getHours();
+    return (h % 12 || 12) + ':' + pad(d.getMinutes()) + ' ' + (h < 12 ? 'AM' : 'PM');
+  }
+  function renderChat(toBottom) {
+    var box = $('chatList');
+    var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.textContent = '';
+    var noFarm = !share || !share.token;
+    $('chatNoFarm').hidden = !noFarm;
+    box.hidden = noFarm;
+    $('chatForm').hidden = noFarm;
+    var f = share && share.farm;
+    $('chatTitle').textContent = f ? f.name : 'Farm chat';
+    $('chatSub').textContent = f && f.members ? f.members.map(function (m) { return m.name; }).join(', ') : '';
+    if (noFarm) return;
+    var all = chat.msgs.concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: S.name || 'You', byId: share.memberId, text: m.text, sending: true }; }));
+    if (!all.length) box.appendChild(el('p', 'chatday', 'No messages yet. Say hello to the crew.'));
+    var day = '';
+    all.forEach(function (m) {
+      var d = toISO(new Date(m.at));
+      if (d !== day) { day = d; box.appendChild(el('div', 'chatday', agoText(d) === 'Today' || agoText(d) === 'Yesterday' ? agoText(d) : niceDate(d))); }
+      var mine = m.byId === share.memberId;
+      var row = el('div', 'msg' + (mine ? ' mine' : '') + (m.sending ? ' sending' : ''));
+      if (!mine) row.appendChild(el('span', 'who', m.by));
+      row.appendChild(el('div', 'bubble', m.text));
+      row.appendChild(el('span', 'at', m.sending ? 'Sending…' : timeText(m.at)));
+      box.appendChild(row);
+    });
+    if (toBottom || nearBottom) box.scrollTop = box.scrollHeight;
+  }
+  var chatTimer = null;
+  function openChat() {
+    closeDrawer();
+    $('chatSheet').hidden = false;
+    chat.lastRead = Math.max(chat.lastRead || 0, lastAt());
+    saveChat(); showChatBadge();
+    renderChat(true);
+    fetchChat();
+    clearInterval(chatTimer);
+    chatTimer = setInterval(function () { if (!document.hidden && chatOpen()) fetchChat(); }, 4000);
+  }
+  function closeChat() {
+    $('chatSheet').hidden = true;
+    clearInterval(chatTimer); chatTimer = null;
+    chat.lastRead = Math.max(chat.lastRead || 0, lastAt());
+    saveChat(); showChatBadge();
+  }
+  $('chatBtn').addEventListener('click', openChat);
+  $('chatClose').addEventListener('click', closeChat);
+  $('chatSetup').addEventListener('click', function () { closeChat(); openDrawer(); showPanel('sharing'); });
+  // The message box grows with what you type
+  $('chatInput').addEventListener('input', function () {
+    var t = $('chatInput'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight + 4) + 'px';
+  });
+  $('chatForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = $('chatInput').value.replace(/\s+$/, '').replace(/^\s+/, '').slice(0, 1000);
+    if (!text || !share) return;
+    chat.pending.push({ id: newId(), at: Date.now(), text: text });
+    saveChat();
+    $('chatInput').value = ''; $('chatInput').style.height = '';
+    renderChat(true);
+    sendPending().then(function () { renderChat(true); fetchChat(); });
+  });
+  loadChat();
+  showChatBadge();
+  setInterval(function () { if (!document.hidden && !chatOpen()) fetchChat(); }, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) fetchChat(); });
 
   /* ---------- Start ---------- */
   loadSettings();
