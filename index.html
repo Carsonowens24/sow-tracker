@@ -762,7 +762,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 30</p>
+  <p class="version" id="version">Version 31</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -969,7 +969,6 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <label for="svSow">Sow (number, name or ear notch)</label>
       <input type="text" id="svSow" list="herdNameList" autocomplete="off" autocapitalize="words" maxlength="40">
       <datalist id="herdNameList"></datalist>
-      <p class="hint newname" id="svNewHint" hidden>This sow is not in your records yet. Check the spelling, or keep it to add her as new.</p>
     </div>
     <div class="field">
       <label for="svWhat">Vaccine</label>
@@ -2664,17 +2663,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     save(); closeFarrow(); render();
     toast('Marked as not farrowed');
   });
-  // "Add a sow by due date": the due date comes right after the sow, before the boar
-  function dueFirst(on) {
-    var due = $('dueField'), form = $('entryForm');
-    if (on) form.insertBefore(due, $('stageField'));
-    else form.insertBefore(due, $('timeField'));
-    $('dueLabel').textContent = on ? 'Due date (fills in the date bred)' : 'Or her due date (fills in the date bred)';
-  }
   $('farrowAddBtn').addEventListener('click', function () {
     openSheet('breeding', null, null);
     $('sheetTitle').textContent = 'New sow by due date';
-    dueFirst(true);
     $('fDate').value = ''; $('fDue').value = '';
     $('fDue').focus();
   });
@@ -3292,7 +3283,6 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     svRemDraft = v && v.id ? svRem(v).map(function (e) { return { d: e.d, date: e.date, t: e.t }; }) : [{ d: 0, date: '', t: '' }];
     svRemShow();
     ['svSow', 'svWhat'].forEach(function (id) { $(id).classList.remove('missing'); });
-    svNewShown();
     var st = editingSv ? svState(editingSv) : null;
     $('svInfo').hidden = !editingSv;
     $('svInfo').textContent = editingSv ? ((editingSv.given || []).length ? 'Given ' + editingSv.given.map(shortDate).join(', ') + '.' : 'Not given yet.') + (st && st.due ? ' Next due ' + niceDate(st.due) + '.' : '') : '';
@@ -3306,8 +3296,6 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('svMode').addEventListener('change', svModeShown);
   $('svDays').addEventListener('change', svDaysHint);
   $('svSow').addEventListener('change', svDaysHint);
-  function svNewShown() { var n = tidy($('svSow').value); $('svNewHint').hidden = !n || knownSow(n); }
-  $('svSow').addEventListener('input', svNewShown);
   $('svCancel').addEventListener('click', closeSv);
   Array.prototype.forEach.call(document.querySelectorAll('[data-svday]'), function (c) {
     c.addEventListener('click', function () { $('svDate').value = toISO(addDays(new Date(), +c.getAttribute('data-svday'))); });
@@ -3713,7 +3701,6 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('timeField').hidden = !heat;
     $('dateLabel').textContent = heat ? 'Date' : 'Date bred';
     $('dueField').hidden = heat;
-    dueFirst(false);
     syncDue('bred');
     $('deleteBtn').hidden = !editing;
     disarmDelete();
