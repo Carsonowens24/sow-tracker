@@ -50,6 +50,7 @@ Notification settings (Options, then **Notification settings**). These are per p
 Archiving a finished season:
 
 - On the **Breeding** (either side of its switch), **Heat** or **Litters** screen, tap **Options**, type a name such as "Fall 2026", and tap **Archive**. Everything on that screen moves into the archive and the screen is empty for the next season.
+- On the **Breedings** side, sows still waiting to farrow are left out of the archive. They stay on Breedings and Farrowing, and keep their reminders, until you mark them farrowed; the next archive then takes them. Finished breedings (farrowed, or she came back in heat and was bred again) are archived.
 - Archived entries no longer count toward Coming in, vaccine jobs or reminders. Litter numbers start again at 1.
 - To look at archives, tap **Options** on Home, then **Archives** (or **See archives** from a screen's Options button). Open one to see what is in it, rename it, **Bring back** its entries to their screen, or delete it for good.
 - Archiving the **Farrowing** side puts those sows away without touching their breedings, which stay on the Breedings side. Sows not yet marked farrowed stop sending farrowing reminders.

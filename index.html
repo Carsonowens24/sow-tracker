@@ -723,7 +723,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 25</p>
+  <p class="version" id="version">Version 26</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -2179,6 +2179,23 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   // What is on the Farrowing side right now: the breeding record behind each sow listed there
   function farrowList() { return outlook().filter(function (o) { return o.bred && !o.farArch; }).map(function (o) { return o.bred; }); }
   function tabList(t) { return t === 'breeding' ? data.breedings : t === 'heat' ? data.heats : t === 'farrow' ? farrowList() : data.litters; }
+  // Breedings still waiting to farrow (her current breeding, plus any repeat services in the same heat) are never archived,
+  // so a new breeding season can be archived without taking pregnant sows off the Farrowing side.
+  function waitingBreedings() {
+    var keep = {};
+    outlook().forEach(function (o) {
+      if (!o.farrow) return;
+      data.breedings.forEach(function (r) {
+        if (key(r.sow) === key(o.sow) && r.date >= o.bred.date && dayDiff(r.date, o.bred.date) <= 10) keep[r.id] = true;
+      });
+    });
+    return keep;
+  }
+  function archivable(t) {
+    if (t !== 'breeding') return tabList(t);
+    var keep = waitingBreedings();
+    return data.breedings.filter(function (r) { return !keep[r.id]; });
+  }
   // A Farrowing archive only tags the breeding (farArch); the breeding itself stays on the Breedings side.
   function archiveItems(a) {
     if (a.tab === 'farrow') return data.breedings.concat(data.archived).filter(function (r) { return r.farArch === a.id; });
@@ -2194,12 +2211,12 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     return a;
   }
   function archiveTab(t, name) {
-    var list = tabList(t).slice();
+    var list = archivable(t).slice();
     if (!list.length) return 0;
     var a = makeArchive(name, t), now = Date.now();
     if (t === 'farrow') { list.forEach(function (r) { r.farArch = a.id; r.updated = now; }); return list.length; }
     list.forEach(function (r) { r.arch = a.id; r.updated = now; data.archived.push(r); });
-    if (t === 'breeding') data.breedings = []; else if (t === 'heat') data.heats = []; else data.litters = [];
+    if (t === 'breeding') { var gone = {}; list.forEach(function (r) { gone[r.id] = true; }); data.breedings = data.breedings.filter(function (r) { return !gone[r.id]; }); } else if (t === 'heat') data.heats = []; else data.litters = [];
     return list.length;
   }
   function restoreArchive(a) {
@@ -2238,16 +2255,18 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   var optTab = 'breeding';
   $('optBtn').addEventListener('click', function () {
     optTab = tab;
-    var w = TAB_WORDS[optTab], n = tabList(optTab).length;
+    var w = TAB_WORDS[optTab], n = archivable(optTab).length;
+    var held = optTab === 'breeding' ? data.breedings.length - n : 0;
+    var heldText = held ? ' ' + (held === 1 ? '1 breeding stays' : held + ' breedings stay') + ' on this screen because the sow is still waiting to farrow. Mark her farrowed and the next archive will take it.' : '';
     $('optTitle').textContent = w[2] + ' options';
     $('optInfo').textContent = n
-      ? 'Archiving moves ' + (n === 1 ? 'the 1 ' + w[0] : 'all ' + n + ' ' + w[1]) + ' on this screen into a named archive and clears the screen for the next season. You can look at an archive or bring it back at any time.'
-        + (optTab === 'litters' ? ' Vaccine and weaning jobs for these litters will stop showing.' : optTab === 'breeding' ? ' These breedings will stop counting toward Coming in.' : '')
+      ? 'Archiving moves ' + (n === 1 ? (held ? '1 finished ' : 'the 1 ') + w[0] : (held ? n + ' finished ' : 'all ' + n + ' ') + w[1]) + (held ? ' into a named archive.' : ' on this screen into a named archive and clears the screen for the next season.') + ' You can look at an archive or bring it back at any time.'
+        + (optTab === 'litters' ? ' Vaccine and weaning jobs for these litters will stop showing.' : optTab === 'breeding' ? ' These breedings will stop counting toward Coming in.' + heldText : '')
         + (optTab === 'farrow' ? ' Their breedings stay on the Breedings side.' + (function () {
             var waiting = tabList('farrow').filter(function (r) { return !r.farrowed; }).length;
             return waiting ? ' ' + waiting + (waiting === 1 ? ' of them has' : ' of them have') + ' not been marked farrowed and will stop sending farrowing reminders.' : '';
           })() : '')
-      : 'There is nothing on this screen to archive yet.';
+      : held ? 'Nothing to archive yet.' + heldText : 'There is nothing on this screen to archive yet.';
     $('optNameField').hidden = !n;
     $('optArchive').hidden = !n;
     $('optArchive').textContent = 'Archive ' + (n === 1 ? '1 ' + w[0] : n + ' ' + w[1]);
