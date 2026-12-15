@@ -265,6 +265,7 @@ export class Store extends DurableObject {
 // deleted so it does not come back from another phone.
 const MAX_RECORDS = 20000;
 const MAX_RECORD_BYTES = 16000;    // one record (a herd vaccination with many reminders and doses is the biggest)
+const MAX_LOGO_CHARS = 120000;    // a farm logo, about 88 KB as a picture (fits one stored value)
 const MAX_BODY_BYTES = 8000000;    // one request
 function cleanRecord(r) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
@@ -323,6 +324,7 @@ export class Farm extends DurableObject {
       limits: { phones: FREE_PHONES, sows: FREE_SOWS },
       memberId: me.id, role: me.role,
       invite: me.role === 'owner' ? meta.invite : '',
+      logoAt: meta.logoAt || 0,
       members: list.map((m) => ({ id: m.id, name: m.name, role: m.role, lastSeen: m.lastSeen, joined: m.joined }))
     };
   }
@@ -503,6 +505,26 @@ export class Farm extends DurableObject {
     if (keys.length) { meta.ver++; await this.ctx.storage.put('meta', meta); }
     await this.dailyBackup(meta, all);
     return { ver: meta.ver, records: [...all.values()], newJobs, farm, limited, members: farm.members.map((m) => m.id) };
+  }
+  // The farm's logo, shown on the Home screen of every phone on the farm. Only the owner changes it.
+  // image: a small picture as a data: address, or '' for no logo.
+  async logoSet(token, image) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    if (me.role !== 'owner') return { error: 'owner only' };
+    if (typeof image !== 'string') return { error: 'bad image' };
+    if (image && (image.length > MAX_LOGO_CHARS || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(image))) return { error: 'bad image' };
+    const meta = await this.meta();
+    meta.logoAt = Date.now();
+    if (image) await this.ctx.storage.put('logo', image); else await this.ctx.storage.delete('logo');
+    await this.ctx.storage.put('meta', meta);
+    return { logoAt: meta.logoAt };
+  }
+  async logoGet(token) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const meta = await this.meta();
+    return { logoAt: meta.logoAt || 0, image: (await this.ctx.storage.get('logo')) || '' };
   }
   // Who this token belongs to (for tying a phone's notifications to its farm)
   async whoAmI(token) {
@@ -718,6 +740,12 @@ export default {
             await store.clearFarm(fp, null);
           }
           return reply(request, { ok: true, deleted: !!out.deleted });
+        }
+        if (action === 'logo') {
+          const out = body.image !== undefined
+            ? await farm.logoSet(String(body.token || ''), body.image)
+            : await farm.logoGet(String(body.token || ''));
+          return out.error ? reply(request, out, out.error === 'bad image' ? 400 : 403) : reply(request, { ok: true, ...out });
         }
         if (action === 'backups') {
           const out = await farm.backupList(String(body.token || ''));

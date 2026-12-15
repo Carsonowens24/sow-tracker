@@ -325,7 +325,12 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .nav button { position: relative; }
 .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important; }
 .splash { position: fixed; inset: 0; z-index: 50; background: #ffffff; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: splashOut 0.35s ease 0.85s forwards; }
-.splash img { width: min(82%, 440px); height: auto; }
+.splash img { width: min(82%, 440px); height: auto; max-height: 60vh; object-fit: contain; }
+.splashname { font-size: 40px; font-weight: 800; color: var(--ink); }
+.nologo { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 10px; }
+.nologo h1 { margin: 0; font-size: 36px; }
+.logo img { max-height: 280px; object-fit: contain; }
+.logobox { min-height: 90px; display: flex; align-items: center; justify-content: center; color: #5d5750; }
 @keyframes splashOut { to { opacity: 0; visibility: hidden; } }
 /* Dark mode: no white flash; the logo sits on a small white card */
 @media (prefers-color-scheme: dark) {
@@ -420,7 +425,30 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 </head>
 <body>
 <!--BODY-START-->
-<div class="splash" aria-hidden="true"><img src="logo.jpg" alt="" width="1000" height="489"></div>
+<div class="splash" id="splash" aria-hidden="true"><img src="logo.jpg" alt="" width="1000" height="489"></div>
+<script>
+// The farm's logo (Options, Farm logo). kind: 'default' (the Gray Showpigs logo phones had before),
+// 'custom' (a picture the farm chose, in img) or 'none'. Phones that already had records keep the old logo.
+window.readLogo = function () {
+  var L = null;
+  try { L = JSON.parse(localStorage.getItem('sowtracker.v1.logo') || 'null'); } catch (e) {}
+  if (!L || !L.kind) {
+    var had = false;
+    try {
+      var d = JSON.parse(localStorage.getItem('sowtracker.v1') || 'null');
+      had = !!localStorage.getItem('sowtracker.v1.share') || !!(d && ['breedings', 'heats', 'litters', 'jobs', 'sows', 'sales'].some(function (k) { return Array.isArray(d[k]) && d[k].length; }));
+    } catch (e) {}
+    L = { kind: had ? 'default' : 'none', img: '', at: 0 };
+    try { localStorage.setItem('sowtracker.v1.logo', JSON.stringify(L)); } catch (e) {}
+  }
+  return L;
+};
+(function () {
+  var L = window.readLogo(), sp = document.getElementById('splash');
+  if (L.kind === 'custom' && L.img) sp.firstChild.src = L.img;
+  else if (L.kind === 'none') sp.innerHTML = '<b class="splashname">Sow Tracker</b>';
+})();
+</script>
 <div class="wrap" id="mainView">
   <div class="homebar" id="homeBar">
     <button type="button" class="menubtn chatbtn" id="chatBtn" aria-label="Farm chat">
@@ -430,7 +458,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Options
     </button>
   </div>
-  <div class="logo" id="homeLogo"><img src="logo.jpg" alt="Steve &amp; Mark Gray Showpigs" width="1000" height="489"></div>
+  <div class="logo" id="homeLogo"><img id="homeLogoImg" src="logo.jpg" alt="Steve &amp; Mark Gray Showpigs" width="1000" height="489"></div>
+  <div class="nologo" id="homeNoLogo" hidden>
+    <h1>Sow Tracker</h1>
+    <button type="button" class="btn" id="homeAddLogo">Add your farm logo</button>
+  </div>
   <div class="top" id="screenTop" hidden>
     <h1 id="screenTitle">Breedings</h1>
     <span class="count" id="count"></span>
@@ -572,6 +604,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       </button>
       <button type="button" class="menuitem" data-panel="backup">
         <span class="mtext"><b>Backup</b><small id="menuBackup">Export or restore a spreadsheet.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+      <button type="button" class="menuitem" data-panel="logo">
+        <span class="mtext"><b>Farm logo</b><small id="menuLogo">The picture at the top of the Home screen.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
       <button type="button" class="menuitem" data-panel="sharing">
         <span class="mtext"><b>Farm account</b><small id="menuSharing">Not set up. One account for your whole crew.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
@@ -752,6 +787,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <button type="button" class="btn wide" id="calBtn">Add reminders to Calendar</button>
     <p class="hint" id="calHint">Makes a calendar file with the reminders you picked in Notification settings.</p>
     </div>
+    <div class="panel" id="panel-logo" hidden>
+      <div class="logo logobox" id="logoPreview"></div>
+      <p class="hint" id="logoHint"></p>
+      <button type="button" class="btn wide go" id="logoPick">Choose a picture</button>
+      <input type="file" id="logoFile" accept="image/*" hidden>
+      <button type="button" class="btn wide" id="logoNone">Show no logo</button>
+      <p class="hint" id="logoMsg"></p>
+    </div>
     <div class="panel" id="panel-about" hidden>
       <p class="hint">Sow Tracker keeps your breeding, heat, litter and herd records. They are saved on this phone. With a farm account they are also kept on the Sow Tracker service so every phone on your farm has them. Nothing is sold or used for ads.</p>
       <a class="btn wide" id="aboutPrivacy" target="_blank" rel="noopener">Privacy policy</a>
@@ -762,7 +805,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 31</p>
+  <p class="version" id="version">Version 32</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1516,6 +1559,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   /* ---------- Storage (stays on this phone) ---------- */
   var KEY = 'sowtracker.v1';
+  var LOGO = window.readLogo ? window.readLogo() : { kind: 'default', img: '', at: 0 };
   var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [], prefs: [] };
   var storageOK = true;
   // skipRead: data was already filled in (from the iPhone app's file); just tidy it up
@@ -3399,7 +3443,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('swJobs').addEventListener('click', function () { if (tab !== 'jobs') setTab('jobs'); });
   $('swVacc').addEventListener('click', function () { if (tab !== 'vacc') setTab('vacc'); });
   // Options side bar on Home: archives, backup, sharing and reminders
-  var PANEL_TITLES = { backup: 'Backup', sharing: 'Farm account', reminders: 'Reminders', settings: 'Notification settings', about: 'About and help' };
+  var PANEL_TITLES = { backup: 'Backup', sharing: 'Farm account', reminders: 'Reminders', settings: 'Notification settings', about: 'About and help', logo: 'Farm logo' };
   // Support contact and the web pages for the privacy policy, terms and help.
   // SUPPORT_EMAIL must be filled in before the app goes to the App Store.
   var SUPPORT_EMAIL = '';
@@ -3409,6 +3453,109 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var url = 'mailto:' + SUPPORT_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body || '');
     try { window.location.href = url; } catch (e) {}
   }
+  /* ---------- Farm logo ---------- */
+  // Shown at the top of Home. With a farm account the owner chooses it and it reaches every phone on the farm.
+  var LOGO_MAX = 110000;   // characters of picture data (the service takes up to 120000)
+  var DEFAULT_LOGO_ALT = 'Steve & Mark Gray Showpigs';
+  function saveLogo() { try { localStorage.setItem(KEY + '.logo', JSON.stringify(LOGO)); } catch (e) {} }
+  function logoOwner() { return !share || !share.token || !share.farm || share.farm.role === 'owner'; }
+  function showLogo() {
+    var img = $('homeLogoImg');
+    if (LOGO.kind === 'custom' && LOGO.img) { img.src = LOGO.img; img.removeAttribute('width'); img.removeAttribute('height'); }
+    else if (LOGO.kind === 'default') { img.src = 'logo.jpg'; img.width = 1000; img.height = 489; }
+    img.alt = LOGO.kind === 'default' ? DEFAULT_LOGO_ALT : (share && share.farm ? share.farm.name + ' logo' : 'Farm logo');
+    $('homeAddLogo').hidden = !logoOwner();
+    if ($('menuLogo')) $('menuLogo').textContent = LOGO.kind === 'none' ? 'No logo yet. Add your farm\'s picture.' : 'The picture at the top of the Home screen.';
+    render();
+  }
+  function setLogo(kind, img) {
+    LOGO = { kind: kind, img: kind === 'custom' ? img : '', at: LOGO.at || 0, pending: !!(share && share.token) };
+    saveLogo(); showLogo();
+    uploadLogo();
+  }
+  // Turns a picture from the phone into a small JPEG (on white, so see-through parts look right)
+  function shrinkImage(src, done) {
+    var im = new Image();
+    im.onload = function () {
+      var w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+      if (!w || !h) { done(''); return; }
+      var scale = Math.min(1, 900 / w, 600 / h), out = '';
+      for (var tries = 0; tries < 6; tries++) {
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+        var g = c.getContext('2d');
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(im, 0, 0, c.width, c.height);
+        try {
+          for (var q = 0.86; q >= 0.5; q -= 0.12) { out = c.toDataURL('image/jpeg', q); if (out.length <= LOGO_MAX) break; }
+        } catch (e) { done(''); return; }
+        if (out.length <= LOGO_MAX) break;
+        scale *= 0.75;
+      }
+      done(out.length <= LOGO_MAX && /^data:image\/jpeg;base64,/.test(out) ? out : '');
+    };
+    im.onerror = function () { done(''); };
+    im.src = src;
+  }
+  // Owner's phone: send the logo to the farm. The old built-in logo is sent as a picture too.
+  function uploadLogo() {
+    if (!share || !share.token || !share.farm || share.farm.role !== 'owner' || !PUSH_URL) return;
+    function send(img) {
+      post('/farm/logo', { farmId: share.code, token: share.token, image: img }).then(function (r) {
+        if (r && r.ok) { LOGO.at = r.logoAt; LOGO.pending = false; saveLogo(); if (share.farm) share.farm.logoAt = r.logoAt; }
+      }).catch(function () {});
+    }
+    if (LOGO.kind === 'custom') send(LOGO.img);
+    else if (LOGO.kind === 'none') send('');
+    else shrinkImage('logo.jpg', function (img) { if (img) send(img); });
+  }
+  // After each farm sync: take a new logo from the farm, or (owner) send ours if the farm has none yet
+  var logoFetching = false;
+  function farmLogoCheck() {
+    var f = share && share.farm;
+    if (!f || !share.token) return;
+    if (f.role === 'owner' && (LOGO.pending || (!f.logoAt && LOGO.kind !== 'none'))) { uploadLogo(); return; }
+    if (!f.logoAt || f.logoAt === LOGO.at || logoFetching) return;
+    logoFetching = true;
+    post('/farm/logo', { farmId: share.code, token: share.token }).then(function (r) {
+      logoFetching = false;
+      if (!r || !r.ok) return;
+      LOGO = r.image ? { kind: 'custom', img: r.image, at: r.logoAt } : { kind: 'none', img: '', at: r.logoAt };
+      saveLogo(); showLogo();
+      if (!$('panel-logo').hidden) showLogoPanel();
+    }).catch(function () { logoFetching = false; });
+  }
+  function showLogoPanel() {
+    var box = $('logoPreview');
+    box.textContent = '';
+    if (LOGO.kind === 'none') box.appendChild(el('span', '', 'No logo yet'));
+    else { var im = document.createElement('img'); im.src = LOGO.kind === 'custom' ? LOGO.img : 'logo.jpg'; im.alt = 'Your logo'; box.appendChild(im); }
+    var owner = logoOwner(), onFarm = !!(share && share.token);
+    $('logoHint').textContent = !owner ? 'Your farm owner chooses the logo. It shows on every phone on the farm.'
+      : onFarm ? 'Everyone on your farm sees this logo at the top of their Home screen.'
+      : 'Shows at the top of the Home screen on this phone. With a farm account, it goes to every phone on the farm.';
+    $('logoPick').hidden = !owner;
+    $('logoNone').hidden = !owner || LOGO.kind === 'none';
+    $('logoMsg').textContent = '';
+  }
+  function pickLogo() { $('logoFile').value = ''; $('logoFile').click(); }
+  $('logoPick').addEventListener('click', pickLogo);
+  $('homeAddLogo').addEventListener('click', function () { openDrawer(); showPanel('logo'); pickLogo(); });
+  $('logoFile').addEventListener('change', function () {
+    var f = $('logoFile').files && $('logoFile').files[0];
+    if (!f) return;
+    $('logoMsg').textContent = 'Getting the picture ready...';
+    var url = URL.createObjectURL(f);
+    shrinkImage(url, function (img) {
+      URL.revokeObjectURL(url);
+      if (!img) { $('logoMsg').textContent = 'That picture could not be used. Try a different one (a photo or a PNG or JPEG file).'; return; }
+      setLogo('custom', img);
+      showLogoPanel();
+      toast(share && share.token ? 'Logo saved. It goes to every phone on your farm.' : 'Logo saved');
+    });
+  });
+  $('logoNone').addEventListener('click', function () { setLogo('none', ''); showLogoPanel(); toast('No logo. Home shows Sow Tracker instead.'); });
+
   $('aboutPrivacy').href = SITE + 'privacy.html';
   $('aboutTerms').href = SITE + 'terms.html';
   $('aboutHelp').href = SITE + 'support.html';
@@ -3428,6 +3575,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (name === 'backup') showAutoBackups();
     if (name === 'reminders') showPushState();
     if (name === 'settings') showSettings();
+    if (name === 'logo') showLogoPanel();
     if (!name) updateMenuNotes();
   }
   function updateMenuNotes() {
@@ -3505,7 +3653,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     try { if (navigator.setAppBadge) { if (soonH + soonF + soonT) navigator.setAppBadge(soonH + soonF + soonT); else navigator.clearAppBadge(); } } catch (e) {}
 
     var isDue = tab === 'due', isHome = tab === 'home';
-    $('homeLogo').hidden = !isHome;
+    var noLogo = LOGO.kind === 'none';
+    $('homeLogo').hidden = !isHome || noLogo;
+    $('homeNoLogo').hidden = !isHome || !noLogo;
     $('speak').hidden = !isHome;
     $('homeBar').hidden = !isHome;
     if (!isHome) bar.hidden = true;
@@ -4544,7 +4694,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (res && res.error === 'not member') { lostFarm('removed'); return false; }
       if (res && res.error === 'no farm') { lostFarm('deleted'); return false; }
       if (!res || !res.ok) return false;
-      if (res.farm) share.farm = res.farm;
+      if (res.farm) { share.farm = res.farm; farmLogoCheck(); }
       if (busyEditing()) { saveShare(); shareSoon(); return false; }   // do not swap records under an open edit screen
       if (!res.same) {
         if (applyShared(res.records || [])) { save(true); render(); showLastBackup(); }
@@ -5325,6 +5475,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   showPushState();
   syncPush();
   showShareState();
+  showLogo();
   syncShare();
   loadFromFile().then(autoBackup, autoBackup);   // iPhone app: use its own file if the browser storage was cleared
   function reportFromLink() {

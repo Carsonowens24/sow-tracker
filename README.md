@@ -6,7 +6,7 @@ A phone app for logging sow breedings on a hog operation. It is a web page you a
 
 The app has five screens. Switch between them with the bar at the bottom.
 
-- **Home:** the farm logo and the microphone. **Chat** at the top left opens the farm chat; a red number on it shows how many messages you have not read. The **Options** button at the top opens a side bar with seven labels: **My herd**, **Archives**, **Backup**, **Farm account**, **Notification settings**, **Reminders** and **About and help**. Tap a label to open that section, and **Back** to return to the list. Closing My herd brings you back to the side bar.
+- **Home:** the farm logo and the microphone. **Chat** at the top left opens the farm chat; a red number on it shows how many messages you have not read. The **Options** button at the top opens a side bar with eight labels: **My herd**, **Archives**, **Backup**, **Farm logo**, **Farm account**, **Notification settings**, **Reminders** and **About and help**. Tap a label to open that section, and **Back** to return to the list. Closing My herd brings you back to the side bar.
 - **Breeding:** has a switch at the top between **Breedings** and **Farrowing**. Breedings lists every breeding, newest first, each written on one line as Dam – Boar – Date bred, with an **Add breeding** button.
 - **Heat:** has a switch at the top between **Heat records** and **Coming in**. Heat records lists every heat record, with an **Add heat** button.
 - **Coming in** (the second half of the Heat screen): sows due back in heat, 20 days after their last heat. Tap a bred sow and choose **Mark as bred** once she has not come back in heat: she comes off Coming in and her heat reminders stop, but she stays on the Farrowing side. To undo, tap her on the Farrowing side and choose **Not bred after all**. If she did come back in heat, tap **She came back in heat** to log the new heat. A bred sow past her heat date is not shown in red: her line says **No heat yet** and how many days since she was bred, since that is good news.
@@ -200,3 +200,10 @@ Still to come in the iPhone version: notifications through Apple's system, voice
 - Before the App Store: fill in the highlighted blanks in those three pages (seller name, state, support email, date) and set `SUPPORT_EMAIL` near `PANEL_TITLES` in `index.html`.
 - **Farm chat:** tap someone else's message to **Report this message** (emails support) or **Hide messages from this person** (this phone only). The owner can remove someone from the farm.
 - **iPhone app:** Export and Send invite code use the iPhone Share sheet (`@capacitor/share`). Web notifications are not in the iPhone app yet, so its Reminders section offers Calendar only, and plan prices are not shown there until the App Store subscription is built in. `ios/App/App/PrivacyInfo.xcprivacy` is Apple's privacy file.
+
+## Farm logo
+
+- Options, **Farm logo**: **Choose a picture** from Photos to show at the top of Home (and on the opening screen). The app shrinks it. **Show no logo** shows "Sow Tracker" instead.
+- With a farm account only the owner can change it, and it goes to every phone on the farm at their next sync. Crew phones show "Your farm owner chooses the logo".
+- A brand-new phone with no logo shows "Sow Tracker" and an **Add your farm logo** button. Phones that already had records keep the Steve & Mark Gray Showpigs logo, and an owner's phone sends that logo to the farm the first time, so the whole crew sees it.
+- The app icon on the iPhone home screen stays the Sow Tracker icon: iPhones do not let an app use a picture a farm uploads as its icon.
