@@ -706,8 +706,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       </div>
       <h3>Jobs</h3>
       <div class="field">
-        <label for="setJobs">When someone adds a job</label>
+        <label for="setJobs">When someone adds a job, and on a job's do-by date</label>
         <select id="setJobs"></select>
+        <p class="hint">Do-by reminders come for jobs that are for you (by the name you use on this phone) or for nobody in particular.</p>
       </div>
       <button type="button" class="btn wide" id="setReset">Go back to the standard settings</button>
     </div>
@@ -724,7 +725,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 27</p>
+  <p class="version" id="version">Version 28</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -962,7 +963,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       <select id="svRepeat"></select>
     </div>
     <div class="field">
-      <span class="sublabel big">Remind me</span>
+      <span class="sublabel big">Reminders</span>
       <div id="svRem"></div>
       <p class="hint" id="svNotifyHint"></p>
     </div>
@@ -1464,7 +1465,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 
   /* ---------- Storage (stays on this phone) ---------- */
   var KEY = 'sowtracker.v1';
-  var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [] };
+  var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [], prefs: [] };
   var storageOK = true;
   // skipRead: data was already filled in (from the iPhone app's file); just tidy it up
   var hadLocal = false;   // the browser storage held records when the app started
@@ -1483,6 +1484,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (!Array.isArray(data.svaccs)) data.svaccs = [];       // vaccinations scheduled for sows (herd vaccinations)
     if (!Array.isArray(data.lsched)) data.lsched = [];       // the farm's litter vaccination schedule
     if (!Array.isArray(data.archived)) data.archived = [];   // the entries inside them
+    if (!Array.isArray(data.prefs)) data.prefs = [];         // each farm member's notification settings (so any phone can work out their reminders)
     if (typeof tidyLitters === 'function') tidyLitters();   // deleted entries, remembered so sharing does not bring them back
   }
   // fromShare: the change came from another phone, so do not send it straight back
@@ -1503,7 +1505,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function key(s) { return String(s || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   function isHeat(r) { return !!r.type; }
   function everything() { return data.breedings.concat(data.heats); }   // breedings and heat records
-  function allRecords() { return everything().concat(data.litters, data.archived, data.archives, data.jobs, data.sows, data.sales, data.svaccs, data.lsched); }   // everything saved: for backup and sharing
+  function allRecords() { return everything().concat(data.litters, data.archived, data.archives, data.jobs, data.sows, data.sales, data.svaccs, data.lsched, data.prefs || []); }   // everything saved: for backup and sharing
   // Reuse the spelling already on file, so "hang time" and "Hang Time" stay one boar.
   function matchKnown(value, field) {
     var k = key(value), all = field === 'sow' ? everything() : data.breedings;
@@ -2160,6 +2162,48 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function saveSettings() {
     try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {}
     applySettings();
+    if (typeof sharePrefs === 'function') sharePrefs();
+  }
+  // On a farm, this phone's notification settings are shared with the farm's other phones, so any of them can
+  // work out this phone's reminders when something changes (even if this phone's app is not opened).
+  var PREF_FIELDS = ['name', 'hour', 'heatRem', 'farrowRem', 'lrem', 'sowVaccOn', 'reportEvery', 'jobsOn'];
+  function sharePrefs() {
+    if (!share || !share.token || !share.memberId) return;
+    var id = 'pf' + String(share.memberId).toLowerCase();
+    var p = data.prefs.filter(function (x) { return x.id === id; })[0];
+    var want = { member: share.memberId, notify: !!myEndpoint };
+    PREF_FIELDS.forEach(function (k) { want[k] = S[k]; });
+    if (p && PREF_FIELDS.concat(['member', 'notify']).every(function (k) { return JSON.stringify(p[k]) === JSON.stringify(want[k]); })) return;
+    if (!p) { p = { id: id, kind: 'prefs', created: Date.now() }; data.prefs.push(p); }
+    Object.keys(want).forEach(function (k) { p[k] = want[k]; });
+    p.updated = tick();
+    save();
+  }
+  // Each farm member's reminders, worked out here with their own settings, for the service to send.
+  var lastFarmRem = '';
+  try { lastFarmRem = localStorage.getItem('sowtracker.v1.farmrem') || ''; } catch (e) {}
+  function farmReminderLists() {
+    var ids = share && share.farm && share.farm.members ? share.farm.members.map(function (m) { return m.id; }) : [];
+    var lists = {}, mine = S, today = toISO(new Date()), until = plusDays(today, 120);
+    try {
+      ids.forEach(function (id) {
+        var p = data.prefs.filter(function (x) { return x.member === id; })[0];
+        if (!p || !p.notify) return;
+        S = JSON.parse(JSON.stringify(mine));
+        PREF_FIELDS.forEach(function (k) { if (p[k] !== undefined) S[k] = p[k]; });
+        lists[id] = reminderList().filter(function (x) { return x.date >= today && x.date <= until; }).slice(0, 400);
+      });
+    } finally { S = mine; buildTasks(); }
+    return lists;
+  }
+  function sendFarmReminders() {
+    if (!share || !share.token || !share.farm || !PUSH_URL) return;
+    var lists = farmReminderLists();
+    var sig = share.code + JSON.stringify(lists);
+    if (!Object.keys(lists).length || sig === lastFarmRem) return;
+    post('/farm/reminders', { farmId: share.code, token: share.token, lists: lists }).then(function (r) {
+      if (r && r.ok) { lastFarmRem = sig; try { localStorage.setItem('sowtracker.v1.farmrem', sig); } catch (e) {} }
+    }).catch(function () {});
   }
 
   function taskDone(l, k) { return k === 'wean' ? (l.weaned || '') : ((l.done && l.done[k]) || ''); }
@@ -3020,6 +3064,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     navigator.serviceWorker.addEventListener('message', function (e) {
       if (e.data && e.data.open === 'report') openReport();
       if (e.data && e.data.open === 'chat' && typeof openChat === 'function') openChat();
+      if (e.data && e.data.open === 'jobs') setTab('jobs');
     });
   } catch (e) {}
 
@@ -3045,7 +3090,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   var svRemDraft = [];
   function svRemShow() {
     remWidget($('svRem'), svRemDraft, { dates: true, notes: true, none: 'No reminders' }, function (l) { svRemDraft = l; });
-    $('svNotifyHint').textContent = 'Reminders come at your notification time (' + hourLabel(S.hour) + ').';
+    $('svNotifyHint').textContent = (share ? 'These reminders are for everyone on the farm. ' : '') + 'They come at each phone\u2019s notification time (' + hourLabel(S.hour) + ' on this phone).';
   }
   function addMonths(iso, n) {
     var d = fromISO(iso), day = d.getDate();
@@ -4077,6 +4122,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   var PUSH_URL = 'https://sow-tracker.carsonowens24.workers.dev';
   // The time of day and how far ahead each reminder comes are in Notification settings (S).
   var myEndpoint = '';
+  try { myEndpoint = localStorage.getItem('sowtracker.v1.endpoint') || ''; } catch (e) {}   // known before the first farm sync
   // Running inside the App Store (iPhone) app rather than Safari. Notifications, voice and file sharing
   // there go through the phone's own systems, which are being added step by step.
   var NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());   // this phone's notification address, so a job it adds is not sent back to it
@@ -4124,6 +4170,12 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         out.push({ date: day, title: 'Vaccinate ' + x.v.sow + ': ' + x.v.what + (early ? ' (due ' + shortDate(x.st.due) + ')' : '') + (e.t ? ' \u2013 ' + e.t : ''), body: x.v.notes || 'Herd vaccination' });
       });
     });
+    // Farm jobs with a do-by date: a reminder that day, for the person it is for (or everyone when it is for nobody)
+    if (S.jobsOn) data.jobs.forEach(function (j) {
+      if (j.done || !j.due || daysUntil(j.due) < 0) return;
+      if (j.who && S.name && key(j.who) !== key(S.name)) return;
+      out.push({ date: j.due, title: 'Job due: ' + j.text, body: [j.who ? 'For ' + j.who : '', j.by ? 'Added by ' + j.by : ''].filter(Boolean).join(' \u00B7 ') || 'Farm job' });
+    });
     var report = nextReportDate(S.reportEvery);
     if (report) out.push({ date: report, title: 'Your herd report is ready', body: 'Tap to see how the herd has done.', open: 'report' });
     return out;
@@ -4145,7 +4197,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       var json = { headers: { 'Content-Type': 'application/json' } };
       return Promise.all([
         c.put(new URL('reminders.json', location.href).href, new Response(JSON.stringify(list), json)),
-        c.put(new URL('config.json', location.href).href, new Response(JSON.stringify({ url: PUSH_URL }), json))
+        c.put(new URL('config.json', location.href).href, new Response(JSON.stringify({ url: PUSH_URL, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '' }), json))
       ]);
     });
     return keep.then(getSub).then(function (sub) {
@@ -4153,8 +4205,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       var dates = list.map(function (x) { return x.date; });
       var tz = 'America/Chicago';
       try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
-      myEndpoint = sub.endpoint;
-      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farm: share ? share.code : '', jobs: S.jobsOn, chat: S.chatOn });
+      if (myEndpoint !== sub.endpoint) { myEndpoint = sub.endpoint; try { localStorage.setItem('sowtracker.v1.endpoint', myEndpoint); } catch (e) {} sharePrefs(); }
+      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '', jobs: S.jobsOn, chat: S.chatOn });
     }).catch(function () {});   // no signal: it will try again on the next save or open
   }
   function keyBytes(b64) {
@@ -4201,6 +4253,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       }
       if (!r.count) parts.push('No reminder dates on file yet. They are added when a sow or litter has something coming due.');
       parts.push(r.lastCheck ? 'The service last checked ' + agoShort(r.lastCheck) + '.' : 'The service has not run its hourly check yet.');
+      if (r.fails) parts.unshift('Problem: the last ' + (r.fails === 1 ? 'try' : r.fails + ' tries') + ' to reach this phone did not get through. Turn notifications off, then on again.');
       box.textContent = parts.join(' ');
     }).catch(function () { box.textContent = 'Could not reach the notification service to check its status.'; });
   }
@@ -4209,6 +4262,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     getSub().then(function (sub) {
       if (sub && Notification.permission === 'granted') {
         var endpoint = sub.endpoint;
+        myEndpoint = ''; try { localStorage.removeItem('sowtracker.v1.endpoint'); } catch (e) {} sharePrefs();
         return sub.unsubscribe().then(function () { return post('/off', { endpoint: endpoint }).catch(function () {}); })
           .then(function () { toast('Notifications turned off'); showPushState(); });
       }
@@ -4290,7 +4344,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (!have || stampOf(r) > stampOf(have)) { mine[r.id] = r; changed = true; }
     });
     if (!changed) return false;
-    data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = []; data.jobs = []; data.sows = []; data.sales = []; data.svaccs = []; data.lsched = [];
+    data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = []; data.jobs = []; data.sows = []; data.sales = []; data.svaccs = []; data.lsched = []; data.prefs = [];
     Object.keys(mine).forEach(function (id) {
       var r = mine[id];
       if (r.deleted) data.gone.push({ id: r.id, updated: r.updated });
@@ -4300,6 +4354,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       else if (r.kind === 'sale') data.sales.push(r);
       else if (r.kind === 'svacc') data.svaccs.push(r);
       else if (r.kind === 'lsched') data.lsched.push(r);
+      else if (r.kind === 'prefs') data.prefs.push(r);
       else if (r.arch) data.archived.push(r);
       else if (r.kind === 'litter') { if (r.line) { r.dam = tidy(r.dam + ' ' + r.line); r.line = ''; } data.litters.push(r); }
       else if (isHeat(r)) data.heats.push(r);
@@ -4309,13 +4364,13 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   // Removed from the farm: the farm's records come off this phone.
   function clearFarmRecords() {
-    data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [] };
+    data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [], prefs: [] };
     save(true);
   }
   function lostFarm(why) {
     var name = farmName();
     if (typeof clearChat === 'function') clearChat();
-    share = null; saveShare();
+    share = null; saveShare(); syncPushSoon();
     if (why === 'removed') {
       clearFarmRecords(); render(); showLastBackup();
       toast('You are no longer on ' + name + '. Its records were taken off this phone.');
@@ -4326,6 +4381,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     }
     showShareState(); updateMenuNotes();
   }
+  var limitWarned = false;
   function syncShare() {
     if (!share || !PUSH_URL || shareBusy) return Promise.resolve(false);
     if (!share.token) return upgradeOldShare();
@@ -4351,6 +4407,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       }
       if (shareSeq === seqAtStart) share.dirty = false; else shareSoon();
       share.last = Date.now();
+      if (res.limited && !limitWarned) { limitWarned = true; toast('The free plan covers 3 sows. Records for more sows stay on this phone until the farm upgrades.'); }
+      sharePrefs();
+      sendFarmReminders();
       if (typeof fetchChat === 'function') fetchChat();
       saveShare(); showShareState();
       return true;
@@ -4365,7 +4424,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       upgrading = false;
       if (r && (r.error === 'closed' || r.error === 'no farm')) { lostFarm('closed'); return false; }
       if (!r || !r.ok) return false;
-      share.token = r.token; share.memberId = r.memberId; share.dirty = true;
+      share.token = r.token; share.memberId = r.memberId; share.dirty = true; syncPushSoon();
       saveShare();
       return syncShare();
     }).catch(function () { upgrading = false; return false; });
@@ -4375,7 +4434,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     // untouched starting list to it (a farm with no schedule yet gets one at the next start).
     if (!recovery) data.lsched = data.lsched.filter(function (x) { return !(x.created === 1 && x.updated === 1); });
     share = { code: r.farmId, token: r.token, memberId: r.memberId, ver: 0, last: 0, dirty: true, farm: null, recovery: recovery || '' };
-    saveShare();
+    saveShare(); syncPushSoon(); sharePrefs();
     $('shareMsg').textContent = '';
     showShareState(); updateMenuNotes();
     return syncShare().then(function () { toast(farmLabel); render(); });
@@ -4454,7 +4513,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var f = share.farm;
     $('farmName').textContent = f ? f.name : 'Your farm';
     var plan = f ? (PLAN_TEXT[f.plan] || PLAN_TEXT.free) : '';
-    if (f && f.plan === 'free') plan += (f.enforce ? ' Covers ' + plural(f.limits.sows, 'sow') + ' and ' + plural(f.limits.phones, 'phone') + '.' : ' Unlimited sows and phones for now, while Sow Tracker is being tested.')
+    if (f && f.plan === 'free') plan += (f.enforce ? ' Covers ' + plural(f.limits.sows, 'sow') + ' and ' + plural(f.limits.phones, 'phone') + '.' : ' Unlimited sows and phones.')
       + ' The Farm plan covers unlimited sows and every phone on the crew: ' + FARM_PLAN_PRICE + '.';
     $('farmPlan').textContent = plan;
     $('shareNote').textContent = !share.token ? 'Moving your old shared records onto the farm account...'
@@ -4540,28 +4599,28 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     syncShare().then(function (ok) { if (share) toast(ok ? 'Synced' : 'Could not sync right now. It will try again.'); });
   });
   // Send any changes this phone has not shared yet before leaving, so they are not lost with the farm's records.
-  function sendPending() {
+  function sendUnshared() {
     if (!share || !share.dirty) return Promise.resolve(true);
     var body = { farmId: share.code, token: share.token, ver: share.ver || 0, endpoint: myEndpoint,
       records: allRecords().concat((data.gone || []).map(function (g) { return { id: g.id, deleted: true, updated: g.updated }; })) };
     return post('/farm/sync', body).then(function (res) { return !!(res && res.ok) || !!(res && res.error === 'not member'); });
   }
   armButton($('shareStopBtn'), 'Leave this farm', 'Tap again to leave', function () {
-    sendPending().then(function (ok) {
+    sendUnshared().then(function (ok) {
       if (!ok) throw new Error('failed');
       return post('/farm/leave', { farmId: share.code, token: share.token });
     }).then(function (r) {
       if (r && r.error === 'owner must hand over') { toast('Make someone else the owner first'); return; }
       if (!r || (!r.ok && r.error !== 'not member')) throw new Error('failed');
       var name = farmName();
-      share = null; saveShare(); clearFarmRecords(); clearChat(); render(); showLastBackup(); showShareState(); updateMenuNotes();
+      share = null; saveShare(); syncPushSoon(); clearFarmRecords(); clearChat(); render(); showLastBackup(); showShareState(); updateMenuNotes();
       toast('You left ' + name + '.');
     }).catch(function () { toast(OFFLINE); });
   });
   armButton($('farmDeleteBtn'), 'Delete farm account', 'Tap again to delete it for everyone', function () {
     adminAction('delete', '', '', function () {
       var name = farmName();
-      share = null; saveShare(); clearChat(); showShareState(); updateMenuNotes();
+      share = null; saveShare(); syncPushSoon(); clearChat(); showShareState(); updateMenuNotes();
       toast(name + ' was deleted from the online service. Your records are still on this phone.');
     });
   });
@@ -4985,6 +5044,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     return list.reduce(function (p, m) {
       return p.then(function () {
         return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, id: m.id, endpoint: myEndpoint }).then(function (r) {
+          if (r && r.error === 'slow down') { toast('Too many messages at once. Wait a minute and it will send.'); throw new Error('slow'); }
           if (r && r.ok && r.msg) {
             chat.pending = chat.pending.filter(function (x) { return x.id !== m.id; });
             if (!chat.msgs.some(function (x) { return x.id === r.msg.id; })) chat.msgs.push(r.msg);
@@ -5082,6 +5142,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   loadFromFile().then(autoBackup, autoBackup);   // iPhone app: use its own file if the browser storage was cleared
   function reportFromLink() {
     if (location.hash === '#chat') { openChat(); try { history.replaceState(null, '', location.pathname); } catch (e) {} return; }
+    if (location.hash === '#jobs') { setTab('jobs'); try { history.replaceState(null, '', location.pathname); } catch (e) {} return; }
     if (location.hash !== '#report') return;
     openReport();
     try { history.replaceState(null, '', location.pathname); } catch (e) {}

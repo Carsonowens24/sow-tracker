@@ -14,7 +14,7 @@ import { DurableObject } from 'cloudflare:workers';
 const ALLOWED_ORIGINS = ['https://carsonowens24.github.io', 'capacitor://localhost'];
 const CONTACT = 'https://carsonowens24.github.io/sow-tracker/';
 const MAX_PHONES = 100000;   // phones with notifications turned on, across all farms
-const MAX_DATES = 800;
+const MAX_DATES = 400;
 
 /* ---------- small helpers ---------- */
 const enc = new TextEncoder();
@@ -33,7 +33,9 @@ async function hash(text) {
 function validEndpoint(url) {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && /(^|\.)push\.apple\.com$|(^|\.)googleapis\.com$|(^|\.)mozilla\.com$|(^|\.)windows\.com$/.test(u.hostname);
+    // Only the real push services: Apple, Google (Chrome), Mozilla (Firefox) and Microsoft (Edge)
+    return u.protocol === 'https:' && !u.port && (['web.push.apple.com', 'fcm.googleapis.com', 'updates.push.services.mozilla.com'].includes(u.hostname)
+      || /^[a-z0-9-]+\.notify\.windows\.com$/.test(u.hostname));
   } catch (e) { return false; }
 }
 function localNow(tz) {
@@ -49,6 +51,9 @@ function validZone(tz) {
 }
 
 /* ---------- storage and sending (one shared object) ---------- */
+const FARM_PHONES_MAX = 300;   // phones with notifications on, per farm
+const GIVE_UP_STATUS = [400, 403, 404, 410, 413];   // the push service will never take this phone again
+const MAX_FAILS = 72;          // about 3 days of failed hourly tries, then the phone is dropped (it signs up again when the app opens)
 export class Store extends DurableObject {
   // The service's identity for push providers. Made once, then reused.
   async keys() {
@@ -68,23 +73,73 @@ export class Store extends DurableObject {
   async getIndex(k) { return (await this.ctx.storage.get('ix:' + k)) || null; }
   async delIndex(k) { await this.ctx.storage.delete('ix:' + k); }
 
-  // farm: a fingerprint of the farm's share code, so jobs reach the other phones on the same farm.
-  // jobs: whether this phone wants a notification when someone adds a job.
-  // chat: whether this phone wants a notification when someone on the farm sends a chat message.
+  // Which phones belong to which farm: fs:<farm fingerprint> -> list of sub ids
+  async farmSubs(fp) { return fp ? ((await this.ctx.storage.get('fs:' + fp)) || []) : []; }
+  async setFarmSubs(fp, ids) { if (ids.length) await this.ctx.storage.put('fs:' + fp, ids); else await this.ctx.storage.delete('fs:' + fp); }
+  async tagSub(id, oldFp, newFp) {
+    if (oldFp === newFp) return true;
+    if (oldFp) await this.setFarmSubs(oldFp, (await this.farmSubs(oldFp)).filter((x) => x !== id));
+    if (newFp) {
+      const ids = await this.farmSubs(newFp);
+      if (!ids.includes(id)) {
+        if (ids.length >= FARM_PHONES_MAX) return false;
+        ids.push(id); await this.setFarmSubs(newFp, ids);
+      }
+    }
+    return true;
+  }
+
+  // farm: { fp, member } when the phone proved it is on a farm (its farm token was checked), else null.
+  // jobs / chat: whether this phone wants a notification when someone adds a job / sends a chat message.
   async saveSub(endpoint, dates, tz, hour, farm, jobs, chat) {
     const id = 'sub:' + await hash(endpoint);
     const existing = await this.ctx.storage.get(id);
     if (!existing) {
-      const all = await this.ctx.storage.list({ prefix: 'sub:' });
-      if (all.size >= MAX_PHONES) return false;
+      const count = (await this.ctx.storage.get('subCount')) || (await this.ctx.storage.list({ prefix: 'sub:' })).size;
+      if (count >= MAX_PHONES) return false;
+      await this.ctx.storage.put('subCount', count + 1);
     }
-    await this.ctx.storage.put(id, { endpoint, dates, tz, hour, farm: farm || '', jobs: jobs !== false, chat: chat !== false,
-      lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0,
+    const fp = farm ? farm.fp : '';
+    if (!(await this.tagSub(id, existing ? existing.farm || '' : '', fp))) return false;
+    await this.ctx.storage.put(id, { endpoint, dates, tz, hour, farm: fp, member: farm ? farm.member : '', jobs: jobs !== false, chat: chat !== false,
+      lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0, fails: 0,
       inbox: existing && existing.inbox ? existing.inbox : [] });
     return true;
   }
+  async dropSub(id, sub) {
+    await this.ctx.storage.delete(id);
+    if (sub && sub.farm) await this.tagSub(id, sub.farm, '');
+    const count = (await this.ctx.storage.get('subCount')) || 1;
+    await this.ctx.storage.put('subCount', Math.max(0, count - 1));
+  }
   async removeSub(endpoint) {
-    await this.ctx.storage.delete('sub:' + await hash(endpoint));
+    const id = 'sub:' + await hash(endpoint);
+    const sub = await this.ctx.storage.get(id);
+    if (sub) await this.dropSub(id, sub);
+  }
+  // A member left or was removed, or the farm was deleted (members = null): their phones stop getting the farm's
+  // chat and jobs, and messages waiting for them are thrown away.
+  async clearFarm(fp, members) {
+    const keep = [];
+    for (const id of await this.farmSubs(fp)) {
+      const sub = await this.ctx.storage.get(id);
+      if (!sub) continue;
+      if (members && !members.includes(sub.member)) { keep.push(id); continue; }
+      sub.farm = ''; sub.member = '';
+      sub.inbox = (sub.inbox || []).filter((m) => m.kind !== 'chat' && m.kind !== 'job');
+      await this.ctx.storage.put(id, sub);
+    }
+    await this.setFarmSubs(fp, keep);
+  }
+  // Reminder dates worked out for each member of a farm (by any phone on the farm, with that member's own
+  // notification settings), so a phone gets its reminders even when the app has not been opened lately.
+  async setFarmDates(fp, byMember) {
+    for (const id of await this.farmSubs(fp)) {
+      const sub = await this.ctx.storage.get(id);
+      if (!sub || !byMember[sub.member]) continue;
+      sub.dates = byMember[sub.member];
+      await this.ctx.storage.put(id, sub);
+    }
   }
 
   // Send one empty push. Returns the provider's HTTP status.
@@ -108,10 +163,33 @@ export class Store extends DurableObject {
     });
     return res.status;
   }
+  // Push to one phone and keep its record up to date. Returns true when the push service took it.
+  async pushSub(id, sub) {
+    let status = 0;
+    try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); }
+    sub.lastStatus = status;
+    if (GIVE_UP_STATUS.includes(status) || (!(status >= 200 && status < 300) && (sub.fails || 0) + 1 >= MAX_FAILS)) {
+      await this.dropSub(id, sub);
+      return false;
+    }
+    sub.fails = status >= 200 && status < 300 ? 0 : (sub.fails || 0) + 1;
+    await this.ctx.storage.put(id, sub);
+    return status >= 200 && status < 300;
+  }
 
   // Each push is an empty "wake up". The phone then asks /inbox what it was for:
   // the daily reminder, a test, or new jobs from another phone on the farm.
-  addToInbox(sub, msg) { sub.inbox = (sub.inbox || []).concat([msg]).slice(-20); }
+  addToInbox(sub, msg) {
+    const box = sub.inbox || [];
+    if (msg.kind === 'daily' && box.some((m) => m.kind === 'daily' && m.date === msg.date)) return;   // one per day
+    // Keep the newest 20, but never let chat push out a daily reminder that has not been read
+    let next = box.concat([msg]);
+    while (next.length > 20) {
+      const i = next.findIndex((m) => m.kind !== 'daily');
+      next.splice(i >= 0 ? i : 0, 1);
+    }
+    sub.inbox = next;
+  }
   async takeInbox(endpoint) {
     const id = 'sub:' + await hash(endpoint);
     const sub = await this.ctx.storage.get(id);
@@ -122,20 +200,18 @@ export class Store extends DurableObject {
     return msgs;
   }
   // Tell the other phones on a farm about new jobs, or a chat message (kind 'chat').
-  // Each phone's own on/off choice for that kind is respected.
-  async notifyFarm(farm, jobs, exceptEndpoint, kind) {
-    if (!farm || !jobs.length) return 0;
-    const all = await this.ctx.storage.list({ prefix: 'sub:' });
+  // Only phones of current members get them; each phone's own on/off choice for that kind is respected.
+  async notifyFarm(fp, items, exceptEndpoint, kind, members) {
+    if (!fp || !items.length) return 0;
     const optIn = kind === 'chat' ? 'chat' : 'jobs';
     let sent = 0;
-    for (const [id, sub] of all) {
-      if (sub.farm !== farm || sub[optIn] === false || sub.endpoint === exceptEndpoint) continue;
-      jobs.forEach((j) => this.addToInbox(sub, kind === 'chat' ? { kind: 'chat', text: j.text, by: j.by } : { kind: 'job', text: j.text, by: j.by, due: j.due }));
-      await this.ctx.storage.put(id, sub);
-      let status = 0;
-      try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); }
-      if (status === 404 || status === 410) { await this.ctx.storage.delete(id); continue; }
-      if (status >= 200 && status < 300) sent++;
+    for (const id of await this.farmSubs(fp)) {
+      const sub = await this.ctx.storage.get(id);
+      if (!sub || sub.farm !== fp) continue;
+      if (members && !members.includes(sub.member)) continue;
+      if (sub[optIn] === false || sub.endpoint === exceptEndpoint) continue;
+      items.forEach((j) => this.addToInbox(sub, kind === 'chat' ? { kind: 'chat', text: j.text, by: j.by } : { kind: 'job', text: j.text, by: j.by, due: j.due, who: j.who }));
+      if (await this.pushSub(id, sub)) sent++;
     }
     return sent;
   }
@@ -144,8 +220,8 @@ export class Store extends DurableObject {
     const sub = await this.ctx.storage.get(id);
     if (!sub) return 404;
     this.addToInbox(sub, { kind: 'test' });
-    await this.ctx.storage.put(id, sub);
-    try { return await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); return 0; }
+    await this.pushSub(id, sub);
+    return sub.lastStatus;
   }
 
   // What the service has on file for one phone, so the app can show whether reminders are set up right.
@@ -158,7 +234,7 @@ export class Store extends DurableObject {
     return {
       found: true, lastCheck, tz: sub.tz, hour: sub.hour, today: now.date, hourNow: now.hour,
       count: upcoming.length, next: upcoming[0] || '', dueToday: upcoming[0] === now.date,
-      sentToday: sub.lastSent === now.date, lastStatus: sub.lastStatus || 0
+      sentToday: sub.lastSent === now.date, lastStatus: sub.lastStatus || 0, fails: sub.fails || 0, onFarm: !!sub.farm
     };
   }
 
@@ -166,22 +242,18 @@ export class Store extends DurableObject {
   async sendDue() {
     await this.ctx.storage.put('lastCheck', Date.now());
     const all = await this.ctx.storage.list({ prefix: 'sub:' });
+    await this.ctx.storage.put('subCount', all.size);
     let sent = 0;
     for (const [id, sub] of all) {
       const now = localNow(sub.tz);
       if (now.hour < sub.hour || sub.lastSent === now.date || !sub.dates.includes(now.date)) continue;
       this.addToInbox(sub, { kind: 'daily', date: now.date });
-      await this.ctx.storage.put(id, sub);
-      let status = 0;
-      try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); status = 0; }
-      if (status === 404 || status === 410) { await this.ctx.storage.delete(id); continue; }   // phone unsubscribed
-      sub.lastStatus = status;
-      if (status >= 200 && status < 300) {
+      if (await this.pushSub(id, sub)) {
         sub.lastSent = now.date;
         sub.dates = sub.dates.filter((d) => d >= now.date);
         await this.ctx.storage.put(id, sub);
         sent++;
-      } else await this.ctx.storage.put(id, sub);
+      }
     }
     return sent;
   }
@@ -265,29 +337,32 @@ export class Farm extends DurableObject {
     if (!meta) return { error: 'no farm' };
     const list = await this.members();
     if (enforce && (meta.plan || 'free') === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
-    const { member, token } = await this.addMember(list, name, list.length ? 'member' : 'owner');
+    if (!list.length) return { error: 'no farm' };   // a farm everyone left is gone; an old invite never makes a new owner
+    const { member, token } = await this.addMember(list, name, 'member');
     return { token, memberId: member.id };
   }
   // A phone from before farm accounts, holding the old 12-letter share code, moves onto the new system.
-  // The first one becomes the owner. This stops working once the owner removes someone or makes a new invite.
+  // The first one becomes the owner. The old code works for 14 days after that (so the rest of the crew can move over),
+  // and stops sooner once the owner removes someone or makes a new invite.
   async upgrade(farmId, name) {
     const meta = await this.meta();
     if (!meta) return { error: 'no farm' };
-    if (meta.legacyOpen === false) return { error: 'closed' };
+    if (meta.legacyOpen === false || (meta.legacyUntil && Date.now() > meta.legacyUntil)) return { error: 'closed' };
     const list = await this.members();
     if (!list.length) {
       meta.farmId = farmId; meta.name = meta.name || 'My farm'; meta.plan = meta.plan || 'founder';
       meta.invite = meta.invite || randomCode(8); meta.legacyOpen = true;
-      await this.ctx.storage.put('meta', meta);
     }
+    if (!meta.legacyUntil) meta.legacyUntil = Date.now() + 14 * 86400000;
+    await this.ctx.storage.put('meta', meta);
     const { member, token } = await this.addMember(list, name, list.length ? 'member' : 'owner');
     return { token, memberId: member.id, invite: meta.invite };
   }
   async recover(recoveryHash, name) {
     const meta = await this.meta();
     if (!meta || meta.recoveryHash !== recoveryHash) return { error: 'bad recovery' };
-    const list = await this.members();
-    list.forEach((m) => { if (m.role === 'owner') m.role = 'member'; });
+    // The recovery code is the owner's: the old owner phone is replaced (it is usually the lost phone)
+    const list = (await this.members()).filter((m) => m.role !== 'owner');
     const { member, token } = await this.addMember(list, name, 'owner');
     return { token, memberId: member.id };
   }
@@ -303,7 +378,9 @@ export class Farm extends DurableObject {
       if (target === me.id) return { error: 'use leave' };
       list = list.filter((m) => m.id !== target);
       await this.putMembers(list);
+      await this.ctx.storage.delete('rem:' + target);
       meta.legacyOpen = false;
+      out.removed = [target];
     } else if (action === 'makeOwner') {
       const t = list.find((m) => m.id === target);
       if (!t) return { error: 'no member' };
@@ -318,6 +395,7 @@ export class Farm extends DurableObject {
       meta.name = cleanName(value, 60) || meta.name;
     } else if (action === 'delete') {
       out.invite = meta.invite; out.recoveryHash = meta.recoveryHash; out.deleted = true;
+      out.legacy = meta.legacyOpen !== false;
       await this.ctx.storage.deleteAll();
       return out;
     } else return { error: 'bad action' };
@@ -325,9 +403,15 @@ export class Farm extends DurableObject {
     return out;
   }
   // Farm chat. Stored apart from the farm's records, keyed by time so new messages are easy to find.
+  async memberIds() { return (await this.members()).map((m) => m.id); }
   async chatSend(token, text, clientId) {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
+    // No more than 20 messages a minute from one person
+    this.chatRate = this.chatRate || {};
+    const minute = Math.floor(Date.now() / 60000), r = this.chatRate[me.id];
+    if (r && r.minute === minute && r.n >= 20) return { error: 'slow down' };
+    this.chatRate[me.id] = r && r.minute === minute ? { minute, n: r.n + 1 } : { minute, n: 1 };
     const body = String(text || '').replace(/\r/g, '').trim().slice(0, 1000);
     if (!body) return { error: 'empty' };
     const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
@@ -359,33 +443,53 @@ export class Farm extends DurableObject {
     let list = await this.members();
     if (me.role === 'owner' && list.length > 1) return { error: 'owner must hand over' };
     list = list.filter((m) => m.id !== me.id);
+    if (!list.length) {
+      // The last person left: nobody can get back in, so the farm's records, chat and backups are deleted.
+      const meta = await this.meta();
+      await this.ctx.storage.deleteAll();
+      return { ok: true, empty: true, invite: meta.invite, recoveryHash: meta.recoveryHash, memberId: me.id };
+    }
     await this.putMembers(list);
-    return { ok: true, empty: !list.length };
+    await this.ctx.storage.delete('rem:' + me.id);
+    return { ok: true, empty: false, memberId: me.id };
   }
   // records: everything the phone has (or null if it has nothing new). ver: the version the phone last saw.
   // token: this phone's farm token. Old app versions send no token and are let in only while legacyOpen.
   async sync(token, records, ver, enforce) {
     const meta = await this.meta();
     if (!meta) return { error: 'no farm' };
-    let me = null;
-    if (token) { me = await this.auth(token); if (!me) return { error: 'not member' }; }
-    else if (meta.legacyOpen === false) return { error: 'closed' };
-    const farm = me ? await this.info(me, enforce) : null;
+    if (!token) return { error: 'closed' };   // every phone has its own farm token now
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const farm = await this.info(me, enforce);
     if (!records && ver === meta.ver) return { same: true, ver: meta.ver, farm };
     const all = await this.ctx.storage.list({ prefix: 'r:' });
     const changed = {};
     const newJobs = [];
     let count = all.size;
+    // Free plan (when limits are on): records for more than 3 sows are not taken
+    const limitSows = enforce && (meta.plan || 'free') === 'free';
+    const sowOf = (r) => (r.deleted ? '' : r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || r.kind === 'sale' ? r.sow : '');
+    const names = new Set();
+    if (limitSows) for (const r of all.values()) { const n = sowOf(r); if (n) names.add(String(n).toLowerCase().trim()); }
+    let limited = false;
     for (const raw of records || []) {
       const r = cleanRecord(raw);
       if (!r) continue;
       const have = all.get('r:' + r.id);
       if (have && have.updated >= r.updated) continue;
+      if (limitSows) {
+        const n = String(sowOf(r) || '').toLowerCase().trim();
+        if (n && !names.has(n)) {
+          if (names.size >= FREE_SOWS) { limited = true; continue; }
+          names.add(n);
+        }
+      }
       if (!have && count >= MAX_RECORDS) continue;
       if (!have) count++;
       // A job nobody has seen before, added in the last 3 days (not an old one from a phone that just joined)
       if (!have && r.kind === 'job' && !r.deleted && typeof r.text === 'string' && Date.now() - (Number(r.created) || 0) < 3 * 86400000) {
-        newJobs.push({ text: r.text.slice(0, 200), by: String(r.by || '').slice(0, 40), due: String(r.due || '').slice(0, 10) });
+        newJobs.push({ text: r.text.slice(0, 200), by: String(r.by || '').slice(0, 40), due: String(r.due || '').slice(0, 10), who: String(r.who || '').slice(0, 40) });
       }
       changed['r:' + r.id] = r;
       all.set('r:' + r.id, r);
@@ -397,8 +501,38 @@ export class Farm extends DurableObject {
       await this.ctx.storage.put(batch);
     }
     if (keys.length) { meta.ver++; await this.ctx.storage.put('meta', meta); }
-    if (me) await this.dailyBackup(meta, all);
-    return { ver: meta.ver, records: [...all.values()], newJobs, farm };
+    await this.dailyBackup(meta, all);
+    return { ver: meta.ver, records: [...all.values()], newJobs, farm, limited, members: farm.members.map((m) => m.id) };
+  }
+  // Who this token belongs to (for tying a phone's notifications to its farm)
+  async whoAmI(token) {
+    const me = await this.auth(token);
+    return me ? { memberId: me.id } : { error: 'not member' };
+  }
+  // Reminders for each member, worked out by a phone on the farm with that member's own settings.
+  // lists: { memberId: [{ date, title, body, open }] }. Returns the dates for each member.
+  async setReminders(token, lists) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const ids = await this.memberIds();
+    const dates = {};
+    for (const id of ids) {
+      const items = Array.isArray(lists && lists[id]) ? lists[id] : null;
+      if (!items) continue;
+      const clean = items.filter((x) => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))).slice(0, 400).map((x) => ({
+        date: String(x.date), title: String(x.title || '').slice(0, 200), body: String(x.body || '').slice(0, 400), open: x.open === 'report' ? 'report' : undefined
+      }));
+      await this.ctx.storage.put('rem:' + id, { at: Date.now(), items: clean });
+      dates[id] = [...new Set(clean.map((x) => x.date))].sort().slice(0, MAX_DATES);
+    }
+    return { dates };
+  }
+  // A member's reminders for some days (the phone asks when a daily reminder arrives)
+  async remindersFor(token, days) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const r = (await this.ctx.storage.get('rem:' + me.id)) || { items: [] };
+    return { items: r.items.filter((x) => days.includes(x.date)) };
   }
   // Once a day, keep a copy of the farm's records, in pieces small enough to store; keep 30 days.
   async dailyBackup(meta, all) {
@@ -465,6 +599,16 @@ function cors(request) {
     Vary: 'Origin'
   };
 }
+// A simple brake on guessing invite and recovery codes: at most 20 tries per 10 minutes from one address.
+const tries = new Map();
+function tooMany(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  const slot = Math.floor(Date.now() / 600000);
+  const t = tries.get(ip);
+  if (!t || t.slot !== slot) { tries.set(ip, { slot, n: 1 }); if (tries.size > 5000) tries.clear(); return false; }
+  t.n++;
+  return t.n > 20;
+}
 function reply(request, data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...cors(request) } });
 }
@@ -480,13 +624,15 @@ export default {
 
     // Tell the other phones on the farm about jobs that were just added
     async function jobNotices(out, farmId, body) {
-      const newJobs = out.newJobs || [];
-      delete out.newJobs;
+      const newJobs = out.newJobs || [], members = out.members || null;
+      delete out.newJobs; delete out.members;
       if (!newJobs.length) return;
       const fp = await hash('farm:' + farmId);
       const from = typeof body.endpoint === 'string' ? body.endpoint : '';
-      if (ctx) ctx.waitUntil(store.notifyFarm(fp, newJobs, from)); else await store.notifyFarm(fp, newJobs, from);
+      const note = store.notifyFarm(fp, newJobs, from, 'job', members);
+      if (ctx) ctx.waitUntil(note); else await note;
     }
+    const later = (p) => { if (ctx) ctx.waitUntil(p); else return p; };
     if (request.method === 'POST') {
       let body;
       if (Number(request.headers.get('content-length') || 0) > MAX_BODY_BYTES) return reply(request, { error: 'too big' }, 413);
@@ -495,15 +641,8 @@ export default {
       if (url.pathname === '/share/create' || url.pathname === '/share/sync') {
         const code = shareCode(body && body.code);
         if (!code) return reply(request, { error: 'bad code' }, 400);
-        const farm = env.FARM.get(env.FARM.idFromName('farm:' + code));
-        // Old-style shared spaces can no longer be made; new farms use farm accounts (which have plans).
-        if (url.pathname === '/share/create') return reply(request, { error: 'use farm accounts' }, 410);
-        const records = Array.isArray(body.records) ? body.records.slice(0, MAX_RECORDS) : null;
-        const out = await farm.sync('', records, Number(body.ver) || 0, false);
-        if (out.error) return reply(request, { error: 'no farm' }, 404);   // also when the farm has moved to accounts
-        delete out.farm;
-        await jobNotices(out, code, body);
-        return reply(request, { ok: true, ...out });
+        // Old-style shared spaces (no farm token) are closed; phones move onto farm accounts with /farm/upgrade.
+        return reply(request, { error: 'use farm accounts' }, 410);
       }
       // ---- Farm accounts ----
       if (url.pathname.startsWith('/farm/')) {
@@ -511,6 +650,7 @@ export default {
         const farmOf = (id) => env.FARM.get(env.FARM.idFromName('farm:' + id));
         const action = url.pathname.slice(6);
         const name = cleanName(body.name, 40);
+        if (['create', 'join', 'recover', 'upgrade'].includes(action) && tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
         if (action === 'create') {
           const farmId = randomCode(12), invite = randomCode(8), recovery = randomCode(16);
           const rh = await hash('rec:' + recovery);
@@ -554,12 +694,29 @@ export default {
           await jobNotices(out, farmId, body);
           return reply(request, { ok: true, ...out });
         }
+        if (action === 'reminders') {
+          const out = await farm.setReminders(String(body.token || ''), body.lists && typeof body.lists === 'object' ? body.lists : {});
+          if (out.error) return reply(request, out, 403);
+          await later(store.setFarmDates(await hash('farm:' + farmId), out.dates));
+          return reply(request, { ok: true, members: Object.keys(out.dates).length });
+        }
+        if (action === 'today') {
+          const days = (Array.isArray(body.days) ? body.days : []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d))).slice(0, 7);
+          const out = await farm.remindersFor(String(body.token || ''), days);
+          return out.error ? reply(request, out, 403) : reply(request, { ok: true, ...out });
+        }
         if (action === 'admin') {
           const out = await farm.admin(String(body.token || ''), String(body.action || ''), String(body.target || ''), body.value);
           if (out.error) return reply(request, out, 403);
           if (out.oldInvite) await store.delIndex('inv:' + out.oldInvite);
           if (out.invite && !out.deleted) await store.setIndex('inv:' + out.invite, farmId);
-          if (out.deleted) { await store.delIndex('inv:' + out.invite); if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash); }
+          const fp = await hash('farm:' + farmId);
+          if (out.removed) await store.clearFarm(fp, out.removed);
+          if (out.deleted) {
+            await store.delIndex('inv:' + out.invite);
+            if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash);
+            await store.clearFarm(fp, null);
+          }
           return reply(request, { ok: true, deleted: !!out.deleted });
         }
         if (action === 'backups') {
@@ -579,15 +736,22 @@ export default {
           if (out.msg && out.fresh) {
             const fp = await hash('farm:' + farmId);
             const from = typeof body.endpoint === 'string' ? body.endpoint : '';
-            const note = store.notifyFarm(fp, [{ text: out.msg.text.slice(0, 200), by: out.msg.by }], from, 'chat');
-            if (ctx) ctx.waitUntil(note); else await note;
+            const members = await farm.memberIds();
+            await later(store.notifyFarm(fp, [{ text: out.msg.text.slice(0, 200), by: out.msg.by }], from, 'chat', members));
           }
           delete out.fresh;
           return reply(request, { ok: true, ...out });
         }
         if (action === 'leave') {
           const out = await farm.leave(String(body.token || ''));
-          return out.error ? reply(request, out, 403) : reply(request, out);
+          if (out.error) return reply(request, out, 403);
+          const fp = await hash('farm:' + farmId);
+          if (out.empty) {
+            if (out.invite) await store.delIndex('inv:' + out.invite);
+            if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash);
+            await store.clearFarm(fp, null);
+          } else await store.clearFarm(fp, [out.memberId]);
+          return reply(request, { ok: true, empty: out.empty });
         }
         return reply(request, { error: 'not found' }, 404);
       }
@@ -601,9 +765,14 @@ export default {
           : [];
         const tz = typeof body.tz === 'string' && validZone(body.tz) ? body.tz : 'America/Chicago';
         const hour = Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : 8;
-        const farmCode = shareCode(body.farm);
-        const fp = farmCode ? await hash('farm:' + farmCode) : '';
-        const ok = await store.saveSub(endpoint, dates, tz, hour, fp, body.jobs !== false, body.chat !== false);
+        // A phone is tied to its farm (for chat and job notifications) only when its farm token checks out
+        let farmTag = null;
+        const farmCode = shareCode(body.farmId);
+        if (farmCode && body.token) {
+          const who = await env.FARM.get(env.FARM.idFromName('farm:' + farmCode)).whoAmI(String(body.token));
+          if (who.memberId) farmTag = { fp: await hash('farm:' + farmCode), member: who.memberId };
+        }
+        const ok = await store.saveSub(endpoint, dates, tz, hour, farmTag, body.jobs !== false, body.chat !== false);
         return ok ? reply(request, { ok: true, dates: dates.length }) : reply(request, { error: 'full' }, 429);
       }
       if (url.pathname === '/test') {
