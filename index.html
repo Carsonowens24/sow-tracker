@@ -690,7 +690,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 23</p>
+  <p class="version" id="version">Version 23.1</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -924,6 +924,12 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <div class="field">
       <label for="svRepeat">Repeat</label>
       <select id="svRepeat"></select>
+    </div>
+    <div class="field">
+      <label for="svNotify">Notify me</label>
+      <select id="svNotify"></select>
+      <input type="date" id="svNotifyDate" hidden aria-label="Notify me on this date">
+      <p class="hint" id="svNotifyHint"></p>
     </div>
     <div class="field">
       <label for="svNotes">Notes (optional)</label>
@@ -2749,6 +2755,28 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   // every 3, 6 or 12 months) or a number of days before her farrowing due date (each litter, or once).
   var SV_REPEAT_DATE = [['none', 'Just once'], ['3', 'Every 3 months'], ['6', 'Every 6 months'], ['12', 'Every year']];
   var SV_REPEAT_FARROW = [['litter', 'Every litter'], ['none', 'Just this litter']];
+  // When to be notified: days before it is due, a date you pick, or not at all
+  var SV_NOTIFY = [['0', 'On the day it is due'], ['1', '1 day before'], ['2', '2 days before'], ['3', '3 days before'],
+    ['7', '1 week before'], ['14', '2 weeks before'], ['date', 'On a date I pick'], ['off', 'Don\u2019t notify me']];
+  function svNotifyLabel(v) {
+    var n = v.notify || '0';
+    if (n === 'off') return 'no notification';
+    if (n === 'date') return v.notifyDate ? 'notify ' + shortDate(v.notifyDate) : '';
+    return n === '0' ? '' : 'notify ' + SV_NOTIFY.filter(function (x) { return x[0] === n; })[0][1].toLowerCase();
+  }
+  // The day to notify for an open sow vaccination (or '' for none)
+  function svNotifyDay(v, due) {
+    var n = v.notify || '0';
+    if (n === 'off' || !due) return '';
+    if (n === 'date') return v.notifyDate || '';
+    return plusDays(due, -Number(n));
+  }
+  function svNotifyHint() {
+    var n = $('svNotify').value;
+    $('svNotifyDate').hidden = n !== 'date';
+    $('svNotifyHint').textContent = n === 'off' ? 'No notification for this one. It still shows on the Vaccines list.'
+      : 'Notifications come at your notification time (' + hourLabel(S.hour) + '), set in Options, Notification settings.';
+  }
   function addMonths(iso, n) {
     var d = fromISO(iso), day = d.getDate();
     var x = new Date(d.getFullYear(), d.getMonth() + n, 1);
@@ -2780,7 +2808,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     b.type = 'button';
     var who = el('span', 'who');
     who.appendChild(el('b', '', v.what + ' – ' + v.sow));
-    var sub = ['Sow vaccination', svRepeatText(v)].filter(function (s) { return s; }).join(' · ');
+    var sub = ['Sow vaccination', svRepeatText(v), st.done ? '' : svNotifyLabel(v)].filter(function (s) { return s; }).join(' · ');
     who.appendChild(el('small', '', st.waiting ? sub + ' · waiting for her next breeding' : sub));
     b.appendChild(who);
     var when = el('span', 'when');
@@ -2824,6 +2852,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     svModeShown();
     $('svRepeat').value = v && v.repeat ? v.repeat : ($('svMode').value === 'farrow' ? 'litter' : 'none');
     $('svNotes').value = v ? v.notes || '' : '';
+    fillSelect('svNotify', SV_NOTIFY, v && v.notify ? v.notify : '0');
+    $('svNotifyDate').value = v && v.notifyDate ? v.notifyDate : '';
+    svNotifyHint();
     ['svSow', 'svWhat'].forEach(function (id) { $(id).classList.remove('missing'); });
     var st = editingSv ? svState(editingSv) : null;
     $('svInfo').hidden = !editingSv;
@@ -2836,6 +2867,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   function closeSv() { $('svSheet').hidden = true; editingSv = null; }
   $('svMode').addEventListener('change', svModeShown);
+  $('svNotify').addEventListener('change', function () {
+    svNotifyHint();
+    if ($('svNotify').value === 'date' && !$('svNotifyDate').value) $('svNotifyDate').value = toISO(new Date());
+  });
   $('svDays').addEventListener('change', svDaysHint);
   $('svSow').addEventListener('change', svDaysHint);
   $('svCancel').addEventListener('click', closeSv);
@@ -2858,6 +2893,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     v.date = mode === 'date' ? $('svDate').value : '';
     v.days = mode === 'farrow' ? parseInt($('svDays').value, 10) : 0;
     v.repeat = $('svRepeat').value; v.notes = tidy($('svNotes').value).slice(0, 200);
+    v.notify = $('svNotify').value;
+    v.notifyDate = v.notify === 'date' ? $('svNotifyDate').value : '';
+    if (v.notify === 'date' && !v.notifyDate) { v.notify = '0'; }
     if (!isNew && v.done && (v.repeat !== 'none')) v.done = '';   // turned into a repeating one again
     v.updated = Date.now();
     var ok = save();
@@ -2875,6 +2913,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       v.date = addMonths(v.date || today, Number(v.repeat));
       while (v.date <= today) v.date = addMonths(v.date, Number(v.repeat));
     } else v.done = today;
+    if (v.notify === 'date') { v.notify = '0'; v.notifyDate = ''; }   // a picked date has served its purpose
     v.updated = Date.now();
     save(); closeSv(); render(); flashSaved();
     var next = svState(v);
@@ -3391,7 +3430,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount'];
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Notify', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount'];
   function csvCell(v) {
     v = String(v == null ? '' : v);
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
@@ -3466,6 +3505,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       put(row, 'Type', 'Sow vaccination'); put(row, 'Sow', v.sow); put(row, 'Date', v.date); put(row, 'Notes', v.notes);
       put(row, 'Vaccine', v.what); put(row, 'Schedule', v.mode === 'farrow' ? v.days + ' days before farrowing' : 'On a date');
       put(row, 'Repeat', v.repeat); put(row, 'Given', (v.given || []).join('; ')); put(row, 'Vaccination done', v.done || '');
+      put(row, 'Notify', v.notify === 'date' ? 'date:' + (v.notifyDate || '') : (v.notify || '0'));
       rows.push(row);
     });
     data.jobs.forEach(function (j) {
@@ -3551,7 +3591,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         data.svaccs.push({ id: newId(), kind: 'svacc', sow: sow, what: what, mode: fm ? 'farrow' : 'date', days: fm ? Number(fm[1]) : 0,
           date: fm ? '' : date, repeat: get(r, 'Repeat') || 'none', notes: tidy(get(r, 'Notes')),
           given: get(r, 'Given').split(';').map(function (x) { return readDate(x.trim()); }).filter(function (x) { return x; }),
-          done: readDate(get(r, 'Vaccination done')), created: stamp, updated: stamp++ });
+          done: readDate(get(r, 'Vaccination done')), created: stamp, updated: stamp++,
+          notify: /^date:/.test(get(r, 'Notify')) ? 'date' : (get(r, 'Notify') || '0'), notifyDate: readDate(get(r, 'Notify').replace(/^date:/, '')) });
         added++;
         return;
       }
@@ -3744,8 +3785,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       out.push({ date: j.due, title: 'Litter ' + j.l.num + ': ' + j.labels.join(' and '), body: pedigree(j.l) + ', ' + j.age });
     });
     if (S.sowVaccOn) svOpen().forEach(function (x) {
-      if (daysUntil(x.st.due) < 0) return;
-      out.push({ date: x.st.due, title: 'Vaccinate ' + x.v.sow + ': ' + x.v.what, body: x.v.notes || 'Sow vaccination' });
+      var day = svNotifyDay(x.v, x.st.due);
+      if (!day || daysUntil(day) < 0) return;
+      var early = day < x.st.due;
+      out.push({ date: day, title: 'Vaccinate ' + x.v.sow + ': ' + x.v.what + (early ? ' (due ' + shortDate(x.st.due) + ')' : ''), body: x.v.notes || 'Sow vaccination' });
     });
     var report = nextReportDate(S.reportEvery);
     if (report) out.push({ date: report, title: 'Your herd report is ready', body: 'Tap to see how the herd has done.', open: 'report' });
