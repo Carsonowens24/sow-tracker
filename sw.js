@@ -83,6 +83,14 @@ self.addEventListener('push', (e) => {
       shown.push(self.registration.showNotification(title, { body, tag: 'job-' + Date.now(), icon }));
     }
 
+    // Farm chat: "Mark: On it." or, for several at once, "3 new messages"
+    const chats = (msgs || []).filter((m) => m.kind === 'chat');
+    if (chats.length) {
+      const title = chats.length === 1 ? (chats[0].by || 'Farm chat') : chats.length + ' new chat messages';
+      const body = chats.length === 1 ? chats[0].text : chats.slice(-4).map((m) => (m.by ? m.by + ': ' : '') + m.text).join('\n');
+      shown.push(self.registration.showNotification(title, { body, tag: 'farm-chat', renotify: true, icon, data: { open: 'chat' } }));
+    }
+
     const isTest = (msgs || []).some((m) => m.kind === 'test');
     const isDaily = (msgs || []).some((m) => m.kind === 'daily');
     if (isTest || isDaily || !shown.length) {

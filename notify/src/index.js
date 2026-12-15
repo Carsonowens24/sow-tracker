@@ -70,14 +70,15 @@ export class Store extends DurableObject {
 
   // farm: a fingerprint of the farm's share code, so jobs reach the other phones on the same farm.
   // jobs: whether this phone wants a notification when someone adds a job.
-  async saveSub(endpoint, dates, tz, hour, farm, jobs) {
+  // chat: whether this phone wants a notification when someone on the farm sends a chat message.
+  async saveSub(endpoint, dates, tz, hour, farm, jobs, chat) {
     const id = 'sub:' + await hash(endpoint);
     const existing = await this.ctx.storage.get(id);
     if (!existing) {
       const all = await this.ctx.storage.list({ prefix: 'sub:' });
       if (all.size >= MAX_PHONES) return false;
     }
-    await this.ctx.storage.put(id, { endpoint, dates, tz, hour, farm: farm || '', jobs: jobs !== false,
+    await this.ctx.storage.put(id, { endpoint, dates, tz, hour, farm: farm || '', jobs: jobs !== false, chat: chat !== false,
       lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0,
       inbox: existing && existing.inbox ? existing.inbox : [] });
     return true;
@@ -120,13 +121,16 @@ export class Store extends DurableObject {
     await this.ctx.storage.put(id, sub);
     return msgs;
   }
-  async notifyFarm(farm, jobs, exceptEndpoint) {
+  // Tell the other phones on a farm about new jobs, or a chat message (kind 'chat').
+  // Each phone's own on/off choice for that kind is respected.
+  async notifyFarm(farm, jobs, exceptEndpoint, kind) {
     if (!farm || !jobs.length) return 0;
     const all = await this.ctx.storage.list({ prefix: 'sub:' });
+    const optIn = kind === 'chat' ? 'chat' : 'jobs';
     let sent = 0;
     for (const [id, sub] of all) {
-      if (sub.farm !== farm || sub.jobs === false || sub.endpoint === exceptEndpoint) continue;
-      jobs.forEach((j) => this.addToInbox(sub, { kind: 'job', text: j.text, by: j.by, due: j.due }));
+      if (sub.farm !== farm || sub[optIn] === false || sub.endpoint === exceptEndpoint) continue;
+      jobs.forEach((j) => this.addToInbox(sub, kind === 'chat' ? { kind: 'chat', text: j.text, by: j.by } : { kind: 'job', text: j.text, by: j.by, due: j.due }));
       await this.ctx.storage.put(id, sub);
       let status = 0;
       try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); }
@@ -324,7 +328,7 @@ export class Farm extends DurableObject {
     if (!body) return { error: 'empty' };
     const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
     const already = await this.ctx.storage.get('cid:' + id);
-    if (already) return { msg: already };                    // sent twice (no signal the first time): keep one
+    if (already) return { msg: already };                    // sent twice (no signal the first time): keep one, notify once
     const msg = { id, at: Date.now(), by: me.name, byId: me.id, text: body };
     const k = 'c:' + String(msg.at).padStart(15, '0') + ':' + id;
     await this.ctx.storage.put(k, msg);
@@ -336,7 +340,7 @@ export class Farm extends DurableObject {
         await this.ctx.storage.delete('cid:' + m.id);
       }
     }
-    return { msg };
+    return { msg, fresh: true };
   }
   async chatSince(token, since) {
     const me = await this.auth(token);
@@ -566,7 +570,15 @@ export default {
           const out = body.text != null
             ? await farm.chatSend(String(body.token || ''), body.text, body.id)
             : await farm.chatSince(String(body.token || ''), body.since);
-          return out.error ? reply(request, out, out.error === 'not member' ? 403 : 400) : reply(request, { ok: true, ...out });
+          if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 400);
+          if (out.msg && out.fresh) {
+            const fp = await hash('farm:' + farmId);
+            const from = typeof body.endpoint === 'string' ? body.endpoint : '';
+            const note = store.notifyFarm(fp, [{ text: out.msg.text.slice(0, 200), by: out.msg.by }], from, 'chat');
+            if (ctx) ctx.waitUntil(note); else await note;
+          }
+          delete out.fresh;
+          return reply(request, { ok: true, ...out });
         }
         if (action === 'leave') {
           const out = await farm.leave(String(body.token || ''));
@@ -586,7 +598,7 @@ export default {
         const hour = Number.isInteger(body.hour) && body.hour >= 0 && body.hour <= 23 ? body.hour : 8;
         const farmCode = shareCode(body.farm);
         const fp = farmCode ? await hash('farm:' + farmCode) : '';
-        const ok = await store.saveSub(endpoint, dates, tz, hour, fp, body.jobs !== false);
+        const ok = await store.saveSub(endpoint, dates, tz, hour, fp, body.jobs !== false, body.chat !== false);
         return ok ? reply(request, { ok: true, dates: dates.length }) : reply(request, { error: 'full' }, 429);
       }
       if (url.pathname === '/test') {

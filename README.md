@@ -22,6 +22,7 @@ Farm chat (**Chat**, top left of Home):
 - A red number on the Chat button shows unread messages (it is not in the yellow bar). Opening the chat clears it.
 - New messages appear within a few seconds while the chat is open, and the phone checks every minute otherwise.
 - Messages typed with no signal say "Sending…" and go out when the signal comes back. The chat is kept on the phone, so it opens with no signal.
+- **Chat notifications:** with notifications turned on, everyone else on the farm gets a notification when someone sends a message (for example "Mark: On it."); several at once are combined. Tapping it opens the chat. The sender is not notified. Turn them off in Options, Notification settings, **Farm chat**.
 - The online service keeps each farm's last 500 messages. A person removed from the farm loses the chat from their phone.
 
 My herd (Options, then **My herd**):
@@ -41,6 +42,7 @@ Notification settings (Options, then **Notification settings**). These are per p
 - **Farrowing:** a crate reminder 1 to 14 days before (or none), and whether to be reminded on the due date.
 - **Litters:** your own list of vaccinations. Tap **+ Add vaccination** for each one you use, type what it is (for example "Iron shot"), pick how old the pigs are when you give it, and whether to be reminded. **Remove** takes one off the list (tap twice). Weaning has its own age and reminder. The list sets the jobs and due dates on the Vaccines screen, and backups list every vaccination given by name.
 - **Herd report:** every 3 months, every 6 months, once a year, or never.
+- **Farm chat:** whether to be notified when someone sends a message.
 - **Jobs:** whether to be notified when someone adds a job.
 - **Go back to the standard settings** resets everything except your name.
 

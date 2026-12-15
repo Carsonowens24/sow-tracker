@@ -699,6 +699,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         <label for="setReport">Send me a herd report</label>
         <select id="setReport"></select>
       </div>
+      <h3>Farm chat</h3>
+      <div class="field">
+        <label for="setChat">When someone sends a message</label>
+        <select id="setChat"></select>
+      </div>
       <h3>Jobs</h3>
       <div class="field">
         <label for="setJobs">When someone adds a job</label>
@@ -719,7 +724,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 24</p>
+  <p class="version" id="version">Version 24.1</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1917,6 +1922,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     vaccines: [{ id: 'parasail', name: 'Parasail', age: 10, on: true }, { id: 'vacc', name: 'Vaccinations', age: 21, on: true }],
     weanAge: 21, weanOn: true,
     jobsOn: true,                         // notify when someone adds a job
+    chatOn: true,                         // notify when someone sends a farm chat message
     reportEvery: 6,                       // herd report every 3, 6 or 12 months (0 = off)
     sowVaccOn: true                       // remind me of sow vaccinations
   };
@@ -2792,7 +2798,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
   // A tapped "herd report" notification opens the report
   try {
-    navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.open === 'report') openReport(); });
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (e.data && e.data.open === 'report') openReport();
+      if (e.data && e.data.open === 'chat' && typeof openChat === 'function') openChat();
+    });
   } catch (e) {}
 
   /* ---------- Sow vaccinations: scheduled by the farm, not by a litter's age ---------- */
@@ -3865,7 +3874,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       var tz = 'America/Chicago';
       try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
       myEndpoint = sub.endpoint;
-      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farm: share ? share.code : '', jobs: S.jobsOn });
+      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farm: share ? share.code : '', jobs: S.jobsOn, chat: S.chatOn });
     }).catch(function () {});   // no signal: it will try again on the next save or open
   }
   function keyBytes(b64) {
@@ -4318,6 +4327,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     fillSelect('setAge-wean', range(1, 56, ageText), S.weanAge);
     fillSelect('setOn-wean', YES_NO, S.weanOn ? 1 : 0);
     fillSelect('setJobs', [[1, 'Notify me'], [0, 'Don’t notify me']], S.jobsOn ? 1 : 0);
+    fillSelect('setChat', [[1, 'Notify me'], [0, 'Don\u2019t notify me']], S.chatOn ? 1 : 0);
     fillSelect('setReport', [[3, 'Every 3 months (Jan, Apr, Jul, Oct)'], [6, 'Every 6 months (Jan 1 and Jul 1)'], [12, 'Once a year (Jan 1)'], [0, 'Never']], S.reportEvery);
     fillSelect('setSowVacc', YES_NO, S.sowVaccOn ? 1 : 0);
     disarmReset();
@@ -4395,6 +4405,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     settingChanged();
   });
   bindSelect('setJobs', 'jobsOn', true);
+  bindSelect('setChat', 'chatOn', true);
   bindSelect('setReport', 'reportEvery');
   bindSelect('setSowVacc', 'sowVaccOn', true);
   $('setName').addEventListener('change', function () {
@@ -4661,7 +4672,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var list = chat.pending.slice();
     return list.reduce(function (p, m) {
       return p.then(function () {
-        return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, id: m.id }).then(function (r) {
+        return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, id: m.id, endpoint: myEndpoint }).then(function (r) {
           if (r && r.ok && r.msg) {
             chat.pending = chat.pending.filter(function (x) { return x.id !== m.id; });
             if (!chat.msgs.some(function (x) { return x.id === r.msg.id; })) chat.msgs.push(r.msg);
@@ -4756,6 +4767,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   syncShare();
   loadFromFile().then(autoBackup, autoBackup);   // iPhone app: use its own file if the browser storage was cleared
   function reportFromLink() {
+    if (location.hash === '#chat') { openChat(); try { history.replaceState(null, '', location.pathname); } catch (e) {} return; }
     if (location.hash !== '#report') return;
     openReport();
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
