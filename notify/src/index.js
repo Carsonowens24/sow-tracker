@@ -192,11 +192,15 @@ export class Store extends DurableObject {
 // For each record the newest change wins, and a deleted record is remembered as
 // deleted so it does not come back from another phone.
 const MAX_RECORDS = 20000;
+const MAX_RECORD_BYTES = 16000;    // one record (a herd vaccination with many reminders and doses is the biggest)
+const MAX_BODY_BYTES = 8000000;    // one request
 function cleanRecord(r) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   if (typeof r.id !== 'string' || !/^[a-z0-9]{4,40}$/i.test(r.id)) return null;
   if (typeof r.updated !== 'number' || !isFinite(r.updated)) return null;
-  if (JSON.stringify(r).length > 1500) return null;
+  if (JSON.stringify(r).length > MAX_RECORD_BYTES) return null;
+  // A stamp far in the future would lock the record against every later change: use the server's time instead.
+  if (r.updated > Date.now() + 86400000) r.updated = Date.now();
   return r;
 }
 // Random codes from letters and numbers that are easy to read aloud (no 0/O, 1/I).
@@ -485,6 +489,7 @@ export default {
     }
     if (request.method === 'POST') {
       let body;
+      if (Number(request.headers.get('content-length') || 0) > MAX_BODY_BYTES) return reply(request, { error: 'too big' }, 413);
       try { body = await request.json(); } catch (e) { return reply(request, { error: 'bad request' }, 400); }
       if (!body || typeof body !== 'object') return reply(request, { error: 'bad request' }, 400);
       if (url.pathname === '/share/create' || url.pathname === '/share/sync') {

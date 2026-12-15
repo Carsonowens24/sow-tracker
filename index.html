@@ -112,6 +112,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .status { min-height: 1.4em; text-align: center; color: var(--muted); font-size: 17px; text-wrap: balance; }
 .status.live { color: var(--ink); font-weight: 600; }
 .status.err { color: var(--danger); font-weight: 600; }
+.hint.newname { color: var(--danger); font-weight: 600; margin-top: 6px; }
 
 .typed { display: flex; gap: 8px; width: 100%; }
 .typed input { flex: 1; min-width: 0; }
@@ -723,7 +724,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 26</p>
+  <p class="version" id="version">Version 27</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -741,6 +742,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <div class="field">
       <label for="fSow">Sow (number, name or ear notch)</label>
       <input type="text" id="fSow" autocomplete="off" autocapitalize="words">
+      <p class="hint newname" id="sowNewHint" hidden>New sow: not in your records yet. Check the name is right.</p>
     </div>
     <div class="field" id="stageField">
       <label id="stageLabel">Heat stage</label>
@@ -753,6 +755,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     <div class="field" id="boarField">
       <label for="fBoar">Boar</label>
       <input type="text" id="fBoar" autocomplete="off" autocapitalize="words">
+      <p class="hint newname" id="boarNewHint" hidden>New boar: not in your records yet. Check the name is right.</p>
       <div class="chips" id="boarChips"></div>
     </div>
     <div class="field">
@@ -1227,7 +1230,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   var ORD_RE = Object.keys(ORD).sort(function (a, b) { return b.length - a.length; })
     .map(function (w) { return w.replace(' ', '[ -]'); }).join('|');
   var DAY_RE = '(\\d{1,2}(?:st|nd|rd|th)?|' + ORD_RE + ')';
-  var SMALL = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+  var SMALL = { a: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+    eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30 };
+  var SMALL_RE = '(\\d{1,3}|a|an|' + Object.keys(SMALL).filter(function (w) { return w !== 'a'; }).join('|') + ')';
+  function smallNum(s) { s = s.toLowerCase(); return s === 'an' ? 1 : SMALL[s] || +s; }
   var WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
   function dayNum(s) {
@@ -1258,27 +1264,36 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         function (m) { return recent(monthNum(m[2]), dayNum(m[1]), m[3] && +m[3], now); }],
       [/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?!\d)/i,
         function (m) { return recent(+m[1] - 1, +m[2], m[3] && +m[3], now); }],
-      [/\b(\d{1,2}|a|one|two|three|four|five|six|seven|eight|nine|ten)\s+days?\s+ago\b/i,
-        function (m) { return addDays(now, -(SMALL[m[1].toLowerCase()] || +m[1])); }],
+      [new RegExp('\\b' + SMALL_RE + '\\s+(days?|weeks?)\\s+ago\\b', 'i'),
+        function (m) { return addDays(now, -smallNum(m[1]) * (/^w/i.test(m[2]) ? 7 : 1)); }],
+      [/\blast\s+week\b/i, function () { return addDays(now, -7); }],
+      [new RegExp('\\bin\\s+' + SMALL_RE + '\\s+(days?|weeks?)\\b', 'i'),
+        function (m) { return addDays(now, smallNum(m[1]) * (/^w/i.test(m[2]) ? 7 : 1)); }],
+      [/\bnext\s+week\b/i, function () { return addDays(now, 7); }],
+      [/\bchristmas(?:\s+day)?\b/i, function () { return recent(11, 25, 0, now); }],
+      [new RegExp('\\b(?:on\\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday),?\\s+the\\s+' + DAY_RE + '\\b', 'i'),
+        function (m) { return dayOfMonth(dayNum(m[1])); }],
       [/\b(?:the\s+)?day\s+before\s+yesterday\b/i, function () { return addDays(now, -2); }],
       [/\byesterday(?:\s+(?:morning|afternoon|evening))?\b|\blast\s+night\b/i, function () { return addDays(now, -1); }],
       [/\btomorrow\b/i, function () { return addDays(now, 1); }],
       [/\btoday\b|\btonight\b|\bthis\s+(?:morning|afternoon|evening)\b|\bjust\s+now\b/i, function () { return addDays(now, 0); }],
-      [/\b(?:on\s+)?(last\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i,
+      [/(?<!\b(?:sow|gilt|named|called)\s)\b(?:on\s+)?((?:this\s+)?past\s+|last\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b(?:\s+night\b)?/i,
         function (m) {
           if (preferFuture && !m[1]) return addDays(now, (WEEKDAYS.indexOf(m[2].toLowerCase()) - now.getDay() + 7) % 7);
           var back = (now.getDay() - WEEKDAYS.indexOf(m[2].toLowerCase()) + 7) % 7;
-          if (back === 0 && m[1]) back = 7;
+          if (back === 0 && m[1] && /last/i.test(m[1])) back = 7;
           return addDays(now, -back);
         }],
-      [new RegExp('\\bon\\s+the\\s+' + DAY_RE + '\\b', 'i'),
-        function (m) {
-          var x = new Date(now.getFullYear(), now.getMonth(), dayNum(m[1]));
-          if (preferFuture) return x < addDays(now, -20) ? new Date(now.getFullYear(), now.getMonth() + 1, dayNum(m[1])) : x;
-          if (x > addDays(now, 1)) x = new Date(now.getFullYear(), now.getMonth() - 1, dayNum(m[1]));
-          return x;
-        }]
+      [new RegExp('\\b(?:on\\s+)?the\\s+' + DAY_RE + '(?!\\s+(?:litter|pig|sow|gilt|boar))\\b', 'i'),
+        function (m) { return dayOfMonth(dayNum(m[1])); }]
     ];
+    function dayOfMonth(n) {
+      if (!n || n > 31) return null;
+      var x = new Date(now.getFullYear(), now.getMonth(), n);
+      if (preferFuture) return x < addDays(now, -20) ? new Date(now.getFullYear(), now.getMonth() + 1, n) : x;
+      if (x > addDays(now, 1)) x = new Date(now.getFullYear(), now.getMonth() - 1, n);
+      return x;
+    }
     for (var i = 0; i < rules.length; i++) {
       m = rules[i][0].exec(text);
       if (m) {
@@ -1317,7 +1332,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var time = '', part = '', m, h, min;
     if (/\bmorning\b/i.test(text)) part = 'morning';
     else if (/\bafternoon\b/i.test(text)) part = 'afternoon';
-    else if (/\b(?:evening|tonight|last\s+night)\b/i.test(text)) part = 'evening';
+    else if (/\b(?:evening|tonight|night)\b/i.test(text)) part = 'evening';
     m = /\b(?:(?:at|around|about)\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i.exec(text);
     if (m) {
       h = (+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0); min = +(m[2] || 0);
@@ -1326,6 +1341,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (h < 12 && (part === 'afternoon' || part === 'evening')) h += 12;
     } else if ((m = /\b(?:at|around|about)\s+noon\b/i.exec(text))) {
       h = 12; min = 0;
+    } else if ((m = /\b(?:at|around|about)\s+(\d{1,2})(?:\s*o'?clock)?(?![\d:\/-])(?!\s*(?:days?|weeks?)\b)/i.exec(text)) && +m[1] >= 1 && +m[1] <= 12) {
+      h = +m[1]; min = 0;
+      if (h < 12 && (part === 'afternoon' || part === 'evening' || (part !== 'morning' && h < 6))) h += 12;   // "at 3" on a farm is the afternoon
     }
     if (m && h <= 23 && min <= 59) {
       time = pad(h) + ':' + pad(min);
@@ -1339,12 +1357,12 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   var PHRASES = [
     ['out', ['went out of heat', 'out of standing heat', 'out of heat', 'went out', 'gone out', 'is out', 'was out',
       'went off heat', 'went off', 'stopped standing', 'quit standing', 'done standing', 'no longer standing',
-      'not standing anymore', 'not standing', 'would not stand', "wouldn't stand", "won't stand", 'stopped']],
+      'not standing anymore', 'not standing', 'would not stand', "wouldn't stand", "won't stand", 'stopped', 'out']],
     ['standing', ['first standing heat', 'standing heat', 'first standing', 'first stood', 'started standing',
-      'is standing', 'was standing', 'standing', 'stood', 'first stand', 'stands', 'locked up', 'locking up']],
+      'is standing', 'was standing', 'standing', 'stood', 'first stand', 'stands', 'locked up', 'locking up', 'lock up', 'locks up', 'locked']],
     ['signs', ['heat signs first noticed', 'first heat signs', 'heat signs', 'signs of heat', 'showing signs',
       'showing heat', 'coming into heat', 'coming into estrus', 'coming in heat', 'coming in', 'came into heat',
-      'came in heat', 'came in', 'in heat', 'into estrus', 'in estrus', 'first noticed', 'signs']]
+      'came in heat', 'came in', 'showed heat', 'showed signs', 'shows heat', 'in heat', 'into estrus', 'in estrus', 'first noticed', 'signs']]
   ];
   function findPhrase(t, list) {
     var best = null;
@@ -1356,7 +1374,50 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
 
   var BRED = '(?:bred|bread|breed|brad)';
+  // Numbers said as words: "one eighteen" -> 118, "twelve dash four" -> 12-4, "sow one twenty" -> 120
+  var NUMW = { zero: 0, oh: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+    thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40,
+    fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  function spokenNumbers(t) {
+    var W = '(?:' + Object.keys(NUMW).join('|') + '|hundred|and|dash|-)';
+    return t.replace(new RegExp('\\b(sow|gilt|number|no\\.?|#)?(\\s*)((?:' + Object.keys(NUMW).join('|') + ')(?:[\\s-]+' + W + ')*)\\b', 'gi'), function (all, lead, sp, words) {
+      var parts = words.toLowerCase().split(/[\s-]+/).filter(Boolean);   // "one-eighteen" is 118; say "dash" for an ear notch
+      // "and" at the end is a real word ("118 and Rosie")
+      while (parts.length && (parts[parts.length - 1] === 'and' || parts[parts.length - 1] === 'dash' || parts[parts.length - 1] === '-')) parts.pop();
+      var nums = parts.filter(function (w) { return NUMW[w] != null || w === 'hundred'; }).length;
+      if (!lead && nums < 2) return all;            // one number word on its own stays a word ("Seven Seas")
+      var out = '', group = null, hundreds = false;
+      function flush() { if (group !== null) { out += String(group); group = null; hundreds = false; } }
+      parts.forEach(function (w) {
+        if (w === 'dash' || w === '-') { flush(); out += '-'; return; }
+        if (w === 'and') return;
+        if (w === 'hundred') { group = (group || 1) * 100; hundreds = true; return; }
+        var n = NUMW[w];
+        if (group === null) { group = n; return; }
+        if (hundreds && group % 100 === 0) { group += n; if (n >= 10 && n % 10 === 0) return; hundreds = n >= 20 && n % 10 === 0; return; }
+        if (group >= 20 && group % 10 === 0 && group < 100 && n < 10) { group += n; return; }
+        flush(); group = n;
+      });
+      flush();
+      return (lead ? lead + ' ' : sp) + out;
+    });
+  }
+  function normalise(t) {
+    t = ' ' + t + ' ';
+    t = t.replace(/\b(sow|gilt|number|no\.?|#)\s*(\d{1,4})\s*\/\s*(\d{1,4})\b/gi, '$1 $2-$3');       // "sow 12/4" is an ear notch, not a date
+    t = spokenNumbers(t);
+    t = t.replace(/\ba\.?\s?i\.?'?d\b/gi, 'bred')                                                       // "AI'd"
+      .replace(/\b(?:artificially\s+)?(?:inseminated|mated|serviced|covered|re-?bred)\b/gi, 'bred')
+      .replace(new RegExp('\\b(' + BRED + ')\\s+(?:by\\s+|with\\s+)?(?:a\\.?i\\.?|artificial(?:ly)?(?:\\s+insemination)?)(?=\\s)', 'gi'), '$1')
+      .replace(new RegExp('\\b(' + BRED + ')\\s+(.+?)\\s+(?:again|twice|a\\s+second\\s+time)\\b', 'gi'), '$1 $2')
+      .replace(new RegExp('\\b(' + BRED + ')\\s+(?:again|twice|a\\s+second\\s+time)\\b', 'gi'), '$1')
+      .replace(/\b([a-z0-9-]+)['’]s\s+(in|been|standing|out|bred|bread|due)\b/gi, '$1 is $2')            // "Rosie's in heat"
+      .replace(new RegExp('\\b(' + BRED + ')\\s+(?:her|it|them)(?=\\s+(?:to|with|by)\\b)', 'gi'), '$1');        // "bred her to Big Red"
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  function knownBoar(name) { var k = key(name); return data.breedings.concat(data.archived).some(function (r) { return r.boar && key(r.boar) === k; }); }
   function parseEntry(raw, now) {
+    raw = normalise(raw);
     var tm = extractTime(raw);
     // "Sow 118 is due November 16th": the date is her due date, so the breeding date is 114 days earlier
     var dueSaid = /\bdue\b/i.test(tm.rest);
@@ -1365,7 +1426,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var got = extractDate(tm.rest, now || new Date());
     preferFuture = false;
     if (dueSaid && got.said) got.date = plusDays(got.date, -FARROW_DAYS);
-    var t = tidy(got.rest.replace(/\b(?:(?:in\s+the|this|that)\s+)?(?:morning|afternoon|evening)\b/gi, ' '));
+    var t = tidy(got.rest.replace(/\b(?:(?:in\s+the|this|that|at|last)\s+)?(?:morning|afternoon|evening|night)\b/gi, ' ')
+      .replace(/\b(?:and|or)\s+(?:today|yesterday)\b/gi, ' '));
     var base = { date: got.date, dateSaid: got.said, time: tm.time, part: tm.part };
 
     if (!new RegExp('\\b' + BRED + '\\b', 'i').test(t)) {
@@ -1387,9 +1449,15 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     mm = new RegExp('^(?:i\\s+|we\\s+)?' + BRED + '\\s+(.+?)\\s+' + TO + '\\s+(.+)$', 'i').exec(t);
     // "sow 118 was bred to Hang Time"
     if (!mm) mm = new RegExp('^(.+?)\\s+(?:was\\s+|got\\s+|is\\s+)?' + BRED + '\\s+' + TO + '\\s+(.+)$', 'i').exec(t);
+    // "bred to Hang Time sow 118"
+    var after = new RegExp('^(?:i\\s+|we\\s+)?' + BRED + '\\s+' + TO + '\\s+(.+?)\\s+((?:sow|gilt)\\s+.+)$', 'i').exec(t);
+    if (after) mm = [after[0], after[2], after[1]];
     if (mm) { sowB = mm[1]; boar = mm[2]; }
     else if ((mm = /^(.+?)\s+to\s+(.+)$/i.exec(t))) { sowB = mm[1]; boar = mm[2]; }
+    else if ((mm = new RegExp('^(.+?)\\s+' + BRED + '\\s+(.+)$', 'i').exec(t)) && knownBoar(mm[1])) { sowB = mm[2]; boar = mm[1]; }
     else { sowB = t.replace(new RegExp('\\b(?:was\\s+)?' + BRED + '\\b', 'i'), ''); }
+    sowB = sowB.replace(/[,;]?\s*\b(?:is\s+|was\s+)?(?:(?:in\s+)?(?:standing\s+)?heat|standing|stood|locked(?:\s+up)?|in\s+estrus)\b[,;]?/gi, ' ')
+      .replace(/\s+(?:is|was|got|has|been|and)$/i, '');
     base.kind = 'breeding'; base.sow = cleanSow(sowB); base.boar = cleanBoar(boar);
     return base;
   }
@@ -1399,10 +1467,11 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [] };
   var storageOK = true;
   // skipRead: data was already filled in (from the iPhone app's file); just tidy it up
+  var hadLocal = false;   // the browser storage held records when the app started
   function load(skipRead) {
     if (!skipRead) try {
       var s = localStorage.getItem(KEY);
-      if (s) { var d = JSON.parse(s); if (d && Array.isArray(d.breedings)) data = d; }
+      if (s) { var d = JSON.parse(s); if (d && Array.isArray(d.breedings)) { data = d; hadLocal = true; } }
     } catch (e) { storageOK = false; }
     if (!Array.isArray(data.heats)) data.heats = [];
     if (!Array.isArray(data.litters)) data.litters = [];
@@ -1482,7 +1551,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   }
 
   /* ---------- Helpful dates ---------- */
-  var HEAT_DAYS = 20, FARROW_DAYS = 114, LOOK_AHEAD = 14, KEEP_OVERDUE = 7;
+  var HEAT_DAYS = 20, FARROW_DAYS = 114, LOOK_AHEAD = 14, KEEP_OVERDUE = 7, KEEP_FARROW_OVERDUE = 30, HEAT_BADGE_DAYS = 3;
   var HEAT_LOOK_AHEAD = HEAT_DAYS;   // so a sow shows on Coming in from the day she is bred
   function plusDays(iso, n) { return toISO(addDays(fromISO(iso), n)); }
   function daysUntil(iso) { return dayDiff(iso, toISO(new Date())); }
@@ -1521,17 +1590,20 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         farrowedOn: bred && bred.farrowed ? bred.farrowed : '',
         settled: bred && bred.settled ? bred.settled : '',               // marked as bred: she did not come back in heat
         farArch: bred && bred.farArch ? bred.farArch : '',               // put away in a Farrowing archive
-        farrow: bred && !bred.farrowed && !bred.farArch ? plusDays(bred.date, FARROW_DAYS) : null   // still waiting to farrow
+        farrow: bred && !bred.farrowed && !bred.farArch && !sowOut(recs[recs.length - 1].sow) ? plusDays(bred.date, FARROW_DAYS) : null,   // still waiting to farrow
+        out: sowOut(recs[recs.length - 1].sow)                           // sold, culled or died: no more reminders or counts
       };
     });
   }
+  // Sows marked Sold, Culled or Died on My herd
+  function sowOut(name) { var p = profileOf(name); return !!(p && p.status && p.status !== 'in'); }
   function inWindow(iso, ahead) { var n = daysUntil(iso); return n <= (ahead || LOOK_AHEAD) && n >= -KEEP_OVERDUE; }
   function comingIn() {
     var all = outlook();
     function byDate(f) { return function (a, b) { return a[f] < b[f] ? -1 : a[f] > b[f] ? 1 : 0; }; }
     return {
-      heat: all.filter(function (o) { return !o.farrowedOn && !o.settled && inWindow(o.nextHeat, HEAT_LOOK_AHEAD); }).sort(byDate('nextHeat')),
-      farrow: all.filter(function (o) { return o.farrow && inWindow(o.farrow); }).sort(byDate('farrow'))
+      heat: all.filter(function (o) { return !o.out && !o.farrowedOn && !o.settled && inWindow(o.nextHeat, HEAT_LOOK_AHEAD); }).sort(byDate('nextHeat')),
+      farrow: all.filter(function (o) { var n = o.farrow ? daysUntil(o.farrow) : null; return n !== null && n <= LOOK_AHEAD && n >= -KEEP_FARROW_OVERDUE; }).sort(byDate('farrow'))
     };
   }
   function makeDueRow(o, field) {
@@ -1571,7 +1643,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var o = settleNow;
     if (!o) return;
     o.bred.settled = toISO(new Date());
-    o.bred.updated = Date.now();
+    o.bred.updated = tick();
     var ok = save();
     closeSettle();
     render();
@@ -1737,7 +1809,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   // Earlier versions kept the dam's breeding in its own box. It now lives in the Dam box.
   function tidyLitters() {
     data.litters.forEach(function (l) {
-      if (l.line) { l.dam = tidy(l.dam + ' ' + l.line); l.line = ''; l.updated = Date.now(); }
+      if (l.line) { l.dam = tidy(l.dam + ' ' + l.line); l.line = ''; l.updated = tick(); }
     });
   }
   function count(v) { var n = parseInt(v, 10); return isNaN(n) || n < 0 ? '' : n; }
@@ -1876,7 +1948,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     l.females = count($('lFemales').value);
     l.date = $('lDate').value || '';
     l.notes = tidy($('lNotes').value).slice(0, 300);
-    l.updated = Date.now();
+    l.updated = tick();
     var ok = save();
     closeLitter();
     render();
@@ -1894,7 +1966,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     }
     var id = editingLitter.id;
     data.litters = data.litters.filter(function (l) { return l.id !== id; });
-    data.gone.push({ id: id, updated: Date.now() });
+    data.gone.push({ id: id, updated: tick() });
     save(); closeLitter(); render(); toast('Deleted');
   });
   $('farLitter').addEventListener('click', function () {
@@ -1924,7 +1996,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function remText(e) { return remWhen(e) + (e.t ? ': ' + e.t : ''); }
   function cleanRem(list) {
     return (Array.isArray(list) ? list : []).filter(function (e) { return e && (typeof e.d === 'number' || /^\d{4}-\d{2}-\d{2}$/.test(e.date || '')); })
-      .map(function (e) { return { d: e.date ? 0 : Math.max(0, Math.min(120, Math.round(e.d))), date: e.date || '', t: String(e.t || '').slice(0, 60) }; });
+      .map(function (e) { return { d: e.date ? 0 : Math.max(0, Math.min(120, Math.round(e.d))), date: e.date || '', t: String(e.t || '').slice(0, 60) }; })
+      .slice(0, 12);   // keeps each record small enough to share
   }
   function remSorted(list) {
     return list.slice().sort(function (a, b) {
@@ -1985,6 +2058,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       onChange(list);
       remWidget(box, list, opts, onChange);
     });
+    if (list.length >= 12) { add.hidden = true; box.appendChild(el('span', 'remnone', '12 reminders is the most for one item')); }
     box.appendChild(add);
     box.appendChild(form);
   }
@@ -2153,7 +2227,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       if (!l.done) l.done = {};
       l.done[x.t.k] = dateValue;
     }
-    l.updated = Date.now();
+    l.updated = tick();
     var ok = save();
     closeTask();
     render();
@@ -2206,21 +2280,21 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     return (m < 2 || m === 11 ? 'Winter' : m < 5 ? 'Spring' : m < 8 ? 'Summer' : 'Fall') + ' ' + d.getFullYear();
   }
   function makeArchive(name, t) {
-    var a = { id: newId(), kind: 'archive', name: name, tab: t, created: Date.now(), updated: Date.now() };
+    var a = { id: newId(), kind: 'archive', name: name, tab: t, created: Date.now(), updated: tick() };
     data.archives.push(a);
     return a;
   }
   function archiveTab(t, name) {
     var list = archivable(t).slice();
     if (!list.length) return 0;
-    var a = makeArchive(name, t), now = Date.now();
+    var a = makeArchive(name, t), now = tick();
     if (t === 'farrow') { list.forEach(function (r) { r.farArch = a.id; r.updated = now; }); return list.length; }
     list.forEach(function (r) { r.arch = a.id; r.updated = now; data.archived.push(r); });
     if (t === 'breeding') { var gone = {}; list.forEach(function (r) { gone[r.id] = true; }); data.breedings = data.breedings.filter(function (r) { return !gone[r.id]; }); } else if (t === 'heat') data.heats = []; else data.litters = [];
     return list.length;
   }
   function restoreArchive(a) {
-    var now = Date.now(), n = 0;
+    var now = tick(), n = 0;
     if (a.tab === 'farrow') {
       archiveItems(a).forEach(function (r) { r.farArch = ''; r.updated = now; n++; });
       data.archives = data.archives.filter(function (x) { return x.id !== a.id; });
@@ -2237,7 +2311,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     return n;
   }
   function deleteArchive(a) {
-    var now = Date.now();
+    var now = tick();
     if (a.tab === 'farrow') {
       // The breedings are not deleted, only kept off the Farrowing side for good
       archiveItems(a).forEach(function (r) { r.farArch = 'deleted'; r.updated = now; });
@@ -2371,7 +2445,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (!archNow) return;
     var name = tidy($('archName').value).slice(0, 40);
     if (!name) { toast('Give the archive a name'); return; }
-    archNow.name = name; archNow.updated = Date.now();
+    archNow.name = name; archNow.updated = tick();
     save();
     $('archTitle').textContent = name;
     toast('Renamed');
@@ -2434,7 +2508,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (!o) return;
     if (!date) { toast('Pick the date she farrowed'); return; }
     var msg = o.sow + ' marked farrowed';
-    o.bred.farrowed = date; o.bred.updated = Date.now();
+    o.bred.farrowed = date; o.bred.updated = tick();
     var ok = save();
     closeFarrow();
     render();
@@ -2443,14 +2517,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('farUnsettle').addEventListener('click', function () {
     var o = farrowNow;
     if (!o) return;
-    o.bred.settled = ''; o.bred.updated = Date.now();
+    o.bred.settled = ''; o.bred.updated = tick();
     save(); closeFarrow(); render();
     toast(o.sow + ' is back on Coming in');
   });
   $('farUndo').addEventListener('click', function () {
     var o = farrowNow;
     if (!o) return;
-    o.bred.farrowed = ''; o.bred.updated = Date.now();
+    o.bred.farrowed = ''; o.bred.updated = tick();
     save(); closeFarrow(); render();
     toast('Marked as not farrowed');
   });
@@ -2572,7 +2646,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var text = tidy($('jText').value).slice(0, 200);
     $('jText').classList.toggle('missing', !text);
     if (!text) { toast('Type the job first'); $('jText').focus(); return; }
-    var now = Date.now(), j = editingJob, isNew = !j;
+    var now = tick(), j = editingJob, isNew = !j;
     if (isNew) { j = { id: newId(), kind: 'job', by: S.name, done: '', created: now }; data.jobs.push(j); }
     j.text = text;
     j.due = $('jDue').value || '';
@@ -2587,7 +2661,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var j = editingJob;
     if (!j) return;
     j.done = j.done ? '' : toISO(new Date());
-    j.updated = Date.now();
+    j.updated = tick();
     save(); closeJob(); render();
     if (j.done) flashSaved();
     toast(j.done ? 'Job done' : 'Marked not done');
@@ -2603,7 +2677,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     }
     var id = editingJob.id;
     data.jobs = data.jobs.filter(function (x) { return x.id !== id; });
-    data.gone.push({ id: id, updated: Date.now() });
+    data.gone.push({ id: id, updated: tick() });
     save(); closeJob(); render(); toast('Deleted');
   });
 
@@ -2765,7 +2839,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function saveDetail(field, value) {
     var p = profileFor(herdSowName);
     p[field] = value;
-    p.updated = Date.now();
+    p.updated = tick();
     save();
     renderHerdSow(false);
     toast('Saved');
@@ -2785,7 +2859,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     clearTimeout(hsTimer); hsArmed = false;
     $('hsDelete').classList.remove('armed'); $('hsDelete').textContent = 'Remove from the herd list';
     var p = profileOf(herdSowName);
-    if (p) { data.sows = data.sows.filter(function (x) { return x.id !== p.id; }); data.gone.push({ id: p.id, updated: Date.now() }); }
+    if (p) { data.sows = data.sows.filter(function (x) { return x.id !== p.id; }); data.gone.push({ id: p.id, updated: tick() }); }
     save(); renderHerdList(); showHerdView('list'); toast('Removed');
   });
 
@@ -2807,7 +2881,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var p = profileFor(existing || name);
     if (tidy($('snBreed').value)) p.breed = tidy($('snBreed').value).slice(0, 40);
     if ($('snBorn').value) p.born = $('snBorn').value;
-    p.updated = Date.now();
+    p.updated = tick();
     save();
     $('sowNewSheet').hidden = true;
     flashSaved();
@@ -2844,7 +2918,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     x.amount = Math.round(amount * 100) / 100;
     x.note = tidy($('saleNote').value).slice(0, 120);
     x.date = $('saleDate').value || toISO(new Date());
-    x.updated = Date.now();
+    x.updated = tick();
     var saved = save();
     $('saleSheet').hidden = true; editingSale = null;
     renderHerdSow(false);
@@ -2859,7 +2933,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     }
     var id = editingSale.id;
     data.sales = data.sales.filter(function (x) { return x.id !== id; });
-    data.gone.push({ id: id, updated: Date.now() });
+    data.gone.push({ id: id, updated: tick() });
     save(); $('saleSheet').hidden = true; editingSale = null; renderHerdSow(false); toast('Deleted');
   });
 
@@ -2994,7 +3068,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     return v.repeat && v.repeat !== 'none' && r ? r[1].toLowerCase() : '';
   }
   function svOpen() {   // { v, st } for every sow vaccination still to give
-    return data.svaccs.map(function (v) { return { v: v, st: svState(v) }; }).filter(function (x) { return x.st.due; });
+    return data.svaccs.map(function (v) { return { v: v, st: svState(v) }; }).filter(function (x) { return x.st.due && !sowOut(x.v.sow); });
   }
   function makeSvRow(x) {
     var v = x.v, st = x.st;
@@ -3087,7 +3161,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     v.rem = cleanRem(svRemDraft);
     delete v.notify; delete v.notifyDate;
     if (!isNew && v.done && (v.repeat !== 'none')) v.done = '';   // turned into a repeating one again
-    v.updated = Date.now();
+    v.updated = tick();
     var ok = save();
     closeSv(); render();
     if (ok) { flashSaved(); toast(isNew ? what + ' added for ' + v.sow : 'Saved'); }
@@ -3096,7 +3170,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var v = editingSv;
     if (!v) return;
     var st = svState(v), today = toISO(new Date());
-    v.given = (v.given || []).concat([today]);
+    v.given = (v.given || []).concat([today]).slice(-40);   // the last 40 doses are plenty of history
     if (v.mode === 'farrow') {
       if (v.repeat === 'litter') v.givenFor = st.bred ? st.bred.id : ''; else v.done = today;
     } else if (v.repeat && v.repeat !== 'none') {
@@ -3104,7 +3178,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       while (v.date <= today) v.date = addMonths(v.date, Number(v.repeat));
     } else v.done = today;
     v.rem = svRem(v).filter(function (e) { return !e.date || e.date > today; });   // picked dates that have passed are done
-    v.updated = Date.now();
+    v.updated = tick();
     save(); closeSv(); render(); flashSaved();
     var next = svState(v);
     toast(v.what + ' given to ' + v.sow + (next.due ? '. Next due ' + niceDate(next.due) + '.' : v.mode === 'farrow' && v.repeat === 'litter' ? '. Next one is set for her next litter.' : '.'));
@@ -3113,7 +3187,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var v = editingSv;
     if (!v) return;
     data.svaccs = data.svaccs.filter(function (x) { return x.id !== v.id; });
-    data.gone.push({ id: v.id, updated: Date.now() });
+    data.gone.push({ id: v.id, updated: tick() });
     save(); closeSv(); render(); toast('Deleted');
   });
 
@@ -3291,7 +3365,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('swFarrow').setAttribute('aria-pressed', isFarrow);
     $('farrowView').hidden = !isFarrow;
     var farAll = outlook().filter(function (o) { return o.bred && !o.farArch; });
-    var farWaiting = farAll.filter(function (o) { return !o.farrowedOn; });
+    var farWaiting = farAll.filter(function (o) { return !o.farrowedOn && !o.out; });
     if (isFarrow) {
       var fw = farWaiting.filter(match).sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
       var fdn = farAll.filter(function (o) { return o.farrowedOn; }).filter(match).sort(function (a, b) { return a.farrowedOn < b.farrowedOn ? 1 : -1; });
@@ -3364,9 +3438,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     $('nomatch').hidden = !(!isDue && all.length > 0 && rows.length === 0);
     var nb = data.breedings.length, nh = data.heats.length;
     var nDue = due.heat.length;   // Coming in is heat only; sows due to farrow are on the Farrowing screen
-    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? nDue + ' due' : isJobs ? (farmJobsOpen().length + jobsOpen.filter(function (x) { return x.t.k === 'wean'; }).length) + ' to do' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? (jobsOpen.filter(function (x) { return x.t.k !== 'wean'; }).length + svOpen().length) + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
-    $('navBadge').hidden = !nDue;
-    $('navBadge').textContent = nDue;
+    var nHeatSoon = due.heat.filter(function (o) { return daysUntil(o.nextHeat) <= HEAT_BADGE_DAYS; }).length;   // the number on the Heat button
+    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? plural(nDue, 'sow') : isJobs ? (farmJobsOpen().length + jobsOpen.filter(function (x) { return x.t.k === 'wean'; }).length) + ' to do' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? (jobsOpen.filter(function (x) { return x.t.k !== 'wean'; }).length + svOpen().length) + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
+    $('navBadge').hidden = !nHeatSoon;
+    $('navBadge').textContent = nHeatSoon;
     $('navBadgeF').hidden = !due.farrow.length;
     $('navBadgeF').textContent = due.farrow.length;
     $('swFarrow').textContent = 'Farrowing';
@@ -3460,12 +3535,22 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     recentBoars().forEach(function (name) {
       var c = el('button', 'chip', name);
       c.type = 'button';
-      c.addEventListener('click', function () { $('fBoar').value = name; $('fBoar').classList.remove('missing'); });
+      c.addEventListener('click', function () { $('fBoar').value = name; $('fBoar').classList.remove('missing'); $('boarNewHint').hidden = true; });
       chips.appendChild(c);
     });
+    // After voice or typing, point out a name that is not on file, which is usually a mis-heard word
+    var any = data.breedings.length + data.heats.length + data.archived.length > 0;
+    $('sowNewHint').hidden = !(heardText && any && record && record.sow && !knownSow(record.sow));
+    $('boarNewHint').hidden = !(heardText && !heat && any && record && record.boar && !knownBoar(record.boar));
     $('sheet').hidden = false;
     $('sheet').scrollTop = 0;
   }
+  function knownSow(name) {
+    var k = key(name);
+    return everything().concat(data.archived, data.sows.map(function (p) { return { sow: p.name }; })).some(function (r) { return key(r.sow) === k || key(r.dam) === k; });
+  }
+  $('fSow').addEventListener('input', function () { $('sowNewHint').hidden = true; });
+  $('fBoar').addEventListener('input', function () { $('boarNewHint').hidden = true; });
   function closeSheet() { $('sheet').hidden = true; editing = null; }
   // The date bred and the due date are always 114 days apart. Change either one and the other follows.
   function syncDue(changed) {
@@ -3484,6 +3569,20 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
   $('cancelBtn').addEventListener('click', closeSheet);
 
+  // Change stamps: never lower than any stamp this phone has already seen, so a phone whose clock is
+  // behind cannot lose its newer edits, and a phone whose clock is ahead cannot bring deleted records back.
+  var CLOCK_KEY = 'sowtracker.v1.clock', hiSeen = 0;
+  try { hiSeen = Number(localStorage.getItem(CLOCK_KEY)) || 0; } catch (e) {}
+  function seenStamp(t) {
+    t = Number(t) || 0;
+    if (t > hiSeen && t < Date.now() + 86400000) { hiSeen = t; try { localStorage.setItem(CLOCK_KEY, String(hiSeen)); } catch (e) {} }
+  }
+  function tick() {
+    var t = Math.max(Date.now(), hiSeen + 1);
+    hiSeen = t;
+    try { localStorage.setItem(CLOCK_KEY, String(hiSeen)); } catch (e) {}
+    return t;
+  }
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
   $('entryForm').addEventListener('submit', function (e) {
@@ -3511,7 +3610,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     }
     if (heat) { rec.type = stage; rec.time = time; rec.part = time ? '' : part; }
     else { rec.boar = editing ? boar : matchKnown(boar, 'boar'); }
-    rec.updated = Date.now();
+    rec.updated = tick();
     var ok = save();
     closeSheet();
     render();
@@ -3539,7 +3638,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var id = editing.id;
     data.breedings = data.breedings.filter(function (r) { return r.id !== id; });
     data.heats = data.heats.filter(function (r) { return r.id !== id; });
-    data.gone.push({ id: id, updated: Date.now() });
+    data.gone.push({ id: id, updated: tick() });
     save(); closeSheet(); render(); toast('Deleted');
   });
 
@@ -3622,9 +3721,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Notify', 'Age (days)', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount'];
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Notify', 'Age (days)', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount', 'Given for', 'ID'];
   function csvCell(v) {
     v = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(v) && !/^-?\d+(\.\d+)?$/.test(v)) v = "'" + v;   // so a spreadsheet never runs text as a formula
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }
   function farArchName(r) {
@@ -3654,7 +3754,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function csvRow(r, archName) {
     var row = CSV_HEAD.map(function () { return ''; });
     function set(col, v) { row[CSV_HEAD.indexOf(col)] = v == null ? '' : v; }
-    set('Archive', archName);
+    set('Archive', archName); set('ID', r.id);
     if (r.kind === 'litter') {
       // Litters: the dam goes in the Sow column, the sire in the Boar column, the farrowing date in Date
       set('Type', 'Litter'); set('Sow', r.dam); set('Date', r.date || ''); set('Boar', r.sire);
@@ -3683,23 +3783,23 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     function put(row, col, v) { row[CSV_HEAD.indexOf(col)] = v == null ? '' : v; }
     data.sows.forEach(function (sw) {
       var row = blank();
-      put(row, 'Type', 'Sow'); put(row, 'Sow', sw.name); put(row, 'Breed', sw.breed); put(row, 'Born', sw.born);
+      put(row, 'Type', 'Sow'); put(row, 'ID', sw.id); put(row, 'Sow', sw.name); put(row, 'Breed', sw.breed); put(row, 'Born', sw.born);
       put(row, 'Status', (SOW_STATUS.filter(function (x) { return x[0] === (sw.status || 'in'); })[0] || SOW_STATUS[0])[1]); put(row, 'Notes', sw.notes);
       rows.push(row);
     });
     data.sales.forEach(function (x) {
       var row = blank();
-      put(row, 'Type', 'Money made'); put(row, 'Sow', x.sow); put(row, 'Date', x.date); put(row, 'Amount', x.amount); put(row, 'Notes', x.note);
+      put(row, 'Type', 'Money made'); put(row, 'ID', x.id); put(row, 'Sow', x.sow); put(row, 'Date', x.date); put(row, 'Amount', x.amount); put(row, 'Notes', x.note);
       rows.push(row);
     });
     data.lsched.forEach(function (v) {
       var row = blank();
-      put(row, 'Type', 'Litter vaccination'); put(row, 'Vaccine', v.wean ? 'Wean' : v.name); put(row, 'Age (days)', v.age); put(row, 'Notes', v.wean ? 'Weaning' : '');
+      put(row, 'Type', 'Litter vaccination'); put(row, 'ID', v.id); put(row, 'Vaccine', v.wean ? 'Wean' : v.name); put(row, 'Age (days)', v.age); put(row, 'Notes', v.wean ? 'Weaning' : '');
       rows.push(row);
     });
     data.svaccs.forEach(function (v) {
       var row = blank();
-      put(row, 'Type', 'Herd vaccination'); put(row, 'Sow', v.sow); put(row, 'Date', v.date); put(row, 'Notes', v.notes);
+      put(row, 'Type', 'Herd vaccination'); put(row, 'ID', v.id); put(row, 'Given for', v.givenFor || ''); put(row, 'Sow', v.sow); put(row, 'Date', v.date); put(row, 'Notes', v.notes);
       put(row, 'Vaccine', v.what); put(row, 'Schedule', v.mode === 'farrow' ? v.days + ' days before farrowing' : 'On a date');
       put(row, 'Repeat', v.repeat); put(row, 'Given', (v.given || []).join('; ')); put(row, 'Vaccination done', v.done || '');
       put(row, 'Notify', svRem(v).map(function (e) { return (e.date || String(e.d)) + (e.t ? '|' + e.t.replace(/[;|]/g, ' ') : ''); }).join('; ') || 'off');
@@ -3708,6 +3808,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     data.jobs.forEach(function (j) {
       var row = CSV_HEAD.map(function () { return ''; });
       row[CSV_HEAD.indexOf('Type')] = 'Job';
+      row[CSV_HEAD.indexOf('ID')] = j.id;
       row[CSV_HEAD.indexOf('Date')] = j.due || '';
       row[CSV_HEAD.indexOf('Job')] = j.text;
       row[CSV_HEAD.indexOf('For')] = j.who || '';
@@ -3766,12 +3867,17 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var col = {};
     CSV_HEAD.forEach(function (h) { col[h] = head.indexOf(key(h)); });
     if (col.Type < 0 || col.Sow < 0 || col.Date < 0) return { added: 0, skipped: 0, bad: 0, ok: false };
-    function get(r, h) { return col[h] >= 0 && r[col[h]] != null ? String(r[col[h]]).trim() : ''; }
+    function get(r, h) { var v = col[h] >= 0 && r[col[h]] != null ? String(r[col[h]]).trim() : ''; return /^'[=+\-@]/.test(v) ? v.slice(1) : v; }
+    // Files from version 27 on carry each entry's ID: an entry already on this phone is skipped, and a new one keeps
+    // its ID so it matches the same entry on the farm's other phones instead of making a copy.
+    var haveId = {}, useId = '';
+    allRecords().forEach(function (o) { haveId[o.id] = true; });
+    function pickId(fallback) { return useId || fallback || newId(); }
     function old(r, h) { var i = head.indexOf(h); return i >= 0 && r[i] != null ? String(r[i]).trim() : ''; }   // columns from earlier versions
-    var added = 0, skipped = 0, bad = 0, stamp = Date.now();
+    var added = 0, skipped = 0, bad = 0, stamp = tick();
     // An entry that was in a named archive goes back into an archive of that name
     function place(rec, archName, t) {
-      rec.id = newId(); rec.created = stamp++; rec.updated = rec.created;
+      rec.id = pickId(); rec.created = stamp++; rec.updated = rec.created;
       if (archName) {
         var a = data.archives.filter(function (x) { return x.tab === t && key(x.name) === key(archName); })[0] || makeArchive(archName, t);
         rec.arch = a.id;
@@ -3779,21 +3885,32 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       } else tabList(t).push(rec);
       added++;
     }
-    rows.slice(1).forEach(function (r) {
+    // The litter vaccination schedule first, so litters can find their vaccinations by name
+    var body = rows.slice(1), firstRows = body.filter(function (r) { return key(get(r, 'Type')) === 'litter vaccination'; });
+    firstRows.concat(body.filter(function (r) { return firstRows.indexOf(r) < 0; })).forEach(function (r) {
+      var rid = get(r, 'ID');
+      useId = /^[a-z0-9]{4,40}$/i.test(rid) ? rid : '';
+      if (useId && haveId[useId] && key(get(r, 'Type')) !== 'litter vaccination') { skipped++; return; }
+      if (useId) haveId[useId] = true;
       var sow = tidy(get(r, 'Sow')), date = readDate(get(r, 'Date')), type = key(get(r, 'Type')), archName = tidy(get(r, 'Archive')), rec;
       if (type === 'litter vaccination') {
         var lname = tidy(get(r, 'Vaccine')), lage = parseInt(get(r, 'Age (days)'), 10), isWean = key(get(r, 'Notes')) === 'weaning';
         if (!lname || !lage) { bad++; return; }
-        if (data.lsched.some(function (o) { return isWean ? o.wean : !o.wean && key(o.name) === key(lname); })) { skipped++; return; }
-        data.lsched.push({ id: isWean ? 'weaning' : 'v' + newId(), kind: 'lsched', name: lname, age: lage, wean: isWean || undefined, created: stamp, updated: stamp++ });
+        var same = data.lsched.filter(function (o) { return (useId && o.id === useId) || (isWean ? o.wean : !o.wean && key(o.name) === key(lname)); })[0];
+        if (same) {   // already on the schedule: take the age from the file
+          if (same.age === lage && (isWean || same.name === lname)) { skipped++; return; }
+          same.age = lage; if (!isWean) same.name = lname; same.updated = stamp++; added++;
+          return;
+        }
+        data.lsched.push({ id: pickId(isWean ? 'weaning' : 'v' + newId()), kind: 'lsched', name: lname, age: lage, wean: isWean || undefined, created: stamp, updated: stamp++ });
         added++;
         return;
       }
       if (type === 'sow vaccination' || type === 'herd vaccination') {
         var what = tidy(get(r, 'Vaccine')), sched = get(r, 'Schedule'), fm = /^(\d+) days before farrowing$/i.exec(sched);
         if (!sow || !what) { bad++; return; }
-        if (data.svaccs.some(function (o) { return key(o.sow) === key(sow) && key(o.what) === key(what); })) { skipped++; return; }
-        data.svaccs.push({ id: newId(), kind: 'svacc', sow: sow, what: what, mode: fm ? 'farrow' : 'date', days: fm ? Number(fm[1]) : 0,
+        if (!useId && data.svaccs.some(function (o) { return key(o.sow) === key(sow) && key(o.what) === key(what); })) { skipped++; return; }
+        data.svaccs.push({ id: pickId(), kind: 'svacc', givenFor: get(r, 'Given for'), sow: sow, what: what, mode: fm ? 'farrow' : 'date', days: fm ? Number(fm[1]) : 0,
           date: fm ? '' : date, repeat: get(r, 'Repeat') || 'none', notes: tidy(get(r, 'Notes')),
           given: get(r, 'Given').split(';').map(function (x) { return readDate(x.trim()); }).filter(function (x) { return x; }),
           done: readDate(get(r, 'Vaccination done')), created: stamp, updated: stamp++,
@@ -3810,7 +3927,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         if (profileOf(sow)) { skipped++; return; }
         var st = key(get(r, 'Status')), code = 'in';
         SOW_STATUS.forEach(function (x) { if (key(x[1]) === st) code = x[0]; });
-        data.sows.push({ id: newId(), kind: 'sow', name: sow, breed: tidy(get(r, 'Breed')), born: readDate(get(r, 'Born')), status: code, notes: tidy(get(r, 'Notes')), created: stamp, updated: stamp++ });
+        data.sows.push({ id: pickId(), kind: 'sow', name: sow, breed: tidy(get(r, 'Breed')), born: readDate(get(r, 'Born')), status: code, notes: tidy(get(r, 'Notes')), created: stamp, updated: stamp++ });
         added++;
         return;
       }
@@ -3818,16 +3935,16 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         var amt = parseFloat(String(get(r, 'Amount')).replace(/[$,\s]/g, ''));
         if (!sow || !date || !isFinite(amt)) { bad++; return; }
         var note = tidy(get(r, 'Notes'));
-        if (data.sales.some(function (o) { return key(o.sow) === key(sow) && o.date === date && Number(o.amount) === amt && (o.note || '') === note; })) { skipped++; return; }
-        data.sales.push({ id: newId(), kind: 'sale', sow: sow, date: date, amount: amt, note: note, created: stamp, updated: stamp++ });
+        if (!useId && data.sales.some(function (o) { return key(o.sow) === key(sow) && o.date === date && Number(o.amount) === amt && (o.note || '') === note; })) { skipped++; return; }
+        data.sales.push({ id: pickId(), kind: 'sale', sow: sow, date: date, amount: amt, note: note, created: stamp, updated: stamp++ });
         added++;
         return;
       }
       if (type === 'job') {
         var job = { kind: 'job', text: tidy(get(r, 'Job')).slice(0, 200), due: readDate(get(r, 'Date')), who: tidy(get(r, 'For')), by: tidy(get(r, 'Added by')), done: readDate(get(r, 'Job done')) };
         if (!job.text) { bad++; return; }
-        if (data.jobs.some(function (o) { return key(o.text) === key(job.text) && (o.due || '') === job.due; })) { skipped++; return; }
-        job.id = newId(); job.created = stamp++; job.updated = job.created;
+        if (!useId && data.jobs.some(function (o) { return key(o.text) === key(job.text) && (o.due || '') === job.due; })) { skipped++; return; }
+        job.id = pickId(); job.created = stamp++; job.updated = job.created;
         data.jobs.push(job); added++;
         return;
       }
@@ -3837,7 +3954,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
           done: readOtherVaccs(get(r, 'Vaccinations given') || old(r, 'other vaccinations'), { parasail: readDate(old(r, 'parasail given')), vacc: readDate(old(r, 'vaccinated')) }), weaned: readDate(get(r, 'Weaned')), weanedCount: count(get(r, 'Number weaned')) };
         if (!lit.num || !lit.dam || !lit.sire) { bad++; return; }
         var litters = data.litters.concat(data.archived.filter(function (o) { return o.kind === 'litter'; }));
-        if (litters.some(function (o) { return key(o.num) === key(lit.num) && key(o.dam) === key(lit.dam) && key(o.sire) === key(lit.sire) && (o.date || '') === (lit.date || ''); })) { skipped++; return; }
+        if (!useId && litters.some(function (o) { return key(o.num) === key(lit.num) && key(o.dam) === key(lit.dam) && key(o.sire) === key(lit.sire) && (o.date || '') === (lit.date || ''); })) { skipped++; return; }
         place(lit, archName, 'litters');
         return;
       }
@@ -3857,14 +3974,14 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         else if (fa) rec.farArch = (data.archives.filter(function (x) { return x.tab === 'farrow' && key(x.name) === key(fa); })[0] || makeArchive(fa, 'farrow')).id;
       } else { bad++; return; }
       var pool = everything().concat(data.archived.filter(function (o) { return o.kind !== 'litter'; }));
-      if (pool.some(function (o) { return sameEntry(o, rec); })) { skipped++; return; }
+      if (!useId && pool.some(function (o) { return sameEntry(o, rec); })) { skipped++; return; }
       place(rec, archName, isHeat(rec) ? 'heat' : 'breeding');
     });
     return { added: added, skipped: skipped, bad: bad, ok: true };
   }
 
   /* ---------- Reminders: a calendar file the phone's Calendar can import ---------- */
-  function icsText(v) { return String(v).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
+  function icsText(v) { return String(v).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
   function icsDate(iso) { return iso.replace(/-/g, ''); }
   function buildICS() {
     var now = new Date();
@@ -3969,6 +4086,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     var out = [];
     outlook().forEach(function (o) {
       var how = o.bred ? 'Bred to ' + o.bred.boar + ' on ' + shortDate(o.bred.date) : 'Not bred. Last heat ' + shortDate(o.lastHeat);
+      if (o.out) return;
       if (!o.farrowedOn && !o.settled) S.heatRem.forEach(function (e) {
         var day = plusDays(o.nextHeat, -e.d);
         if (daysUntil(day) < 0) return;
@@ -4167,6 +4285,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     (data.gone || []).forEach(function (g) { mine[g.id] = { id: g.id, deleted: true, updated: g.updated }; });
     records.forEach(function (r) {
       if (!r || !r.id) return;
+      seenStamp(stampOf(r));
       var have = mine[r.id];
       if (!have || stampOf(r) > stampOf(have)) { mine[r.id] = r; changed = true; }
     });
@@ -4420,8 +4539,18 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     if (share) { share.dirty = true; }
     syncShare().then(function (ok) { if (share) toast(ok ? 'Synced' : 'Could not sync right now. It will try again.'); });
   });
+  // Send any changes this phone has not shared yet before leaving, so they are not lost with the farm's records.
+  function sendPending() {
+    if (!share || !share.dirty) return Promise.resolve(true);
+    var body = { farmId: share.code, token: share.token, ver: share.ver || 0, endpoint: myEndpoint,
+      records: allRecords().concat((data.gone || []).map(function (g) { return { id: g.id, deleted: true, updated: g.updated }; })) };
+    return post('/farm/sync', body).then(function (res) { return !!(res && res.ok) || !!(res && res.error === 'not member'); });
+  }
   armButton($('shareStopBtn'), 'Leave this farm', 'Tap again to leave', function () {
-    post('/farm/leave', { farmId: share.code, token: share.token }).then(function (r) {
+    sendPending().then(function (ok) {
+      if (!ok) throw new Error('failed');
+      return post('/farm/leave', { farmId: share.code, token: share.token });
+    }).then(function (r) {
       if (r && r.error === 'owner must hand over') { toast('Make someone else the owner first'); return; }
       if (!r || (!r.ok && r.error !== 'not member')) throw new Error('failed');
       var name = farmName();
@@ -4530,7 +4659,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
       name.setAttribute('aria-label', 'Vaccination ' + (i + 1) + ' name');
       name.autocomplete = 'off'; name.setAttribute('autocapitalize', 'words');
       name.addEventListener('change', function () {
-        v.name = tidy(name.value).slice(0, 60); v.updated = Date.now();
+        v.name = tidy(name.value).slice(0, 60); v.updated = tick();
         name.value = v.name;
         schedChanged();
       });
@@ -4549,20 +4678,20 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
         }
         clearTimeout(timer);
         data.lsched = data.lsched.filter(function (x) { return x.id !== v.id; });
-        data.gone.push({ id: v.id, updated: Date.now() });
+        data.gone.push({ id: v.id, updated: tick() });
         renderVaccList();
         schedChanged('Removed for the whole farm');
       });
       [name, ageLab, age, remLab, rem, remove].forEach(function (n) { card.appendChild(n); });
       box.appendChild(card);
       fillSelect(age.id, range(1, 56, ageText), v.age);
-      age.addEventListener('change', function () { v.age = parseInt(age.value, 10); v.updated = Date.now(); schedChanged(); });
+      age.addEventListener('change', function () { v.age = parseInt(age.value, 10); v.updated = tick(); schedChanged(); });
       remWidget(rem, litterRem(v.id).slice(), { notes: false, none: 'No reminders for you' }, function (l) { S.lrem[v.id] = l; settingChanged(); });
       if (focusId === v.id) setTimeout(function () { name.focus(); name.scrollIntoView({ block: 'center' }); }, 50);
     });
   }
   $('addVaccBtn').addEventListener('click', function () {
-    var v = { id: 'v' + newId(), kind: 'lsched', name: '', age: 14, created: Date.now(), updated: Date.now() };
+    var v = { id: 'v' + newId(), kind: 'lsched', name: '', age: 14, created: Date.now(), updated: tick() };
     data.lsched.push(v);
     renderVaccList(v.id);
     schedChanged('Added for the whole farm');
@@ -4570,7 +4699,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   $('setAge-wean').addEventListener('change', function () {
     var w = weanSched();
     if (!w) { w = { id: 'weaning', kind: 'lsched', name: 'Wean', wean: true, created: Date.now() }; data.lsched.push(w); }
-    w.age = parseInt($('setAge-wean').value, 10); w.updated = Date.now();
+    w.age = parseInt($('setAge-wean').value, 10); w.updated = tick();
     schedChanged();
   });
   function showReminderLists() {
@@ -4631,8 +4760,9 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
     return FS.readFile({ path: path, directory: FS_DIR, encoding: 'utf8' }).then(function (r) { return r.data; }, function () { return null; });
   }
   var fileTimer;
+  var fileChecked = false;   // never write the file before it has been read at start (it may hold records the browser lost)
   function saveFileSoon() {
-    if (!FS) return;
+    if (!FS || !fileChecked) return;
     clearTimeout(fileTimer);
     fileTimer = setTimeout(function () { fsWrite(FS_FILE, JSON.stringify(data)).catch(function () {}); }, 400);
   }
@@ -4640,17 +4770,19 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function loadFromFile() {
     if (!FS) return Promise.resolve(false);
     return fsRead(FS_FILE).then(function (text) {
+      fileChecked = true;
       if (!text) { saveFileSoon(); return false; }
       var d = null;
       try { d = JSON.parse(text); } catch (e) {}
-      if (!d || !Array.isArray(d.breedings)) return false;
-      if ((d.savedAt || 0) <= (data.savedAt || 0)) return false;
+      if (!d || !Array.isArray(d.breedings)) { saveFileSoon(); return false; }
+      // Use the file when the browser storage was wiped, or when the file is newer
+      if (hadLocal && (d.savedAt || 0) <= (data.savedAt || 0)) { saveFileSoon(); return false; }
       data = d;
       load(true);
       try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
       render(); showLastBackup();
       return true;
-    });
+    }).catch(function () { fileChecked = true; saveFileSoon(); return false; });
   }
   // Ask the browser not to clear this app's storage (web version)
   try { if (!NATIVE && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
@@ -4743,7 +4875,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   function bringBack(list) {
     var have = {};
     allRecords().forEach(function (r) { have[r.id] = true; });
-    var now = Date.now(), back = [];
+    var now = tick(), back = [];
     list.forEach(function (r) {
       if (!r || !r.id || r.deleted || have[r.id]) return;
       var copy = JSON.parse(JSON.stringify(r));
@@ -4937,6 +5069,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   /* ---------- Start ---------- */
   loadSettings();
   load();
+  allRecords().forEach(function (r) { seenStamp(stampOf(r)); });
   if (seedSchedule()) save(true);
   loadShare();
   setStatus(HINT);

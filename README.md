@@ -105,6 +105,19 @@ How to read the colors:
 
 Sows can be a number (118), a name (Rosie) or an ear notch (12-4).
 
+What the microphone and the type-it box understand, besides the basics:
+- Numbers said as words: "one eighteen" is 118, "twelve dash four" is ear notch 12-4, "sow 12/4" is ear notch 12-4 (not a date).
+- Ways of saying bred: AI'd, inseminated, mated, covered, rebred, bred again, bred twice, bred AI to, bred by AI to. "Hang Time covered 118" works when Hang Time is already a boar in your records.
+- Times: "at 7", "around 3" (3 o'clock on its own means the afternoon), "at 6 this morning", "Saturday night".
+- Dates: "a week ago", "2 weeks ago", "eleven days ago", "last week", "this past Saturday", "Tuesday the 8th", "the 14th". Due dates: "due in 2 weeks", "due the 20th", "due Christmas".
+- Heat: "out", "lock up", "showed heat", "Rosie's in heat".
+- On the Check screen, a sow or boar name that is not in your records yet is pointed out in red, because it is usually a mis-heard word. Fix it or tap Save if it really is new.
+
+Counts and reminders:
+- The number on the **Heat** button is the sows due back in heat in the next 3 days or overdue. Coming in still lists every sow bred in the last 20 days.
+- The number on the **Breeding** button is the sows due to farrow in the next 2 weeks, or up to 30 days overdue and not yet marked farrowed.
+- Sows marked **Sold**, **Culled** or **Died** on My herd stop counting and stop sending every reminder (heat, crate, farrowing and herd vaccinations).
+
 
 ## Putting it on your iPhone
 
