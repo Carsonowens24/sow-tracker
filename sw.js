@@ -102,17 +102,17 @@ self.addEventListener('push', (e) => {
       if (cfg.farmId && cfg.token) {
         try {
           const out = await post('/farm/today', { farmId: cfg.farmId, token: cfg.token, days });
-          if (out && Array.isArray(out.items)) {
-            const have = new Set(due.map((x) => x.date + '|' + x.title));
-            out.items.forEach((x) => { if (!have.has(x.date + '|' + x.title)) due.push(x); });
-          }
+          // The farm's list is worked out again whenever anyone on the farm changes something, so it is
+          // fresher than this phone's copy (saved when the app was last opened). Use this phone's copy only
+          // when the farm has nothing for these days.
+          if (out && Array.isArray(out.items) && out.items.length) due = out.items.slice();
         } catch (err) {}
       }
       const report = due.filter((x) => x.open === 'report');
       due = due.filter((x) => x.open !== 'report');
       const day = days[days.length - 1];
       if (report.length) shown.push(self.registration.showNotification(report[0].title, { body: report[0].body, tag: 'sow-report-' + day, icon, data: { open: 'report' } }));
-      if (due.length === 1) shown.push(self.registration.showNotification(due[0].title, { body: due[0].body, tag: 'sow-due-' + day, icon }));
+      if (due.length === 1) shown.push(self.registration.showNotification(due[0].title, { body: (due[0].date && due[0].date < today ? 'Was due ' + nice(due[0].date) + '. ' : '') + due[0].body, tag: 'sow-due-' + day, icon }));
       else if (due.length > 1) {
         const late = days.length > 1 || day !== today;
         shown.push(self.registration.showNotification(due.length + (late ? ' reminders' : ' due today'), { body: due.map((x) => x.title).join('\n'), tag: 'sow-due-' + day, icon }));

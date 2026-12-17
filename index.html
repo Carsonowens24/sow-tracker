@@ -809,7 +809,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 34</p>
+  <p class="version" id="version">Version 35</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1347,16 +1347,23 @@ window.readLogo = function () {
   function monthNum(s) { return 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(s.toLowerCase().slice(0, 3)) / 3; }
   // A date said without a year means the most recent one, never one in the future.
   var preferFuture = false;   // set while reading a due date, which is usually ahead of today
+  // A real calendar date, or null (Feb 30, June 31, Feb 29 in a year that has none)
+  function realDate(y, month, day) {
+    var d = new Date(y, month, day);
+    return d.getMonth() === ((month % 12) + 12) % 12 && d.getDate() === day ? d : null;
+  }
   function recent(month, day, year, now) {
-    if (year) return new Date(year < 100 ? 2000 + year : year, month, day);
-    var d = new Date(now.getFullYear(), month, day);
+    if (year) return realDate(year < 100 ? 2000 + year : year, month, day);
+    var y = now.getFullYear(), d, i;
     if (preferFuture) {
-      if (d < addDays(now, -60)) d = new Date(now.getFullYear() + 1, month, day);
-      else if (d > addDays(now, 300)) d = new Date(now.getFullYear() - 1, month, day);
+      // This year's date, unless it is long past (then next year) or far ahead (then last year)
+      for (i = 0; i < 8; i++) { d = realDate(y + i, month, day); if (d && d >= addDays(now, -60)) break; }
+      if (d && d > addDays(now, 300)) { var back = realDate(y - 1, month, day); if (back) d = back; }
       return d;
     }
-    if (d > addDays(now, 1)) d = new Date(now.getFullYear() - 1, month, day);
-    return d;
+    // The most recent one, never in the future (Feb 29 goes back to the last leap year)
+    for (i = 0; i < 8; i++) { d = realDate(y - i, month, day); if (d && d <= addDays(now, 1)) return d; }
+    return null;
   }
 
   function extractDate(text, now) {
@@ -1391,12 +1398,16 @@ window.readLogo = function () {
       [new RegExp('\\b(?:on\\s+)?the\\s+' + DAY_RE + '(?!\\s+(?:litter|pig|sow|gilt|boar))\\b', 'i'),
         function (m) { return dayOfMonth(dayNum(m[1])); }]
     ];
+    // "the 30th": this month's, or the nearest month before (or after, for a due date) that has that day
     function dayOfMonth(n) {
       if (!n || n > 31) return null;
-      var x = new Date(now.getFullYear(), now.getMonth(), n);
-      if (preferFuture) return x < addDays(now, -20) ? new Date(now.getFullYear(), now.getMonth() + 1, n) : x;
-      if (x > addDays(now, 1)) x = new Date(now.getFullYear(), now.getMonth() - 1, n);
-      return x;
+      var x, i;
+      if (preferFuture) {
+        for (i = 0; i < 4; i++) { x = realDate(now.getFullYear(), now.getMonth() + i, n); if (x && x >= addDays(now, -20)) return x; }
+        return null;
+      }
+      for (i = 0; i < 4; i++) { x = realDate(now.getFullYear(), now.getMonth() - i, n); if (x && x <= addDays(now, 1)) return x; }
+      return null;
     }
     for (var i = 0; i < rules.length; i++) {
       m = rules[i][0].exec(text);
@@ -1804,7 +1815,8 @@ window.readLogo = function () {
         settled: bred && bred.settled ? bred.settled : '',               // marked as bred: she did not come back in heat
         farArch: bred && bred.farArch ? bred.farArch : '',               // put away in a Farrowing archive
         farrow: bred && !bred.farrowed && !bred.farArch && !sowOut(recs[recs.length - 1].sow) ? plusDays(bred.date, FARROW_DAYS) : null,   // still waiting to farrow
-        out: sowOut(recs[recs.length - 1].sow)                           // sold, culled or died: no more reminders or counts
+        out: sowOut(recs[recs.length - 1].sow),                          // sold, culled or died: no more reminders or counts
+        cycle: heat                                                      // the records of her latest heat
       };
     });
   }
@@ -2425,16 +2437,19 @@ window.readLogo = function () {
   try { lastFarmRem = localStorage.getItem('sowtracker.v1.farmrem') || ''; } catch (e) {}
   function farmReminderLists() {
     var ids = share && share.farm && share.farm.members ? share.farm.members.map(function (m) { return m.id; }) : [];
-    var lists = {}, mine = S, today = toISO(new Date()), until = plusDays(today, 120);
+    var lists = {}, mine = S, today = toISO(new Date()), until = plusDays(today, 120), from = plusDays(today, -2);
+    remGrace = 2;
     try {
       ids.forEach(function (id) {
         var p = data.prefs.filter(function (x) { return x.member === id; })[0];
         if (!p || !p.notify) return;
         S = JSON.parse(JSON.stringify(mine));
         PREF_FIELDS.forEach(function (k) { if (p[k] !== undefined) S[k] = p[k]; });
-        lists[id] = reminderList().filter(function (x) { return x.date >= today && x.date <= until; }).slice(0, 400);
+        // The nearest 400, by date (not the order they were made in, which put jobs and the report last)
+        lists[id] = reminderList().filter(function (x) { return x.date >= from && x.date <= until; })
+          .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).slice(0, 400);
       });
-    } finally { S = mine; buildTasks(); }
+    } finally { S = mine; remGrace = 0; buildTasks(); }
     return lists;
   }
   function sendFarmReminders() {
@@ -2560,7 +2575,20 @@ window.readLogo = function () {
     });
     return keep;
   }
+  // Heat records from a sow's latest heat stay on the Heat screen while they still matter: she is due back in
+  // heat (and could show on Coming in), or she was bred in that heat and is waiting to farrow.
+  function waitingHeats() {
+    var keep = Object.create(null);
+    outlook().forEach(function (o) {
+      if (o.out) return;
+      var due = !o.farrowedOn && !o.settled && daysUntil(o.nextHeat) >= -KEEP_OVERDUE;
+      if (!due && !o.farrow) return;
+      o.cycle.forEach(function (r) { if (isHeat(r)) keep[r.id] = true; });
+    });
+    return keep;
+  }
   function archivable(t) {
+    if (t === 'heat') { var kh = waitingHeats(); return data.heats.filter(function (r) { return !kh[r.id]; }); }
     if (t !== 'breeding') return tabList(t);
     var keep = waitingBreedings();
     return data.breedings.filter(function (r) { return !keep[r.id]; });
@@ -2572,7 +2600,10 @@ window.readLogo = function () {
   }
   function seasonName() {
     var d = new Date(), m = d.getMonth();
-    return (m < 2 || m === 11 ? 'Winter' : m < 5 ? 'Spring' : m < 8 ? 'Summer' : 'Fall') + ' ' + d.getFullYear();
+    var y = d.getFullYear();
+    if (m === 11) return 'Winter ' + y + '\u2013' + String(y + 1).slice(2);      // Dec 2026 and Feb 2027 are the same winter: "Winter 2026–27"
+    if (m < 2) return 'Winter ' + (y - 1) + '\u2013' + String(y).slice(2);
+    return (m < 5 ? 'Spring' : m < 8 ? 'Summer' : 'Fall') + ' ' + y;
   }
   function makeArchive(name, t) {
     var a = { id: newId(), kind: 'archive', name: name, tab: t, created: Date.now(), updated: tick() };
@@ -2585,7 +2616,7 @@ window.readLogo = function () {
     var a = makeArchive(name, t), now = tick();
     if (t === 'farrow') { list.forEach(function (r) { r.farArch = a.id; r.updated = now; }); return list.length; }
     list.forEach(function (r) { r.arch = a.id; r.updated = now; data.archived.push(r); });
-    if (t === 'breeding') { var gone = {}; list.forEach(function (r) { gone[r.id] = true; }); data.breedings = data.breedings.filter(function (r) { return !gone[r.id]; }); } else if (t === 'heat') data.heats = []; else data.litters = [];
+    if (t === 'breeding') { var gone = {}; list.forEach(function (r) { gone[r.id] = true; }); data.breedings = data.breedings.filter(function (r) { return !gone[r.id]; }); } else if (t === 'heat') { var hg = {}; list.forEach(function (r) { hg[r.id] = true; }); data.heats = data.heats.filter(function (r) { return !hg[r.id]; }); } else data.litters = [];
     return list.length;
   }
   function restoreArchive(a) {
@@ -2625,12 +2656,14 @@ window.readLogo = function () {
   $('optBtn').addEventListener('click', function () {
     optTab = tab;
     var w = TAB_WORDS[optTab], n = archivable(optTab).length;
-    var held = optTab === 'breeding' ? data.breedings.length - n : 0;
-    var heldText = held ? ' ' + (held === 1 ? '1 breeding stays' : held + ' breedings stay') + ' on this screen because the sow is still waiting to farrow. Mark her farrowed and the next archive will take it.' : '';
+    var held = optTab === 'breeding' ? data.breedings.length - n : optTab === 'heat' ? data.heats.length - n : 0;
+    var heldText = !held ? '' : optTab === 'heat'
+      ? ' ' + (held === 1 ? '1 heat record stays' : held + ' heat records stay') + ' on this screen because the sow is still due back in heat or waiting to farrow, so she stays on Coming in.'
+      : ' ' + (held === 1 ? '1 breeding stays' : held + ' breedings stay') + ' on this screen because the sow is still waiting to farrow. Mark her farrowed and the next archive will take it.';
     $('optTitle').textContent = w[2] + ' options';
     $('optInfo').textContent = n
       ? 'Archiving moves ' + (n === 1 ? (held ? '1 finished ' : 'the 1 ') + w[0] : (held ? n + ' finished ' : 'all ' + n + ' ') + w[1]) + (held ? ' into a named archive.' : ' on this screen into a named archive and clears the screen for the next season.') + ' You can look at an archive or bring it back at any time.'
-        + (optTab === 'litters' ? ' Vaccine and weaning jobs for these litters will stop showing.' : optTab === 'breeding' ? ' These breedings will stop counting toward Coming in.' + heldText : '')
+        + (optTab === 'litters' ? ' Vaccine and weaning jobs for these litters will stop showing.' : optTab === 'breeding' ? ' These breedings will stop counting toward Coming in.' + heldText : optTab === 'heat' ? heldText : '')
         + (optTab === 'farrow' ? ' Their breedings stay on the Breedings side.' + (function () {
             var waiting = tabList('farrow').filter(function (r) { return !r.farrowed; }).length;
             return waiting ? ' ' + waiting + (waiting === 1 ? ' of them has' : ' of them have') + ' not been marked farrowed and will stop sending farrowing reminders.' : '';
@@ -3018,10 +3051,15 @@ window.readLogo = function () {
       sales: sales, money: sales.reduce(function (t, x) { return t + (Number(x.amount) || 0); }, 0)
     };
   }
+  // Whole calendar months from one date to another (a birthday is a full year, not 11.99 months)
+  function monthsBetween(from, to) {
+    var a = fromISO(from), b = fromISO(to);
+    return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
+  }
   function monthsAgo(iso) {
     var n = dayDiff(toISO(new Date()), iso);
-    if (n < 45) return agoText(iso).toLowerCase();
-    return Math.round(n / 30.4) + ' months ago';
+    if (n < 60) return agoText(iso).toLowerCase();
+    return plural(Math.max(2, monthsBetween(iso, toISO(new Date()))), 'month') + ' ago';
   }
 
   var herdView = 'list', herdSowName = null;
@@ -3092,7 +3130,7 @@ window.readLogo = function () {
     line('Pigs born', s.pigsBorn ? s.pigsBorn + (s.avgLitter ? ' (average ' + s.avgLitter + ' a litter)' : '') : 'Not entered');
     line('Pigs weaned', s.pigsWeaned ? String(s.pigsWeaned) : 'Not entered');
     if (s.profile && s.profile.born) {
-      var mo = Math.max(0, Math.floor(dayDiff(toISO(new Date()), s.profile.born) / 30.44));
+      var mo = Math.max(0, monthsBetween(s.profile.born, toISO(new Date())));
       line('Age', mo >= 12 ? plural(Math.floor(mo / 12), 'year') + (mo % 12 ? ', ' + plural(mo % 12, 'month') : '') : plural(mo, 'month'));
     }
     var mbox = $('hsMoney');
@@ -3254,8 +3292,7 @@ window.readLogo = function () {
     var now = new Date();
     if (period === 'all') return '0000-00-00';
     if (period === 'year') return now.getFullYear() + '-01-01';
-    var d = new Date(now.getFullYear(), now.getMonth() - Number(period), now.getDate());
-    return toISO(d);
+    return addMonths(toISO(now), -Number(period));   // Aug 31 minus 6 months is Feb 28, not Mar 3
   }
   function openReport() {
     if ($('herdSheet').hidden) { closeDrawer(); $('herdSheet').hidden = false; }
@@ -3283,7 +3320,7 @@ window.readLogo = function () {
     var bySow = Object.create(null);
     sales.forEach(function (x) { var k = key(x.sow); bySow[k] = bySow[k] || { name: x.sow, amount: 0 }; bySow[k].amount += Number(x.amount) || 0; });
     var top = Object.keys(bySow).map(function (k) { return bySow[k]; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
-    var sixAgo = toISO(new Date(new Date().getFullYear(), new Date().getMonth() - 6, new Date().getDate()));
+    var sixAgo = addMonths(toISO(new Date()), -6);
     var idle = active.filter(function (s) { return !s.lastLitter || s.lastLitter < sixAgo; });
 
     var body = $('hrBody');
@@ -3474,7 +3511,9 @@ window.readLogo = function () {
     if (isNew) { v = { id: newId(), kind: 'svacc', given: [], done: '', created: Date.now() }; data.svaccs.push(v); }
     var known = herdNames().filter(function (n) { return key(n) === key(sow); })[0];
     v.sow = known || sow; v.what = what; v.mode = mode;
-    v.date = mode === 'date' ? $('svDate').value : '';
+    var newDate = mode === 'date' ? $('svDate').value : '';
+    if (newDate !== v.date || $('svRepeat').value !== v.repeat) delete v.anchor;   // a new start date for the repeats
+    v.date = newDate;
     v.days = mode === 'farrow' ? parseInt($('svDays').value, 10) : 0;
     v.repeat = $('svRepeat').value; v.notes = tidy($('svNotes').value).slice(0, 200);
     v.rem = cleanRem(svRemDraft);
@@ -3493,8 +3532,12 @@ window.readLogo = function () {
     if (v.mode === 'farrow') {
       if (v.repeat === 'litter') v.givenFor = st.bred ? st.bred.id : ''; else v.done = today;
     } else if (v.repeat && v.repeat !== 'none') {
-      v.date = addMonths(v.date || today, Number(v.repeat));
-      while (v.date <= today) v.date = addMonths(v.date, Number(v.repeat));
+      // Counted from the first date each time, so "every 3 months from Jan 31" goes back to the 31st
+      // after a short month, and Feb 29 comes back in leap years
+      var start = isISO(v.anchor) ? v.anchor : (v.date || today), step = Number(v.repeat), k = 1, was = v.date || today;
+      while (addMonths(start, k * step) <= today || addMonths(start, k * step) <= was) k++;
+      v.anchor = start;
+      v.date = addMonths(start, k * step);
     } else v.done = today;
     v.rem = svRem(v).filter(function (e) { return !e.date || e.date > today; });   // picked dates that have passed are done
     v.updated = tick();
@@ -3739,7 +3782,26 @@ window.readLogo = function () {
   });
   $('dueAlert').addEventListener('click', function () { setTab($('dueAlert').getAttribute('data-to') || 'due'); });
 
+  // A new day while the app is open (or coming back to it in the morning): "Tomorrow" becomes "Today",
+  // badges and reminders move on. Checked when the app comes back and at each local midnight.
+  var renderedDay = '';
+  function newDayCheck() {
+    if (renderedDay && renderedDay !== toISO(new Date())) {
+      render();
+      if (typeof syncPushSoon === 'function') syncPushSoon();
+      if (typeof sendFarmReminders === 'function') sendFarmReminders();
+    }
+  }
+  function midnightTimer() {
+    var n = new Date(), next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 5);
+    setTimeout(function () { newDayCheck(); midnightTimer(); }, Math.min(next - n, 3600000));   // at most an hour (sleeping phones miss timers)
+  }
+  midnightTimer();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) newDayCheck(); });
+  window.addEventListener('focus', newDayCheck);
+  window.addEventListener('pageshow', newDayCheck);
   function render() {
+    renderedDay = toISO(new Date());
     renderSow();
     var q = key(searchEl.value);
     function match(r) { return !q || key(r.sow).indexOf(q) !== -1; }
@@ -4425,18 +4487,34 @@ window.readLogo = function () {
   }
 
   /* ---------- Reminders: a calendar file the phone's Calendar can import ---------- */
-  function icsText(v) { return String(v).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n'); }
+  function icsText(v) { return String(v).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n'); }
+  // Calendar lines longer than 75 bytes are folded onto the next line (starting with a space), never inside a letter
+  function icsFold(line) {
+    var out = [], cur = '', bytes = 0;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i], c = line.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < line.length) { ch += line[++i]; }
+      var n = ch.length > 1 ? 4 : c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+      if (bytes + n > (out.length ? 74 : 75)) { out.push(cur); cur = ''; bytes = 0; }
+      cur += ch; bytes += n;
+    }
+    out.push(cur);
+    return out.join('\r\n ');
+  }
   function icsDate(iso) { return iso.replace(/-/g, ''); }
   function buildICS() {
     var now = new Date();
     var stampUTC = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     var lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sow Tracker//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
     var count = 0;
+    var used = Object.create(null);
     function add(kind, o, iso, title, note) {
       if (daysUntil(iso) < 0) return;
       count++;
+      var uid = kind + '-' + encodeURIComponent(key(o.sow)) + '-' + icsDate(iso);
+      if (used[uid]) uid += '-' + (++used[uid]); else used[uid] = 1;     // never two events with the same id
       lines.push('BEGIN:VEVENT',
-        'UID:' + kind + '-' + encodeURIComponent(key(o.sow)) + '-' + icsDate(iso) + '@sow-tracker',
+        'UID:' + uid + '@sow-tracker',
         'DTSTAMP:' + stampUTC,
         'DTSTART;VALUE=DATE:' + icsDate(iso),
         'DTEND;VALUE=DATE:' + icsDate(plusDays(iso, 1)),
@@ -4447,12 +4525,14 @@ window.readLogo = function () {
         'END:VEVENT');
     }
     reminderList().forEach(function (x) {
-      var h = 0;
-      for (var i = 0; i < x.title.length; i++) h = (h * 31 + x.title.charCodeAt(i)) >>> 0;
+      // The id comes from the record and which reminder it is, so renaming a sow or changing a note
+      // updates the same calendar event instead of leaving the old one behind
+      var src = x.uid || x.title, h = 0;
+      for (var i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) >>> 0;
       add('r' + h.toString(36), { sow: '' }, x.date, x.title, x.body);
     });
     lines.push('END:VCALENDAR');
-    return { text: lines.join('\r\n') + '\r\n', count: count };
+    return { text: lines.map(icsFold).join('\r\n') + '\r\n', count: count };
   }
 
   /* ---------- Handing a file to the phone ---------- */
@@ -4544,23 +4624,26 @@ window.readLogo = function () {
   var NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());   // this phone's notification address, so a job it adds is not sent back to it
 
   // What is due and when. The details stay on the phone; only the dates are sent to the service.
+  // remGrace: days in the past still listed. Farm lists use 2, because a crew phone in another time zone
+  // can be up to two calendar days behind (Hawaii and Australia) when this phone works out its reminders.
+  var remGrace = 0;
   function reminderList() {
     var out = [];
     outlook().forEach(function (o) {
       var how = o.bred ? 'Bred to ' + o.bred.boar + ' on ' + shortDate(o.bred.date) : 'Not bred. Last heat ' + shortDate(o.lastHeat);
       if (o.out) return;
-      if (!o.farrowedOn && !o.settled) S.heatRem.forEach(function (e) {
+      if (!o.farrowedOn && !o.settled) S.heatRem.forEach(function (e, i) {
         var day = plusDays(o.nextHeat, -e.d);
-        if (daysUntil(day) < 0) return;
-        out.push({ date: day, title: e.t ? e.t + ': ' + o.sow : e.d ? o.sow + ' due back in heat in ' + plural(e.d, 'day') : o.sow + ' due back in heat',
+        if (daysUntil(day) < -remGrace) return;
+        out.push({ uid: 'heat|' + (o.cycle[0] ? o.cycle[0].id : key(o.sow)) + '|' + i, date: day, title: e.t ? e.t + ': ' + o.sow : e.d ? o.sow + ' due back in heat in ' + plural(e.d, 'day') : o.sow + ' due back in heat',
           body: (e.d ? 'Expected ' + niceDate(o.nextHeat) + '. ' : '') + how });
       });
-      if (o.farrow) S.farrowRem.forEach(function (e) {
+      if (o.farrow) S.farrowRem.forEach(function (e, i) {
         var day = plusDays(o.farrow, -e.d);
-        if (daysUntil(day) < 0) return;
+        if (daysUntil(day) < -remGrace) return;
         var title = e.t ? (/^put her in (a|the) crate$/i.test(e.t) ? 'Put ' + o.sow + ' in a crate' : e.t + ': ' + o.sow)
           : e.d ? o.sow + ' due to farrow in ' + plural(e.d, 'day') : o.sow + ' due to farrow';
-        out.push({ date: day, title: title, body: (e.d ? 'Due to farrow ' + niceDate(o.farrow) + ', in ' + plural(e.d, 'day') + '. ' : '') + how });
+        out.push({ uid: 'far|' + o.bred.id + '|' + i, date: day, title: title, body: (e.d ? 'Due to farrow ' + niceDate(o.farrow) + ', in ' + plural(e.d, 'day') + '. ' : '') + how });
       });
     });
     // Litter jobs: one reminder per litter per day, e.g. "Litter 1: vaccinations and wean"
@@ -4568,7 +4651,7 @@ window.readLogo = function () {
     openTasks().forEach(function (x) {
       (x.t.rem || []).forEach(function (e) {
         var day = plusDays(x.due, -e.d);
-        if (daysUntil(day) < 0) return;
+        if (daysUntil(day) < -remGrace) return;
         var k = x.l.id + '|' + day;
         if (!byDay[k]) byDay[k] = { l: x.l, day: day, labels: [], age: x.t.age };
         byDay[k].labels.push((x.t.k === 'wean' ? 'wean' : x.t.label) + (e.d ? ' (due ' + shortDate(x.due) + ')' : ''));   // keep vaccine names as typed
@@ -4576,21 +4659,21 @@ window.readLogo = function () {
     });
     Object.keys(byDay).forEach(function (k) {
       var j = byDay[k];
-      out.push({ date: j.day, title: 'Litter ' + j.l.num + ': ' + j.labels.join(' and '), body: pedigree(j.l) + ', ' + j.age });
+      out.push({ uid: 'lit|' + j.l.id + '|' + j.day, date: j.day, title: 'Litter ' + j.l.num + ': ' + j.labels.join(' and '), body: pedigree(j.l) + ', ' + j.age });
     });
     if (S.sowVaccOn) svOpen().forEach(function (x) {
-      svRem(x.v).forEach(function (e) {
+      svRem(x.v).forEach(function (e, i) {
         var day = e.date || plusDays(x.st.due, -e.d);
-        if (daysUntil(day) < 0 || day > x.st.due) return;
+        if (daysUntil(day) < -remGrace || day > x.st.due) return;
         var early = day < x.st.due;
-        out.push({ date: day, title: 'Vaccinate ' + x.v.sow + ': ' + x.v.what + (early ? ' (due ' + shortDate(x.st.due) + ')' : '') + (e.t ? ' \u2013 ' + e.t : ''), body: x.v.notes || 'Herd vaccination' });
+        out.push({ uid: 'sv|' + x.v.id + '|' + x.st.due + '|' + i, date: day, title: 'Vaccinate ' + x.v.sow + ': ' + x.v.what + (early ? ' (due ' + shortDate(x.st.due) + ')' : '') + (e.t ? ' \u2013 ' + e.t : ''), body: x.v.notes || 'Herd vaccination' });
       });
     });
     // Farm jobs with a do-by date: a reminder that day, for the person it is for (or everyone when it is for nobody)
     if (S.jobsOn) data.jobs.forEach(function (j) {
-      if (j.done || !j.due || daysUntil(j.due) < 0) return;
+      if (j.done || !j.due || daysUntil(j.due) < -remGrace) return;
       if (j.who && S.name && key(j.who) !== key(S.name)) return;
-      out.push({ date: j.due, title: 'Job due: ' + j.text, body: [j.who ? 'For ' + j.who : '', j.by ? 'Added by ' + j.by : ''].filter(Boolean).join(' \u00B7 ') || 'Farm job' });
+      out.push({ uid: 'job|' + j.id, date: j.due, title: 'Job due: ' + j.text, body: [j.who ? 'For ' + j.who : '', j.by ? 'Added by ' + j.by : ''].filter(Boolean).join(' \u00B7 ') || 'Farm job' });
     });
     var report = nextReportDate(S.reportEvery);
     if (report) out.push({ date: report, title: 'Your herd report is ready', body: 'Tap to see how the herd has done.', open: 'report' });

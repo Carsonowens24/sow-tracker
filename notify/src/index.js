@@ -54,6 +54,7 @@ function validZone(tz) {
 const FARM_PHONES_MAX = 300;   // phones with notifications on, per farm
 const GIVE_UP_STATUS = [400, 403, 404, 410, 413];   // the push service will never take this phone again
 const MAX_FAILS = 72;          // about 3 days of failed hourly tries, then the phone is dropped (it signs up again when the app opens)
+const PUSH_BATCH = 50;              // pushes sent at the same time
 const SUB_EXPIRE = 90 * 86400000;   // a phone whose app has not checked in for 90 days is dropped (it signs up again when opened)
 const NEW_PHONES_PER_IP = 30;       // new phones signing up for notifications from one address, per hour (a whole crew on farm Wi-Fi fits)
 const PHONES_PER_MEMBER = 5;        // phones per person on a farm; the oldest drops off the farm
@@ -168,7 +169,8 @@ export class Store extends DurableObject {
     for (const id of await this.farmSubs(fp)) {
       const sub = await this.ctx.storage.get(id);
       if (!sub || !byMember[sub.member]) continue;
-      sub.dates = byMember[sub.member];
+      const today = localNow(sub.tz).date;     // this phone's own today (the list may include yesterday for phones behind)
+      sub.dates = byMember[sub.member].filter((d) => d >= today);
       await this.ctx.storage.put(id, sub);
     }
   }
@@ -194,18 +196,28 @@ export class Store extends DurableObject {
     });
     return res.status;
   }
-  // Push to one phone and keep its record up to date. Returns true when the push service took it.
-  async pushSub(id, sub) {
+  // Put messages in one phone's inbox, push to it, and note how it went. Returns true when the push service took it.
+  // The phone's record is read fresh before each change (the push itself takes time, and the phone may
+  // change its settings or turn notifications off meanwhile), so nothing it did is overwritten.
+  // after(sub): an extra change to make once the push went through.
+  async pushTo(id, msgs, after) {
+    let sub = await this.ctx.storage.get(id);
+    if (!sub) return false;
+    if (msgs && msgs.length) { msgs.forEach((m) => this.addToInbox(sub, m)); await this.ctx.storage.put(id, sub); }
     let status = 0;
     try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); }
+    sub = await this.ctx.storage.get(id);
+    if (!sub) return false;                      // turned off while the push was on its way
     sub.lastStatus = status;
-    if (GIVE_UP_STATUS.includes(status) || (!(status >= 200 && status < 300) && (sub.fails || 0) + 1 >= MAX_FAILS)) {
+    const ok = status >= 200 && status < 300;
+    if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
       await this.dropSub(id, sub);
       return false;
     }
-    sub.fails = status >= 200 && status < 300 ? 0 : (sub.fails || 0) + 1;
+    sub.fails = ok ? 0 : (sub.fails || 0) + 1;
+    if (ok && after) after(sub);
     await this.ctx.storage.put(id, sub);
-    return status >= 200 && status < 300;
+    return ok;
   }
 
   // Each push is an empty "wake up". The phone then asks /inbox what it was for:
@@ -236,13 +248,18 @@ export class Store extends DurableObject {
     if (!fp || !items.length) return 0;
     const optIn = kind === 'chat' ? 'chat' : 'jobs';
     let sent = 0;
+    const targets = [];
     for (const id of await this.farmSubs(fp)) {
       const sub = await this.ctx.storage.get(id);
       if (!sub || sub.farm !== fp) continue;
       if (members && !members.includes(sub.member)) continue;
       if (sub[optIn] === false || sub.endpoint === exceptEndpoint) continue;
-      items.forEach((j) => this.addToInbox(sub, kind === 'chat' ? { kind: 'chat', text: j.text, by: j.by } : { kind: 'job', text: j.text, by: j.by, due: j.due, who: j.who }));
-      if (await this.pushSub(id, sub)) sent++;
+      targets.push(id);
+    }
+    const msgs = items.map((j) => (kind === 'chat' ? { kind: 'chat', text: j.text, by: j.by } : { kind: 'job', text: j.text, by: j.by, due: j.due, who: j.who }));
+    for (let i = 0; i < targets.length; i += PUSH_BATCH) {
+      const res = await Promise.all(targets.slice(i, i + PUSH_BATCH).map((id) => this.pushTo(id, msgs)));
+      sent += res.filter(Boolean).length;
     }
     return sent;
   }
@@ -250,9 +267,9 @@ export class Store extends DurableObject {
     const id = 'sub:' + await hash(endpoint);
     const sub = await this.ctx.storage.get(id);
     if (!sub) return 404;
-    this.addToInbox(sub, { kind: 'test' });
-    await this.pushSub(id, sub);
-    return sub.lastStatus;
+    await this.pushTo(id, [{ kind: 'test' }]);
+    const after = await this.ctx.storage.get(id);
+    return after ? after.lastStatus : 410;
   }
 
   // What the service has on file for one phone, so the app can show whether reminders are set up right.
@@ -270,25 +287,33 @@ export class Store extends DurableObject {
   }
 
   // Runs every hour.
+  // Phones are read a page at a time and pushed to 50 at once, so a big list finishes well within the hour.
   async sendDue() {
     await this.ctx.storage.put('lastCheck', Date.now());
-    const all = await this.ctx.storage.list({ prefix: 'sub:' });
-    await this.ctx.storage.put('subCount', all.size);
-    let sent = 0;
-    for (const [id, sub] of all) {
-      // Phones whose app has not checked in for a long time (or made-up ones) are dropped
-      if (!sub.seen) { sub.seen = Date.now(); await this.ctx.storage.put(id, sub); }
-      else if (Date.now() - sub.seen > SUB_EXPIRE) { await this.dropSub(id, sub); continue; }
-      const now = localNow(sub.tz);
-      if (now.hour < sub.hour || sub.lastSent === now.date || !sub.dates.includes(now.date)) continue;
-      this.addToInbox(sub, { kind: 'daily', date: now.date });
-      if (await this.pushSub(id, sub)) {
-        sub.lastSent = now.date;
-        sub.dates = sub.dates.filter((d) => d >= now.date);
-        await this.ctx.storage.put(id, sub);
-        sent++;
+    let sent = 0, total = 0, after = '';
+    for (;;) {
+      const page = await this.ctx.storage.list(after ? { prefix: 'sub:', startAfter: after, limit: 1000 } : { prefix: 'sub:', limit: 1000 });
+      if (!page.size) break;
+      const due = [];
+      for (const [id, sub] of page) {
+        after = id; total++;
+        // Phones whose app has not checked in for a long time (or made-up ones) are dropped
+        if (!sub.seen) { sub.seen = Date.now(); await this.ctx.storage.put(id, sub); }
+        else if (Date.now() - sub.seen > SUB_EXPIRE) { await this.dropSub(id, sub); total--; continue; }
+        const now = localNow(sub.tz);
+        if (now.hour < sub.hour || sub.lastSent === now.date || !sub.dates.includes(now.date)) continue;
+        due.push([id, now.date]);
       }
+      for (let i = 0; i < due.length; i += PUSH_BATCH) {
+        const res = await Promise.all(due.slice(i, i + PUSH_BATCH).map(([id, date]) => this.pushTo(id, [{ kind: 'daily', date }], (sub) => {
+          sub.lastSent = date;
+          sub.dates = sub.dates.filter((d) => d >= date);
+        })));
+        sent += res.filter(Boolean).length;
+      }
+      if (page.size < 1000) break;
     }
+    await this.ctx.storage.put('subCount', total);
     return sent;
   }
 }
@@ -757,7 +782,7 @@ export class Farm extends DurableObject {
     for (const id of ids) {
       const items = Array.isArray(lists && lists[id]) ? lists[id] : null;
       if (!items) continue;
-      const clean = items.filter((x) => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))).slice(0, 400).map((x) => ({
+      const clean = items.filter((x) => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(0, 400).map((x) => ({
         date: String(x.date), title: String(x.title || '').slice(0, 200), body: String(x.body || '').slice(0, 400), open: x.open === 'report' ? 'report' : undefined
       }));
       await this.ctx.storage.put('rem:' + id, { at: Date.now(), items: clean });
