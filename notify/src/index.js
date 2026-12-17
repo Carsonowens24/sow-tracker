@@ -392,9 +392,10 @@ export class Farm extends DurableObject {
   async meta() { return this.ctx.storage.get('meta'); }
   async members() { return (await this.ctx.storage.get('members')) || []; }
   async putMembers(list) { await this.ctx.storage.put('members', list); }
-  async addMember(list, name, role) {
+  async addMember(list, name, role, device) {
     const token = randomToken();
     const m = { id: randomCode(8), name: cleanName(name, 40) || 'Someone', role, tokenHash: await hash('tok:' + token), joined: Date.now(), lastSeen: Date.now() };
+    if (device) m.deviceHash = device;
     list.push(m);
     await this.putMembers(list);
     return { member: m, token };
@@ -427,13 +428,15 @@ export class Farm extends DurableObject {
     const { member, token } = await this.addMember([], ownerName, 'owner');
     return { token, memberId: member.id };
   }
-  async join(name, enforce) {
+  async join(name, enforce, device) {
     const meta = await this.meta();
     if (!meta) return { error: 'no farm' };
-    const list = await this.members();
+    let list = await this.members();
+    // The same phone joining again (after the app lost its farm details) replaces its old entry instead of adding a second one
+    if (device) list = list.filter((m) => !(m.role !== 'owner' && m.deviceHash === device));
     if (enforce && (meta.plan || 'free') === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
     if (!list.length) return { error: 'no farm' };   // a farm everyone left is gone; an old invite never makes a new owner
-    const { member, token } = await this.addMember(list, name, 'member');
+    const { member, token } = await this.addMember(list, name, 'member', device);
     return { token, memberId: member.id };
   }
   // A phone from before farm accounts, holding the old 12-letter share code, moves onto the new system.
@@ -530,7 +533,8 @@ export class Farm extends DurableObject {
     const minute = Math.floor(Date.now() / 60000), r = this.chatRate[me.id];
     if (r && r.minute === minute && r.n >= 20) return { error: 'slow down' };
     this.chatRate[me.id] = r && r.minute === minute ? { minute, n: r.n + 1 } : { minute, n: 1 };
-    const body = (typeof text === 'string' ? text : '').replace(/\r/g, '').trim().slice(0, 1000);
+    let body = (typeof text === 'string' ? text : '').replace(/\r/g, '').trim().slice(0, 1000);
+    if (/[\ud800-\udbff]$/.test(body)) body = body.slice(0, -1);        // never cut an emoji in half
     if (!body) return { error: 'empty' };
     const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
     const already = await this.ctx.storage.get('cid:' + id);
@@ -937,7 +941,8 @@ export default {
           const code = inviteCode(body.invite);
           const farmId = code ? await store.getIndex('inv:' + code) : null;
           if (!farmId) { noteTry(request); return reply(request, { error: 'bad invite' }, 404); }
-          const out = await farmOf(farmId).join(name, enforce);
+          const device = typeof body.device === 'string' && /^[a-z0-9]{16,40}$/i.test(body.device) ? await hash('dev:' + farmId + ':' + body.device) : '';
+          const out = await farmOf(farmId).join(name, enforce, device);
           return out.error ? reply(request, out, out.error === 'upgrade' ? 402 : 404) : reply(request, { ok: true, farmId, ...out });
         }
         if (action === 'recover') {
@@ -1024,7 +1029,8 @@ export default {
             const fp = await hash('farm:' + farmId);
             const from = typeof body.endpoint === 'string' ? body.endpoint : '';
             const members = await farm.memberIds();
-            await later(store.notifyFarm(fp, [{ text: out.msg.text.slice(0, 200), by: out.msg.by }], from, 'chat', members));
+            const short = out.msg.text.slice(0, 200).replace(/[\ud800-\udbff]$/, '');
+            await later(store.notifyFarm(fp, [{ text: short, by: out.msg.by }], from, 'chat', members));
           }
           delete out.fresh;
           return reply(request, { ok: true, ...out });

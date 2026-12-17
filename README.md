@@ -127,6 +127,14 @@ What the microphone and the type-it box understand, besides the basics:
 - Dates: "a week ago", "2 weeks ago", "eleven days ago", "last week", "this past Saturday", "Tuesday the 8th", "the 14th". Due dates: "due in 2 weeks", "due the 20th", "due Christmas".
 - Heat: "out", "lock up", "showed heat", "Rosie's in heat".
 - On the Check screen, a sow or boar name that is not in your records yet is pointed out in red, because it is usually a mis-heard word. Fix it or tap Save if it really is new.
+- Names already in your records come first, so a boar called "Christmas Eve", "Due Process" or "Monday Night", or a sow called "Morning Glory", is read as the name, not as a date or time. A close mis-hearing of a boar on file ("Hang Tom", "Bigred", "Buckle Up") is filled in as that boar.
+- Short ways of saying it: "118 x Hang Time", "118 - Hang Time", "118 Hang Time", "Hang Time on 118", "Sow: 118 Boar: Hang Time", "AI 118 with Hang Time", "118 hand mated to Hang Time".
+- Filler and slips are left out: "um", "okay so", "so 118" (sow 118), "just bred", "lol", emoji, quotes, "in pen 4", "semen", "by Mike", and common typos ("bredto", "yday", "standin", "in heta").
+- More heat words: "starting to come in", "cycling", "in season", "swollen", "riding other sows", "back in heat", "returned to heat", "is done", "off heat". "Not in heat yet" picks no stage. The first heat word said decides the stage ("in heat, put her out with the boar" is heat signs).
+- More dates and times: "a couple days ago", "the night before last", "Sat", "Fri", "3 December", "2026-12-03", "Hang Time 12-3", Thanksgiving, "6.30am", "6:30 this morning", "0630", "1830", "half past six", "midnight". "For the first time" and "the second day" are no longer read as dates.
+- "She's due April 1st", "due date April 1", "farrows April 1" and "will farrow April 1" are due dates.
+- The Check screen warns in red, and leaves the field for you to fill, when: more than one sow or boar was heard ("118 and 120 bred to Hang Time": save them one at a time), the date is not a real day ("Nov 31"), a due date was mentioned without the date, or it sounds like a farrowing (litters go on the Litters page). It also warns when the date is in the future or more than 5 months ago.
+- Voice pieces are joined with a space, and the typed box takes up to 200 characters. Sow and boar names are kept to 60 characters.
 
 Counts and reminders:
 - The number on the **Heat** button is the sows due back in heat in the next 3 days or overdue. Coming in still lists every sow bred in the last 20 days.
@@ -153,6 +161,17 @@ On the phone:
 3. Open Sow Tracker from the new icon. The first time you tap the microphone, tap **Allow**.
 
 Open it once while you have a signal. After that it opens in the barn with none.
+
+## Version 36 changes
+
+- **Voice and typing** understand far more ways of saying an entry (see above). On the testers' list of 567 real-world phrases, the app now gets 95% right, up from 63%.
+- **Speed on old farms.** Screens, My herd and the herd report stay quick on a farm with decades of records. Search waits for a pause in typing. The Done lists on Jobs and Vaccines show the latest 50, with **Show all** for the rest.
+- **Android Back button.** Back closes the screen that is open (and keeps what you typed in the app) instead of leaving the app. On a sow's page in My herd, Back goes to the herd list.
+- **Screens.** A very long name no longer pushes the page sideways. With large text, the bottom labels are shortened instead of running together, and the Jobs count stays on the screen. The date of a done job is easier to read.
+- **Dates.** A year typed with 2 digits (12/01/26) is read as 2026, and the app says so. Dates from another year show the year (Jun 1, 2019).
+- **Archives.** Bringing back a litters archive gives any litter whose number is already in use the next free number, so no two current litters share a number.
+- **Farm account.** A phone that joins again with the invite code (after losing its farm details) replaces its own earlier entry instead of showing the person twice.
+- **Chat.** A long message is never cut in the middle of an emoji, and hiding everyone no longer also says "No messages yet".
 
 ## Getting updates
 

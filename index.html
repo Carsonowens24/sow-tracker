@@ -117,7 +117,7 @@ a.btn { display: flex; align-items: center; justify-content: center; color: var(
 
 .typed { display: flex; gap: 8px; width: 100%; }
 .typed input { flex: 1; min-width: 0; }
-input[type="text"], input[type="search"], input[type="date"], input[type="time"], select {
+input[type="text"], input[type="search"], input[type="date" min="1950-01-01" max="2100-12-31"], input[type="time"], select {
   min-height: var(--tap);
   width: 100%;
   padding: 0 14px;
@@ -157,6 +157,7 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
   text-align: center;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+  max-height: 7.5em; overflow: hidden;
 }
 .tag.mid { font-size: 17px; max-width: 104px; padding: 8px; }
 .tag.long { font-size: 14px; max-width: 96px; padding: 8px 6px; line-height: 1.2; overflow-wrap: break-word; }
@@ -168,7 +169,8 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .sowhead { display: flex; align-items: center; gap: 14px; }
 .sowhead .tag { font-size: 30px; padding: 12px 16px; max-width: 55%; flex: none; }
 .sowhead p { flex: 1; }
-.sowhead p { margin: 0; color: var(--muted); font-size: 17px; min-width: 0; }
+.sowhead p { margin: 0; color: var(--muted); font-size: 17px; min-width: 0; overflow-wrap: anywhere; }
+h2, h3 { overflow-wrap: anywhere; }
 .sowhead p b { display: block; color: var(--ink); font-size: 19px; }
 .row.plain { grid-template-columns: 1fr auto; }
 /* Small phones (iPhone SE first generation, 320px): put the date under the words */
@@ -316,13 +318,15 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 }
 .nav button {
   min-height: 68px; border: 0; background: transparent; color: var(--muted);
-  font-weight: 700; font-size: 14px; padding: 6px 0; white-space: nowrap;
+  font-weight: 700; font-size: min(14px, 3.6vw); padding: 6px 1px; white-space: nowrap; min-width: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
 }
 .nav svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nav button.on { color: var(--ink); box-shadow: inset 0 5px 0 var(--go); }
-.nav .badge { position: absolute; top: 6px; margin-left: 30px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--tag); color: var(--tag-ink); font-size: 13px; line-height: 22px; font-weight: 800; }
+.nav .badge { position: absolute; top: 4px; left: 50%; margin-left: 4px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--tag); color: var(--tag-ink); font-size: 13px; line-height: 22px; font-weight: 800; }
 .nav button { position: relative; }
+.nav button:last-child .badge { left: auto; right: 2px; margin-left: 0; }   /* keep the Jobs count on the screen */
+.nav .nl { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }   /* large text: a label is shortened, never runs into the next */
 .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important; }
 .splash { position: fixed; inset: 0; z-index: 50; background: #ffffff; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: splashOut 0.35s ease 0.85s forwards; }
 .splash img { width: min(82%, 440px); height: auto; max-height: 60vh; object-fit: contain; }
@@ -362,7 +366,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .lnum { display: inline-block; min-width: 52px; max-width: 110px; padding: 8px 10px; border-radius: 10px; background: var(--ink); color: var(--bg); font-weight: 800; font-size: 20px; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .lnum.big { font-size: 30px; padding: 12px 16px; flex: none; }
 .dates b.plain { font-weight: 600; overflow-wrap: anywhere; }
-.row.done { opacity: 0.72; }
+.row.done { opacity: 0.86; }   /* still readable: the done date keeps 4.5:1 contrast */
 .due .colhead { margin: 0 0 -2px; }
 .colhead { margin: 0 0 -8px; padding: 0 16px; color: var(--muted); font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .row.line { display: block; min-height: 64px; padding: 14px 16px; font-size: 19px; line-height: 1.35; }
@@ -408,6 +412,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   min-height: 48px; padding: 0 16px;
   border-radius: 24px; border: 2px solid var(--line);
   background: var(--surface); font-weight: 600; font-size: 17px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;   /* a very long name stays on the screen */
 }
 .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 .btn.save { min-height: 76px; font-size: 23px; }
@@ -479,7 +484,7 @@ window.readLogo = function () {
     <div class="status" id="status" role="status" aria-live="polite">Say: &ldquo;Sow 118 bred to Hang Time today&rdquo;</div>
 
     <form class="typed" id="typedForm">
-      <input type="text" id="typedText" placeholder="Or type it here" autocomplete="off" autocapitalize="sentences" enterkeyhint="go" aria-label="Type a breeding">
+      <input type="text" id="typedText" maxlength="200" placeholder="Or type it here" autocomplete="off" autocapitalize="sentences" enterkeyhint="go" aria-label="Type a breeding">
       <button type="submit" class="btn go">Go</button>
     </form>
   </section>
@@ -809,24 +814,25 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 35</p>
+  <p class="version" id="version">Version 36</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
-  <button type="button" data-go="home" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>Home</button>
-  <button type="button" data-go="breeding"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg>Breeding<span class="badge" id="navBadgeF" hidden></span></button>
-  <button type="button" data-go="heat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/></svg>Heat<span class="badge" id="navBadge" hidden></span></button>
-  <button type="button" data-go="litters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></svg>Litters</button>
-  <button type="button" data-go="jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5v15h14v-15h-2M8.5 12.5l2 2 4.5-4.5M8.5 17.5h7"/></svg>Jobs<span class="badge" id="navBadgeJ" hidden></span></button>
+  <button type="button" data-go="home" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg><span class="nl">Home</span></button>
+  <button type="button" data-go="breeding"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3"/></svg><span class="nl">Breeding</span><span class="badge" id="navBadgeF" hidden></span></button>
+  <button type="button" data-go="heat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/></svg><span class="nl">Heat</span><span class="badge" id="navBadge" hidden></span></button>
+  <button type="button" data-go="litters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></svg><span class="nl">Litters</span></button>
+  <button type="button" data-go="jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6v3H9zM7 5.5H5v15h14v-15h-2M8.5 12.5l2 2 4.5-4.5M8.5 17.5h7"/></svg><span class="nl">Jobs</span><span class="badge" id="navBadgeJ" hidden></span></button>
 </nav>
 
 <div class="sheet" id="sheet" hidden>
   <form id="entryForm" novalidate>
     <h2 id="sheetTitle">Check this breeding</h2>
     <p class="heard" id="heard" hidden></p>
+    <p class="hint newname" id="heardWarn" role="status" hidden></p>
     <div class="field">
       <label for="fSow">Sow (number, name or ear notch)</label>
-      <input type="text" id="fSow" autocomplete="off" autocapitalize="words">
+      <input type="text" id="fSow" maxlength="60" autocomplete="off" autocapitalize="words">
       <p class="hint newname" id="sowNewHint" hidden>New sow: not in your records yet. Check the name is right.</p>
     </div>
     <div class="field" id="stageField">
@@ -839,13 +845,13 @@ window.readLogo = function () {
     </div>
     <div class="field" id="boarField">
       <label for="fBoar">Boar</label>
-      <input type="text" id="fBoar" autocomplete="off" autocapitalize="words">
+      <input type="text" id="fBoar" maxlength="60" autocomplete="off" autocapitalize="words">
       <p class="hint newname" id="boarNewHint" hidden>New boar: not in your records yet. Check the name is right.</p>
       <div class="chips" id="boarChips"></div>
     </div>
     <div class="field">
       <label for="fDate" id="dateLabel">Date bred</label>
-      <input type="date" id="fDate">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="fDate">
       <div class="chips">
         <button type="button" class="chip" data-day="0">Today</button>
         <button type="button" class="chip" data-day="-1">Yesterday</button>
@@ -853,7 +859,7 @@ window.readLogo = function () {
     </div>
     <div class="field" id="dueField">
       <label for="fDue" id="dueLabel">Or her due date (fills in the date bred)</label>
-      <input type="date" id="fDue">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="fDue">
       <p class="hint" id="dueHint"></p>
     </div>
     <div class="field" id="timeField">
@@ -926,7 +932,7 @@ window.readLogo = function () {
       </div>
       <div class="field">
         <label for="hsBorn">Born</label>
-        <input type="date" id="hsBorn">
+        <input type="date" min="1950-01-01" max="2100-12-31" id="hsBorn">
       </div>
       <div class="field">
         <label for="hsNotes">Notes</label>
@@ -964,7 +970,7 @@ window.readLogo = function () {
     </div>
     <div class="field">
       <label for="saleDate">Date</label>
-      <input type="date" id="saleDate">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="saleDate">
     </div>
     <div class="actions">
       <button type="submit" class="btn go save" id="saleSave">Save</button>
@@ -987,7 +993,7 @@ window.readLogo = function () {
     </div>
     <div class="field">
       <label for="snBorn">Born (optional)</label>
-      <input type="date" id="snBorn">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="snBorn">
     </div>
     <div class="actions">
       <button type="submit" class="btn go save">Add sow</button>
@@ -1030,7 +1036,7 @@ window.readLogo = function () {
     </div>
     <div class="field" id="svDateField">
       <label for="svDate">Date</label>
-      <input type="date" id="svDate">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="svDate">
       <div class="chips">
         <button type="button" class="chip" data-svday="0">Today</button>
         <button type="button" class="chip" data-svday="1">Tomorrow</button>
@@ -1141,7 +1147,7 @@ window.readLogo = function () {
     <p class="heard" id="farInfo"></p>
     <div class="field">
       <label for="farDate">Date farrowed</label>
-      <input type="date" id="farDate">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="farDate">
       <div class="chips">
         <button type="button" class="chip" data-fday="0">Today</button>
         <button type="button" class="chip" data-fday="-1">Yesterday</button>
@@ -1164,7 +1170,7 @@ window.readLogo = function () {
     <p class="heard" id="taskInfo"></p>
     <div class="field">
       <label for="tDate" id="taskDateLabel">Date given</label>
-      <input type="date" id="tDate">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="tDate">
       <div class="chips">
         <button type="button" class="chip" data-tday="0">Today</button>
         <button type="button" class="chip" data-tday="-1">Yesterday</button>
@@ -1207,7 +1213,7 @@ window.readLogo = function () {
     </div>
     <div class="field">
       <label for="jDue">Do by (optional)</label>
-      <input type="date" id="jDue">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="jDue">
       <div class="chips">
         <button type="button" class="chip" data-jday="0">Today</button>
         <button type="button" class="chip" data-jday="1">Tomorrow</button>
@@ -1232,16 +1238,16 @@ window.readLogo = function () {
     <h2 id="litterTitle">New litter</h2>
     <div class="field">
       <label for="lNum">Litter number</label>
-      <input type="text" id="lNum" autocomplete="off" inputmode="numeric">
+      <input type="text" id="lNum" maxlength="12" autocomplete="off" inputmode="numeric">
     </div>
     <div class="field">
       <label for="lSire">Sire (boar)</label>
-      <input type="text" id="lSire" autocomplete="off" autocapitalize="words">
+      <input type="text" id="lSire" maxlength="60" autocomplete="off" autocapitalize="words">
       <div class="chips" id="lSireChips"></div>
     </div>
     <div class="field">
       <label for="lDam">Dam</label>
-      <input type="text" id="lDam" autocomplete="off" autocapitalize="words" placeholder="10-7 QF">
+      <input type="text" id="lDam" maxlength="60" autocomplete="off" autocapitalize="words" placeholder="10-7 QF">
     </div>
     <div class="pair">
       <div class="field">
@@ -1255,7 +1261,7 @@ window.readLogo = function () {
     </div>
     <div class="field">
       <label for="lDate">Farrowed (needed for vaccine and weaning reminders)</label>
-      <input type="date" id="lDate">
+      <input type="date" min="1950-01-01" max="2100-12-31" id="lDate">
       <div class="chips">
         <button type="button" class="chip" id="lToday">Today</button>
         <button type="button" class="chip" id="lNoDate">No date</button>
@@ -1296,11 +1302,13 @@ window.readLogo = function () {
 
   /* ---------- Dates ---------- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
-  function toISO(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function toISO(d) { return ('000' + d.getFullYear()).slice(-4) + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   // A date the app stores (2026-12-01). Anything else (a bad record from another phone) gives today rather than crashing.
   function fromISO(s) {
     if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(s)) { var t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); }
-    var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]);
+    var p = s.split('-'), d = new Date(2000, +p[1] - 1, +p[2]);
+    d.setFullYear(+p[0]);                                  // years before 100 stay as typed, not 19xx
+    return d;
   }
   function isISO(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + 'T12:00:00').getTime()); }
   function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
@@ -1366,16 +1374,32 @@ window.readLogo = function () {
     return null;
   }
 
+  // A date said that is not a real day ("Nov 31", "13/5", "the 45th"): the date is left for the person to pick
+  var BAD = 'bad';
+  function strictDate(d) { return d || BAD; }
+  function thanksgiving(y) { var d = new Date(y, 10, 1); d.setDate(1 + (11 - d.getDay()) % 7 + 21); return d; }
   function extractDate(text, now) {
     var m, d = null;
     var rules = [
+      [/\b(?:on\s+)?(\d{4})-(\d{1,2})-(\d{1,2})\b/,
+        function (m) { return strictDate(realDate(+m[1], +m[2] - 1, +m[3])); }],
       [new RegExp('\\b(?:on\\s+)?' + MONTH_RE + '\\.?\\s+(?:the\\s+)?' + DAY_RE + '\\b(?:,?\\s+(\\d{4}))?', 'i'),
-        function (m) { return recent(monthNum(m[1]), dayNum(m[2]), m[3] && +m[3], now); }],
-      [new RegExp('\\b(?:on\\s+)?(?:the\\s+)?' + DAY_RE + '\\s+of\\s+' + MONTH_RE + '\\b(?:,?\\s+(\\d{4}))?', 'i'),
-        function (m) { return recent(monthNum(m[2]), dayNum(m[1]), m[3] && +m[3], now); }],
+        function (m) { return strictDate(dayNum(m[2]) <= 31 && recent(monthNum(m[1]), dayNum(m[2]), m[3] && +m[3], now)); }],
+      [new RegExp('\\b(?:on\\s+)?(?:the\\s+)?' + DAY_RE + '\\s+(of\\s+)?' + MONTH_RE + '\\b(?:,?\\s+(\\d{4}))?', 'i'),
+        function (m) {
+          if (!m[2] && /^may$/i.test(m[3]) && !/^on\s/i.test(m[0]) && !m[4]) return null;   // "12 may be in heat" is not a date
+          return strictDate(dayNum(m[1]) <= 31 && recent(monthNum(m[3]), dayNum(m[1]), m[4] && +m[4], now));
+        }],
       [/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?!\d)/i,
-        function (m) { return recent(+m[1] - 1, +m[2], m[3] && +m[3], now); }],
-      [new RegExp('\\b' + SMALL_RE + '\\s+(days?|weeks?)\\s+ago\\b', 'i'),
+        function (m) { return strictDate(+m[1] >= 1 && +m[1] <= 12 && recent(+m[1] - 1, +m[2], m[3] && +m[3], now)); }],
+      [/\b(?:a\s+)?couple(?:\s+of)?\s+days\s+(?:ago|back)\b/i, function () { return addDays(now, -2); }],
+      [/\b(?:the\s+)?night\s+before\s+last\b/i, function () { return addDays(now, -2); }],
+      [/\bthanksgiving(?:\s+day)?\b/i, function () {
+        var t = thanksgiving(now.getFullYear());
+        if (preferFuture ? t < addDays(now, -60) : t > addDays(now, 1)) t = thanksgiving(now.getFullYear() + (preferFuture ? 1 : -1));
+        return t;
+      }],
+      [new RegExp('\\b' + SMALL_RE + '\\s+(days?|weeks?)\\s+(?:ago|back)\\b', 'i'),
         function (m) { return addDays(now, -smallNum(m[1]) * (/^w/i.test(m[2]) ? 7 : 1)); }],
       [/\blast\s+week\b/i, function () { return addDays(now, -7); }],
       [new RegExp('\\bin\\s+' + SMALL_RE + '\\s+(days?|weeks?)\\b', 'i'),
@@ -1388,15 +1412,17 @@ window.readLogo = function () {
       [/\byesterday(?:\s+(?:morning|afternoon|evening))?\b|\blast\s+night\b/i, function () { return addDays(now, -1); }],
       [/\btomorrow\b/i, function () { return addDays(now, 1); }],
       [/\btoday\b|\btonight\b|\bthis\s+(?:morning|afternoon|evening)\b|\bjust\s+now\b/i, function () { return addDays(now, 0); }],
-      [/(?<!\b(?:sow|gilt|named|called)\s)\b(?:on\s+)?((?:this\s+)?past\s+|last\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b(?:\s+night\b)?/i,
+      [/(?<!\b(?:sow|gilt|named|called)\s)\b(?:on\s+)?((?:this\s+)?past\s+|last\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|tues?|weds?|thurs?|thu|fri|sat)\b\.?(?:\s+night\b)?/i,
         function (m) {
-          if (preferFuture && !m[1]) return addDays(now, (WEEKDAYS.indexOf(m[2].toLowerCase()) - now.getDay() + 7) % 7);
-          var back = (now.getDay() - WEEKDAYS.indexOf(m[2].toLowerCase()) + 7) % 7;
+          var wd = WEEKDAYS.map(function (w) { return w.slice(0, 3); }).indexOf(m[2].toLowerCase().slice(0, 3));
+          if (preferFuture && !m[1]) return addDays(now, (wd - now.getDay() + 7) % 7);
+          var back = (now.getDay() - wd + 7) % 7;
           if (back === 0 && m[1] && /last/i.test(m[1])) back = 7;
           return addDays(now, -back);
         }],
-      [new RegExp('\\b(?:on\\s+)?the\\s+' + DAY_RE + '(?!\\s+(?:litter|pig|sow|gilt|boar))\\b', 'i'),
-        function (m) { return dayOfMonth(dayNum(m[1])); }]
+      // "the 30th" (but not "for the first time", "the second day", "the third man")
+      [new RegExp('\\b(?:on\\s+)?the\\s+' + DAY_RE + '\\b(?!\\s+(?:litter|pig|sow|gilt|boar|time|times|day|days|heat|service|breeding|dose|round|cycle|try|one|man|week|month|year)\\b)', 'i'),
+        function (m) { return strictDate(dayOfMonth(dayNum(m[1]))); }]
     ];
     // "the 30th": this month's, or the nearest month before (or after, for a due date) that has that day
     function dayOfMonth(n) {
@@ -1413,6 +1439,7 @@ window.readLogo = function () {
       m = rules[i][0].exec(text);
       if (m) {
         d = rules[i][1](m);
+        if (d === BAD || d === false || d === 0) return { date: '', said: true, bad: tidy(m[0]), rest: text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length) };
         if (d && !isNaN(d)) {
           text = text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length);
           // drop a leftover "this morning" etc. once the day itself is known
@@ -1443,19 +1470,35 @@ window.readLogo = function () {
   }
 
   /* Time of day: an exact time ("at 6:30 am") or just morning / afternoon / evening */
+  // "118 standing 1830": a 24-hour time at the end, after the sow (never the sow's own number)
+  function trailing24(t) {
+    var x = /\s([01]\d|2[0-3])([0-5]\d)(?:\s*(?:hours|hrs))?\s*$/.exec(t);
+    if (!x) return null;
+    var before = t.slice(0, x.index);
+    return /\d/.test(before) && !/\b(?:sow|gilt|number|no\.?|#)\s*$/i.test(before) && !/(?:\d(?:st|nd|rd|th)?|,)\s*$/i.test(before) ? x : null;
+  }
   function extractTime(text) {
     var time = '', part = '', m, h, min;
     if (/\bmorning\b/i.test(text)) part = 'morning';
     else if (/\bafternoon\b/i.test(text)) part = 'afternoon';
     else if (/\b(?:evening|tonight|night)\b/i.test(text)) part = 'evening';
-    m = /\b(?:(?:at|around|about)\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i.exec(text);
+    var HOUR = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+    var HW = '(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
+    function later(h) { return h < 12 && (part === 'afternoon' || part === 'evening') ? h + 12 : h; }
+    m = /\b(?:(?:at|around|about)\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i.exec(text);
     if (m) {
       h = (+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0); min = +(m[2] || 0);
-    } else if ((m = /\b(?:at|around|about)\s+(\d{1,2}):(\d{2})\b/i.exec(text))) {
+    } else if ((m = new RegExp('\\b(?:(?:at|around|about)\\s+)?(half|quarter)\\s+(past|after|to|til)\\s+' + HW + '\\b', 'i').exec(text))) {
+      h = HOUR[m[3].toLowerCase()] || +m[3]; min = /half/i.test(m[1]) ? 30 : 15;
+      if (/to|til/i.test(m[2])) { h = (h + 11) % 12 || 12; min = 60 - min; }
+      h = later(h);
+    } else if ((m = /\b(?:(?:at|around|about)\s+)?(\d{1,2}):(\d{2})\b/i.exec(text))) {
+      h = later(+m[1]); min = +m[2];
+    } else if ((m = /\b(?:(?:at|around|about)\s+)?(noon|midday|midnight)\b/i.exec(text))) {
+      h = /midnight/i.test(m[1]) ? 0 : 12; min = 0;
+    } else if ((m = /\b(?:at|around|about)\s+([01]\d|2[0-3])([0-5]\d)\b(?:\s*(?:hours|hrs))?/i.exec(text)) ||
+               (m = trailing24(text))) {
       h = +m[1]; min = +m[2];
-      if (h < 12 && (part === 'afternoon' || part === 'evening')) h += 12;
-    } else if ((m = /\b(?:at|around|about)\s+noon\b/i.exec(text))) {
-      h = 12; min = 0;
     } else if ((m = /\b(?:at|around|about)\s+(\d{1,2})(?:\s*o'?clock)?(?![\d:\/-])(?!\s*(?:days?|weeks?)\b)/i.exec(text)) && +m[1] >= 1 && +m[1] <= 12) {
       h = +m[1]; min = 0;
       if (h < 12 && (part === 'afternoon' || part === 'evening' || (part !== 'morning' && h < 6))) h += 12;   // "at 3" on a farm is the afternoon
@@ -1472,12 +1515,16 @@ window.readLogo = function () {
   var PHRASES = [
     ['out', ['went out of heat', 'out of standing heat', 'out of heat', 'went out', 'gone out', 'is out', 'was out',
       'went off heat', 'went off', 'stopped standing', 'quit standing', 'done standing', 'no longer standing',
-      'not standing anymore', 'not standing', 'would not stand', "wouldn't stand", "won't stand", 'stopped', 'out']],
+      'not standing anymore', 'not standing', 'would not stand', "wouldn't stand", "won't stand", 'stopped', 'out',
+      'came out of heat', 'off heat', 'finished her heat', 'finished heat', 'finished', 'is done', 'done']],
     ['standing', ['first standing heat', 'standing heat', 'first standing', 'first stood', 'started standing',
       'is standing', 'was standing', 'standing', 'stood', 'first stand', 'stands', 'locked up', 'locking up', 'lock up', 'locks up', 'locked']],
     ['signs', ['heat signs first noticed', 'first heat signs', 'heat signs', 'signs of heat', 'showing signs',
       'showing heat', 'coming into heat', 'coming into estrus', 'coming in heat', 'coming in', 'came into heat',
-      'came in heat', 'came in', 'showed heat', 'showed signs', 'shows heat', 'in heat', 'into estrus', 'in estrus', 'first noticed', 'signs']]
+      'came in heat', 'came in', 'showed heat', 'showed signs', 'shows heat', 'in heat', 'into estrus', 'in estrus', 'first noticed', 'signs',
+      'starting to come into heat', 'starting to come in', 'starting to cycle', 'back in heat', 'returned to heat', 'return to heat',
+      'returning to heat', 'came back in heat', 'cycling', 'in season', 'red and swollen', 'swollen vulva', 'swollen', 'red vulva',
+      'riding other sows', 'riding others', 'riding', 'mounting', 'ears up', 'ears are up', 'heat']]
   ];
   function findPhrase(t, list) {
     var best = null;
@@ -1517,17 +1564,71 @@ window.readLogo = function () {
       return (lead ? lead + ' ' : sp) + out;
     });
   }
+  // Take out what is not part of the entry: emoji, quotes, filler words, common typos and slips of the tongue
+  function scrub(t) {
+    var prev;
+    t = ' ' + String(t) + ' ';
+    t = t.replace(/<[^>]*>/g, ' ')                                                    // stray markup
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')                 // invisible characters
+      .replace(/[\ud83c-\ud83e][\udc00-\udfff]|[\u2600-\u27bf\ufe0f\u200d]/g, ' ')     // emoji
+      .replace(/["“”«»\[\]{}]/g, ' ').replace(/(^|\s)['‘’]+|['‘’]+(?=\s|$)/g, '$1 ')  // quotes (not the ' in "she's")
+      .replace(/\(([^)]*)\)/g, ' ')                                                   // "(AI)", "(the big one)"
+      .replace(/\s*(?:->|=>|→|⇒)\s*/g, ' to ').replace(/\s*×\s*/g, ' x ')
+      .replace(/\b(?:um+|uh+|uhm+|erm*|hmm+|ah+)\b[,.]?/gi, ' ')
+      .replace(/\b(?:so|sew|saw|sows)\s+(?=\d)/gi, 'sow ')                           // "so 118" is "sow 118"
+      .replace(/\ba\s+hundred\b/gi, 'one hundred');
+    do {
+      prev = t;
+      t = t.replace(/^\s*(?:ok(?:ay)?|so|yeah|yep|yes|alright|all\s+right|hey|hi|well|fyi|note|and|also|just|right)\b[,.!:]?\s+/i, ' ')
+        .replace(/[,.!]?\s*\b(?:lol|lmao|haha|thanks|thank\s+you|thx|ty|i\s+think|i\s+guess|please|pls|over|ok(?:ay)?)\s*[.!]*\s*$/i, ' ');
+    } while (t !== prev);
+    return t
+      // typos and run-together words
+      .replace(/\b(bred|bread|breed|brad)to\b/gi, '$1 to').replace(/(\d)(bred|bread|breed)\b/gi, '$1 $2')
+      .replace(/\b(?:brd|bded|bredd|brerd|bref|vred)\b/gi, 'bred')
+      .replace(/\b(bred|bread|breed|brad)\s+(?:t|2|tp|ot)\s+(?=[a-z])/gi, '$1 to ')
+      .replace(/\b(?:to|2)\s*day\b(?=\s*(?:[,.!]|$))|\b(?:todya|tday|todat|toady|tdy)\b/gi, 'today')
+      .replace(/\b(?:yday|yest|yesterdy|yesterdau|ysterday|yesteday|yesturday|yeaterday|yesterady)\b/gi, 'yesterday')
+      .replace(/\b(?:tmrw|tomorow|tommorow|tommorrow)\b/gi, 'tomorrow')
+      .replace(/\b(?:standin|standng|stnading|standign|stading|standinf|stnding)\b/gi, 'standing')
+      .replace(/\bin\s+(?:hear|heta|haet|het|hest|heaat)\b/gi, 'in heat')
+      .replace(/\bwnet\b/gi, 'went').replace(/\bmornin\b/gi, 'morning')
+      // farm details that are not part of the entry
+      .replace(/\b(?:in|to)\s+(?:pen|crate|stall|barn|lot)\s*#?\s*\d+\b/gi, ' ')
+      .replace(/\bin\s+the\s+(?:[a-z]+\s+)?(?:barn|pen|lot|crate|stall|pasture|field)\b/gi, ' ')
+      .replace(/\bwith\s+(?:\d+|two|three|one)\s+doses?\b/gi, ' ')
+      .replace(/\b(?:good|nice|strong|great)\s+stand\b/gi, ' ')
+      .replace(/\bfrom\s+the\s+(?:boar\s+)?stud\b/gi, ' ')
+      .replace(/\b(?:fresh|frozen|cooled)?\s*semen\b/gi, ' ')
+      .replace(/\b(?:on\s+)?the\s+(?:first|second|third|1st|2nd|3rd)\s+day\s+of\s+(?:standing|heat)\b/gi, ' ')
+      .replace(/[,.]?\s*\b(?:first|second|third|1st|2nd|3rd)\s+(?:service|breeding|dose)\s*$/gi, ' ')
+      .replace(/\b(?:stopped\s+eating|off\s+(?:her\s+)?feed)\b/gi, ' ')
+      .replace(/\s[-–—:]\s*(?=(?:bred|bread|breed|was|is|in|standing)\b)/gi, ' ');
+  }
   function normalise(t) {
-    t = ' ' + t + ' ';
+    t = scrub(t);
     t = t.replace(/\b(sow|gilt|number|no\.?|#)\s*(\d{1,4})\s*\/\s*(\d{1,4})\b/gi, '$1 $2-$3');       // "sow 12/4" is an ear notch, not a date
+    t = t.replace(/^\s*((?:bred|bread|breed)\s+)?(\d{1,3})\s*\/\s*(\d{1,3})(?=\s)(?!\s+(?:(?:bred|bread|breed)\s+)?(?:sow\s+|gilt\s+)?\d)/i, '$1$2-$3');    // "12/4 bred to ...": a sow said first is a notch
+    t = t.replace(/\b(?:ear\s+notch(?:ed)?|notch(?:\s+number)?|tag(?:\s+number)?|ear\s+tag)\s+(?=\d)/gi, '');
     t = spokenNumbers(t);
     t = t.replace(/\ba\.?\s?i\.?'?d\b/gi, 'bred')                                                       // "AI'd"
+      .replace(/\b(?:hand|live|double|single|pen)\s+(?=(?:bred|mated|covered|serviced)\b)/gi, '')
+      .replace(/\b(?:first|second|third|1st|2nd|3rd)\s+(?:breeding|service)\b/gi, 'bred')
+      .replace(/\bgot\s+(?:a\s+)?(?:(?:first|second|third|another)\s+)?dose\s+(?:of|from)\b/gi, 'bred to')
+      .replace(/(^|\s)(?:a\.i\.?|ai)(?=\s)/gi, function (all, sp, off, str) {
+        return /\b(?:bred|bread|breed|brad)\s+(?:(?:by|with)\s+)?$/i.test(str.slice(0, off) + sp) ? all : sp + 'bred';   // "AI 118 with Hang Time"
+      })
+      .replace(/\b(?:will\s+farrow|farrows|farrowing\s+date|farrowing|due\s+date|due\s+to\s+farrow(?:\s+on)?)\b/gi, 'due')
+      .replace(/\b(?:she|she's|she\s+is|her)\s+(?=due\b)/gi, ' ')
+      .replace(/\b(?:is|was)\s+due\b/gi, 'due')
+      .replace(/\band\s+again\b.*$/i, ' ')
       .replace(/\b(?:artificially\s+)?(?:inseminated|mated|serviced|covered|re-?bred)\b/gi, 'bred')
       .replace(new RegExp('\\b(' + BRED + ')\\s+(?:by\\s+|with\\s+)?(?:a\\.?i\\.?|artificial(?:ly)?(?:\\s+insemination)?)(?=\\s)', 'gi'), '$1')
       .replace(new RegExp('\\b(' + BRED + ')\\s+(.+?)\\s+(?:again|twice|a\\s+second\\s+time)\\b', 'gi'), '$1 $2')
       .replace(new RegExp('\\b(' + BRED + ')\\s+(?:again|twice|a\\s+second\\s+time)\\b', 'gi'), '$1')
       .replace(/\b([a-z0-9-]+)['’]s\s+(in|been|standing|out|bred|bread|due)\b/gi, '$1 is $2')            // "Rosie's in heat"
-      .replace(new RegExp('\\b(' + BRED + ')\\s+(?:her|it|them)(?=\\s+(?:to|with|by)\\b)', 'gi'), '$1');        // "bred her to Big Red"
+      .replace(new RegExp('\\b(' + BRED + ')\\s+(?:her|it|them)\\b', 'gi'), '$1')         // "bred her to Big Red"
+      .replace(/\bheat\s+check(?:ed)?\s+(.+?)\s+(?:positive|pos|\+)(?=\s|$)/gi, '$1 in heat');
     return t.replace(/\s+/g, ' ').trim();
   }
   function knownBoar(name) { var k = key(name); return data.breedings.concat(data.archived).some(function (r) { return r.boar && key(r.boar) === k; }); }
@@ -1535,45 +1636,90 @@ window.readLogo = function () {
     raw = normalise(raw);
     var tm = extractTime(raw);
     // "Sow 118 is due November 16th": the date is her due date, so the breeding date is 114 days earlier
-    var dueSaid = /\bdue\b/i.test(tm.rest);
+    var overdue = /\b(?:is\s+|she's\s+)?overdue\b/i.exec(tm.rest);
+    if (overdue) tm.rest = tm.rest.replace(overdue[0], ' due ');
+    var dueSaid = /\bdue\b/i.test(tm.rest) && !/\b(?:to|with|by)\s+due\b/i.test(tm.rest);   // "bred to Due Process" is a boar
     if (dueSaid) tm.rest = tm.rest.replace(/\b(?:(?:is|was)\s+)?due(?:\s+to\s+farrow)?\b/i, ' ');
     preferFuture = dueSaid;
     var got = extractDate(tm.rest, now || new Date());
     preferFuture = false;
-    if (dueSaid && got.said) got.date = plusDays(got.date, -FARROW_DAYS);
+    if (dueSaid && got.said && got.date) got.date = plusDays(got.date, -FARROW_DAYS);
     var t = tidy(got.rest.replace(/\b(?:(?:in\s+the|this|that|at|last)\s+)?(?:morning|afternoon|evening|night)\b/gi, ' ')
       .replace(/\b(?:and|or)\s+(?:today|yesterday)\b/gi, ' '));
-    var base = { date: got.date, dateSaid: got.said, time: tm.time, part: tm.part };
+    var base = { date: got.date, dateSaid: got.said, badDate: got.bad || '', time: tm.time, part: tm.part };
+    if (dueSaid && !got.said) { base.date = ''; base.noDue = true; }
 
     if (!new RegExp('\\b' + BRED + '\\b', 'i').test(t)) {
+      // The first heat word said decides ("118 in heat, put her out with the boar" is heat signs)
+      var hit = null, hitType = '';
       for (var i = 0; i < PHRASES.length; i++) {
         var m = findPhrase(t, PHRASES[i][1]);
-        if (!m) continue;
-        var before = tidy(t.slice(0, m.index)), after = tidy(t.slice(m.index + m[0].length));
+        if (m && (!hit || m.index < hit.index || (m.index === hit.index && m[0].length > hit[0].length))) { hit = m; hitType = PHRASES[i][0]; }
+      }
+      if (hit) {
+        var before = tidy(t.slice(0, hit.index)), after = tidy(t.slice(hit.index + hit[0].length));
         var sow = before || after.replace(/^(?:(?:for|on|with|in)\s+)+/i, '');
         var prev;
-        do { prev = sow; sow = sow.replace(/\s+(?:is|was|has|had|been|just|now|first|started|she|in|into|went|showing|a|the)$/i, ''); } while (sow !== prev);
-        base.kind = 'heat'; base.type = PHRASES[i][0]; base.sow = cleanSow(sow);
+        do {
+          prev = sow;
+          sow = sow.replace(/\s+(?:is|was|has|had|been|just|now|first|started|starting|she|she's|in|into|went|came|come|back|still|getting|showing|looks|seems|like|a|the|and|her|may|might|be|maybe|probably|possibly)$/i, '')
+            .replace(/^(?:heat\s+check(?:ed)?|checked|check)\s+/i, '');
+        } while (sow !== prev);
+        base.kind = 'heat'; base.type = hitType; base.sow = cleanSow(sow);
+        // "not in heat yet", "still not standing": nothing to record, so no stage is picked
+        if (/\b(?:not|isn't|wasn't|no)\b[^,.]*\byet\b|\bstill\s+not\b|\bnot\s+(?:in\s+heat|yet)\b/i.test(t)) {
+          base.type = '';
+          base.warn = 'Sounds like she is not in heat yet. Pick a stage only if you want to save something.';
+        }
+        // Another sow later on ("118 standing, 120 went out")
+        if (before && /(?:^|[\s,])(?:sow\s+|gilt\s+)?\d{1,4}(?:-\d{1,3})?\b/.test(after) && findPhrase(after, PHRASES[0][1].concat(PHRASES[1][1], PHRASES[2][1]))) base.many = true;
         return base;
       }
     }
 
     var TO = '(?:to|too|with|by)';
-    var sowB = '', boar = '', mm;
-    // "bred sow 118 to Hang Time"
-    mm = new RegExp('^(?:i\\s+|we\\s+)?' + BRED + '\\s+(.+?)\\s+' + TO + '\\s+(.+)$', 'i').exec(t);
-    // "sow 118 was bred to Hang Time"
-    if (!mm) mm = new RegExp('^(.+?)\\s+(?:was\\s+|got\\s+|is\\s+)?' + BRED + '\\s+' + TO + '\\s+(.+)$', 'i').exec(t);
-    // "bred to Hang Time sow 118"
-    var after = new RegExp('^(?:i\\s+|we\\s+)?' + BRED + '\\s+' + TO + '\\s+(.+?)\\s+((?:sow|gilt)\\s+.+)$', 'i').exec(t);
-    if (after) mm = [after[0], after[2], after[1]];
-    if (mm) { sowB = mm[1]; boar = mm[2]; }
-    else if ((mm = /^(.+?)\s+to\s+(.+)$/i.exec(t))) { sowB = mm[1]; boar = mm[2]; }
-    else if ((mm = new RegExp('^(.+?)\\s+' + BRED + '\\s+(.+)$', 'i').exec(t)) && knownBoar(mm[1])) { sowB = mm[2]; boar = mm[1]; }
-    else { sowB = t.replace(new RegExp('\\b(?:was\\s+)?' + BRED + '\\b', 'i'), ''); }
+    var sowB = '', boar = '', mm, swapOk = false;
+    // "Sow: 118 Boar: Hang Time", "Bred 118. Boar Hang Time."
+    mm = new RegExp('^(?:' + BRED + '\\s+)?(?:(?:sow|gilt)\\s*:?\\s+)?(.+?)[.,;:]?\\s+boar\\s*:?\\s+(.+)$', 'i').exec(t);
+    if (mm && !/\b(?:to|too|with|by|the|a)\s*$/i.test(mm[1])) { sowB = mm[1]; boar = mm[2]; }
+    else {
+      // "bred sow 118 to Hang Time", "Mike bred 118 to Hang Time"
+      mm = new RegExp('^(?:(?:i|we|[a-z]+)\\s+)?(?:just\\s+)?' + BRED + '\\s+(?!' + TO + '\\b)(.+?)\\s+' + TO + '\\s+(.+)$', 'i').exec(t);
+      // "sow 118 was bred to Hang Time"
+      if (!mm) mm = new RegExp('^(.+?)\\s+(?:was\\s+|got\\s+|is\\s+|just\\s+)?' + BRED + '\\s+' + TO + '\\s+(.+)$', 'i').exec(t);
+      // "bred to Hang Time sow 118", "bred to Hang Time: 118"
+      var after = new RegExp('^(?:i\\s+|we\\s+)?' + BRED + '\\s+' + TO + '\\s+(.+?)[\\s:,]+((?:sow|gilt)\\s+.+|\\d{1,4}(?:-\\d{1,3})?)$', 'i').exec(t);
+      if (after) mm = [after[0], after[2], after[1]];
+      if (mm) { sowB = mm[1]; boar = mm[2]; swapOk = true; }
+      // "Put Hang Time on 118", "Used Hang Time on 118"
+      else if ((mm = /^(?:put|used|use)\s+(.+?)\s+on\s+(.+)$/i.exec(t))) { sowB = mm[2]; boar = mm[1]; }
+      // "118 x Hang Time", "118 - Hang Time", "118/Hang Time", "118 to Hang Time", "Hang Time on Rosie", "118 got Hang Time", "118 bred Hang Time"
+      else if ((mm = new RegExp('^(.+?)\\s*(?:\\s(?:x|to|on|got|with|w/|' + BRED + ')\\s|\\s[-–—]\\s|/)\\s*(.+)$', 'i').exec(t))) {
+        sowB = mm[1]; boar = mm[2]; swapOk = true;
+        sowB = sowB.replace(new RegExp('^(?:i\\s+|we\\s+)?' + BRED + '\\s+', 'i'), '');
+      }
+      // "Bred 118 Hang Time", "118 Hang Time": a number, then a name
+      else if ((mm = new RegExp('^(?:(?:i|we)\\s+)?(?:' + BRED + '\\s+)?((?:sow\\s+|gilt\\s+)?\\d{1,4}(?:-\\d{1,3})?)\\s+(?:' + BRED + '\\s+)?([a-z].*)$', 'i').exec(t))) { sowB = mm[1]; boar = mm[2]; }
+      else { sowB = t.replace(new RegExp('\\b(?:was\\s+)?' + BRED + '\\b', 'i'), ''); }
+    }
     sowB = sowB.replace(/[,;]?\s*\b(?:is\s+|was\s+)?(?:(?:in\s+)?(?:standing\s+)?heat|standing|stood|locked(?:\s+up)?|in\s+estrus)\b[,;]?/gi, ' ')
       .replace(/\s+(?:is|was|got|has|been|and)$/i, '');
-    base.kind = 'breeding'; base.sow = cleanSow(sowB); base.boar = cleanBoar(boar);
+    // The boar ends at the first comma or full stop ("Hang Time, she's due April 1st", "Hang Time. Sow 120 ...")
+    var cut = /\s*(?:[,;]|(?<!\b(?:mr|mrs|ms|dr|st|jr|sr|mt))\.(?=\s|$)|\s(?:then|and\s+then)\s)\s*/i.exec(boar);
+    var rest = '';
+    if (cut) { rest = boar.slice(cut.index + cut[0].length); boar = boar.slice(0, cut.index); }
+    if (/\b\d{1,4}\b.*\b(?:bred|bread|standing|heat|out|to)\b|\b(?:sow|gilt)\s+\d/i.test(rest)) base.many = true;
+    // "... Hang Time 12-3": a date at the very end
+    var tail = /\s(\d{1,2})[-.](\d{1,2})$/.exec(tidy(boar));
+    if (tail && !base.dateSaid && +tail[1] >= 1 && +tail[1] <= 12) {
+      var td = recent(+tail[1] - 1, +tail[2], 0, now || new Date());
+      if (td) { base.date = toISO(td); base.dateSaid = true; boar = tidy(boar).slice(0, tail.index); }
+    }
+    boar = boar.replace(/\s+by\s+[A-Z][a-z]+$/, '');                                   // "... by Mike"
+    base.kind = 'breeding'; base.sow = cleanSow(sowB); base.boar = cleanBoar(boar); base.swapOk = swapOk;
+    var two = /^(\d{1,2})\s+(\d{1,2})$/.exec(base.sow);
+    if (two) base.sow = two[1] + '-' + two[2];                                         // "7 2" is ear notch 7-2
+    base.rest = rest;
     return base;
   }
 
@@ -1602,9 +1748,69 @@ window.readLogo = function () {
         var closedSheet = m.attributeName === 'hidden' && t.hidden && (t.classList.contains('sheet') || t.classList.contains('chatsheet')) && m.oldValue === null;
         var closedDrawer = m.attributeName === 'class' && t.id === 'drawer' && /\bopen\b/.test(m.oldValue || '') && !t.classList.contains('open');
         if (closedSheet || closedDrawer) blockTaps(400);
+        var isOverlay = t.classList.contains('sheet') || t.classList.contains('chatsheet');
+        if (isOverlay && m.attributeName === 'hidden') overlayChanged(t, !t.hidden && m.oldValue !== null ? 'open' : closedSheet ? 'closed' : '');
+        if (t.id === 'drawer' && m.attributeName === 'class') {
+          var was = /\bopen\b/.test(m.oldValue || ''), now = t.classList.contains('open');
+          overlayChanged(t, now && !was ? 'open' : was && !now ? 'closed' : '');
+        }
       });
     }).observe(document.body, { attributes: true, attributeFilter: ['hidden', 'class'], attributeOldValue: true, subtree: true });
   }
+
+  /* ---------- A year typed with 2 digits ---------- */
+  // Typing 12/01/26 in a date box gives the year 0026. Read it as 2026 (or 1999 for 99), and say so.
+  document.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t || t.type !== 'date' || !t.value) return;
+    var y = +t.value.slice(0, 4);
+    if (y >= 1950 && y <= 2100) return;
+    var fixed = y < 100 ? (y <= 50 ? 2000 + y : 1900 + y) : 0;
+    if (fixed) {
+      t.value = fixed + t.value.slice(4);
+      if (t.value) { toast('Year read as ' + fixed); t.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    }
+    t.value = '';
+    toast('That year does not look right. Pick the date again.');
+  }, true);
+
+  /* ---------- The phone's Back button or swipe (Android) ---------- */
+  // Each screen that opens over the app adds a step to the browser history, so Back closes that screen
+  // (keeping what was typed in the app) instead of leaving the app.
+  var overlays = [], skipBack = 0, ignorePop = 0, owedBacks = 0;
+  function overlayChanged(el, how) {
+    if (!how || !window.history || !history.pushState) return;
+    var at = overlays.indexOf(el);
+    if (how === 'open' && at < 0) {
+      overlays.push(el);
+      // One screen closing as another opens (Options -> My herd) keeps the same step
+      if (owedBacks > 0) { owedBacks--; try { history.replaceState({ sowOverlay: overlays.length }, ''); } catch (e) {} }
+      else { try { history.pushState({ sowOverlay: overlays.length }, ''); } catch (e) {} }
+    } else if (how === 'closed' && at >= 0) {
+      overlays.splice(at, 1);
+      if (skipBack > 0) { skipBack--; return; }
+      owedBacks++;
+      setTimeout(function () {                                         // closed with its own button: take its step off
+        var n = Math.min(owedBacks, history.state && history.state.sowOverlay ? history.state.sowOverlay : 0);
+        owedBacks = 0;
+        if (n > 0) { ignorePop++; history.go(-n); }
+      }, 0);
+    }
+  }
+  window.addEventListener('popstate', function () {
+    if (ignorePop > 0) { ignorePop--; return; }
+    var top = overlays[overlays.length - 1];
+    if (!top) return;
+    function again() { try { history.pushState({ sowOverlay: overlays.length }, ''); } catch (e) {} }
+    var sub = top.id === 'drawer' ? document.getElementById('drawerBack') : top.id === 'herdSheet' ? document.getElementById('herdBack') : null;
+    if (sub && !sub.hidden) { sub.click(); again(); return; }          // a page inside: go back one page
+    var close = top.id === 'drawer' ? document.getElementById('drawerClose')
+      : top.querySelector('#cancelBtn, [id$="Cancel"], [id$="Close"], [id$="close"]') || top.querySelector('[id$="Back"]');
+    skipBack++;
+    if (close) close.click(); else top.hidden = true;
+    var still = top.id === 'drawer' ? top.classList.contains('open') : !top.hidden;
+    if (still) { skipBack--; again(); }                                  // it stayed open (e.g. asked first)
+  });
 
   /* ---------- Storage (stays on this phone) ---------- */
   var KEY = 'sowtracker.v1';
@@ -1736,6 +1942,124 @@ window.readLogo = function () {
     }
     return value;
   }
+  /* Names already on file come first: "Christmas Eve", "Morning Glory" or "Due Process" are names, not dates */
+  var DATE_WORDS = /^(?:(?:sun|mon|tues|wednes|thurs|fri|satur)day|today|tonight|yesterday|tomorrow|morning|afternoon|evening|night|noon|midnight|christmas|thanksgiving|(?:jan|febr)uary|march|april|may|june|july|august|september|october|november|december|last|next|this|week|day|the|first|second|third)$/i;
+  function nameKey(s) { return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ''); }
+  function knownNames() {
+    var seen = Object.create(null), out = [];
+    function add(name, role) {
+      if (typeof name !== 'string' || name.length < 2 || name.length > 60 || !/[a-z]/i.test(name)) return;
+      var k = key(name);
+      if (!seen[k]) { seen[k] = { name: name, sow: false, boar: false }; out.push(seen[k]); }
+      seen[k][role] = true;
+    }
+    data.breedings.concat(data.archived).forEach(function (r) { if (r.boar) add(r.boar, 'boar'); });
+    data.litters.forEach(function (l) { if (l.sire) add(l.sire, 'boar'); });
+    everything().concat(data.archived).forEach(function (r) { if (r.sow) add(r.sow, 'sow'); });
+    data.sows.forEach(function (p) { add(p.name, 'sow'); });
+    return out.sort(function (a, b) { return b.name.length - a.name.length; });
+  }
+  function protectNames(text, names) {
+    var found = [];
+    names.slice(0, 5000).forEach(function (n) {
+      var words = n.name.trim().split(/\s+/);
+      var dateOnly = words.every(function (w) { return DATE_WORDS.test(w); });
+      // "hang time", "Hangtime", "S and K Buckle Up" all match "S&K Buckle Up"
+      var body = words.map(function (w) {
+        return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/&/g, '\\s*(?:&|and)\\s*').replace(/'/g, "['’]?");
+      }).join('\\s*');
+      var lead = dateOnly ? '(^\\s*|\\b(?:to|with|by|bred|sow|gilt|boar|and)\\s+)' : '(^|[^a-z0-9\\u00c0-\\uffff])';
+      var re = new RegExp(lead + '(' + body + ')(?![a-z0-9])', 'i'), m = re.exec(text);
+      if (!m) return;
+      var at = m.index + m[1].length;
+      text = text.slice(0, at) + 'zq' + found.length + 'zq' + text.slice(at + m[2].length);
+      found.push(n);
+    });
+    return { text: text, found: found };
+  }
+  // A close spelling of a name on file ("Hang Tom", "Bigred", "Buckle Up", "124" for "12-4"), only when just one fits
+  function editDistance(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 9;
+    var d = [], i, j;
+    for (i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (j = 0; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length];
+  }
+  function closeKnown(value, field, names) {
+    if (!value) return value;
+    var k = nameKey(value), list = names.filter(function (n) { return n[field]; }), hits;
+    if (!k) return value;
+    for (var i = 0; i < list.length; i++) if (key(list[i].name) === key(value)) return list[i].name;
+    hits = list.filter(function (n) { return nameKey(n.name) === k; });
+    if (hits.length === 1) return hits[0].name;
+    if (/^\d[\d\s-]*$/.test(value)) {                                  // numbers: only an exact match without the dash
+      var digits = value.replace(/\D/g, '');
+      hits = everything().concat(data.archived).map(function (r) { return r.sow; }).filter(function (s, j, a) {
+        return typeof s === 'string' && /^\d[\d\s-]*$/.test(s) && /-/.test(s) && s.replace(/\D/g, '') === digits && a.indexOf(s) === j;
+      });
+      return hits.length === 1 && !knownSow(value) ? hits[0] : value;
+    }
+    if (k.length < 5) return value;
+    hits = list.filter(function (n) {
+      var nk = nameKey(n.name);
+      return /[a-z]/.test(nk) && !/\d/.test(nk) && k.indexOf(nk) < 0 &&     // "Hang Time Jr" is its own boar, not a slip for "Hang Time"
+        editDistance(k, nk) <= (Math.max(k.length, nk.length) >= 8 ? 2 : 1);
+    });
+    if (hits.length !== 1) {
+      var words = key(value);
+      hits = list.filter(function (n) { var nk = key(n.name); return nk !== words && (' ' + nk).slice(-words.length - 1) === ' ' + words; });
+    }
+    return hits.length === 1 ? hits[0].name : value;
+  }
+  // What a typed or spoken entry means, ready for the sheet. Never saves anything.
+  function understand(text, now) {
+    text = tidy(String(text || '')).slice(0, 300);
+    var names = knownNames();
+    var prot = protectNames(scrub(text), names), found = prot.found;
+    var p = parseEntry(prot.text, now || new Date());
+    var warn = [];
+    function tokens(s) { var out = [], m, re = /zq(\d+)zq/gi; while ((m = re.exec(s || ''))) out.push(found[+m[1]]); return out; }
+    function restore(s) { return tidy(String(s || '').replace(/zq(\d+)zq/gi, function (a, i) { return found[+i] ? found[+i].name : ''; })); }
+    var st = tokens(p.sow), bt = tokens(p.boar);
+    var sowName = st.filter(function (n) { return n.sow; }), boarName = bt.filter(function (n) { return n.boar; });
+    p.sow = restore(p.sow);
+    if (p.kind === 'breeding') {
+      if (boarName.length > 1) { p.many = true; p.boar = ''; warn.push('I heard more than one boar. Save one breeding at a time.'); }
+      else p.boar = restore(p.boar);
+      if (!p.many && tokens(p.rest).some(function (n) { return n.boar; })) { p.many = true; p.boar = ''; warn.push('I heard more than one boar. Save one breeding at a time.'); }
+      if (/^(?:bred|bread|breed|brad)$/i.test(p.boar)) p.boar = '';
+      // "118 farrowed today": a farrowing is not a breeding
+      if (/\b(?:farrowed|had\s+(?:her\s+)?(?:pigs|piglets|litter|babies)|gave\s+birth|pigged)\b/i.test(text)) {
+        p.boar = ''; p.sow = p.sow.replace(/\s+(?:farrowed|had|pigged).*$/i, '');
+        warn.push('This sounds like a farrowing. Litters go on the Litters page.');
+      }
+      // "Hang Time bred to 118": the boar was said first
+      var sowIsBoar = st.length === 1 ? st[0].boar && !st[0].sow : !st.length && knownBoarName(p.sow, names);
+      var boarIsSow = bt.length === 1 ? bt[0].sow && !bt[0].boar : !bt.length && /^(?:sow\s+|gilt\s+)?\d/i.test(p.boar);
+      if (p.swapOk && sowIsBoar && boarIsSow) { var x = p.sow; p.sow = cleanSow(p.boar); p.boar = x; }
+      p.boar = closeKnown(p.boar, 'boar', names);
+    }
+    p.sow = closeKnown(p.sow, 'sow', names);
+    if (/^(?:bred|bread|breed|brad)$/i.test(p.sow)) p.sow = '';
+    if (/^(?:sows?\s+|gilts?\s+)?[\w-]+(?:\s*(?:,|&|\band\b)\s*[\w-]+)+$/i.test(p.sow) && /\d/.test(p.sow) && /,|&|\band\b/i.test(p.sow)) p.many = true;
+    if (/^\d{3,4}(?:\s+\d{1,4})+$|^\d{1,4}(?:\s+\d{1,4}){2,}$/.test(p.sow)) p.many = true;
+    if (p.many) {
+      if (!warn.length) warn.push(p.kind === 'heat' ? 'I heard more than one sow. Save one at a time.' : 'I heard more than one sow. Save one breeding at a time.');
+      if (p.kind === 'heat' || /,|&|\band\b|\s\d/i.test(p.sow)) p.sow = '';
+    }
+    if (p.warn) warn.push(p.warn);
+    if (p.badDate) warn.push('“' + p.badDate + '” is not a real date. Pick the date.');
+    else if (p.noDue) warn.push('I did not catch the due date. Pick the date.');
+    else if (p.date && p.date > toISO(now || new Date())) warn.push(p.kind === 'heat' ? 'That date is in the future. Check it.' : 'That breeding date is in the future. Check it.');
+    else if (p.date && dayDiff(toISO(now || new Date()), p.date) > 150) warn.push('That date is ' + monthsAgo(p.date) + '. Check it.');
+    p.sow = p.sow.slice(0, 60); if (p.boar) p.boar = p.boar.slice(0, 60);
+    return { kind: p.kind, sow: p.sow, boar: p.boar || '', type: p.type || '', date: p.date, time: p.time, part: p.part, warn: warn.join(' ') };
+  }
+  function knownBoarName(s, names) { var k = nameKey(s); return names.some(function (n) { return n.boar && nameKey(n.name) === k; }); }
   var PART_AT = { morning: '08:00', afternoon: '14:00', evening: '20:00' };
   function clock(r) { return r.time || PART_AT[r.part] || ''; }
   function sorted(list) {
@@ -1786,10 +2110,26 @@ window.readLogo = function () {
     if (n > 1) return 'In ' + n + ' days';
     return (-n) + (n === -1 ? ' day overdue' : ' days overdue');
   }
-  function shortDate(iso) { var d = fromISO(iso); return MO[d.getMonth()] + ' ' + d.getDate(); }
+  // "Jun 1", or "Jun 1, 2019" for another year, so old entries on a farm with many years are clear
+  function shortDate(iso) { var d = fromISO(iso); return MO[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() !== new Date().getFullYear() ? ', ' + d.getFullYear() : ''); }
   // For each sow: find her most recent heat (records within 10 days of each other count as one heat),
   // then work out when she should come back in and, if she was bred, when she should farrow.
-  function outlook() {
+  /* Speed on big, old farms: while one screen is being drawn nothing changes, so these lists are worked out once */
+  var passCache = null;
+  function onePass(fn) {
+    return function () {
+      if (passCache) return fn.apply(this, arguments);
+      passCache = Object.create(null);
+      try { return fn.apply(this, arguments); } finally { passCache = null; }
+    };
+  }
+  render = onePass(render); renderHerdList = onePass(renderHerdList); renderHerdSow = onePass(renderHerdSow); renderReport = onePass(renderReport);
+  function cachedList(name, make) {
+    if (!passCache) return make();
+    return passCache[name] || (passCache[name] = make());
+  }
+  function outlook() { return cachedList('outlook', outlookNow); }
+  function outlookNow() {
     var by = Object.create(null);
     everything().forEach(function (r) { var k = key(r.sow); (by[k] = by[k] || []).push(r); });
     return Object.keys(by).map(function (k) {
@@ -1924,22 +2264,24 @@ window.readLogo = function () {
   // Keep each Breeding and Farrowing entry on a single line: make the lettering smaller until it all fits.
   // Nothing is ever cut off with "...".
   function fitLines() {
-    function shrink(node, start) {
-      if (!node || !node.clientWidth) return;   // not on screen right now
-      var size = start;
-      node.style.fontSize = '';
-      while (node.scrollWidth > node.clientWidth + 1 && size > 6) { size -= 0.5; node.style.fontSize = size + 'px'; }
-    }
+    // Measure every line first, then shrink only the ones that do not fit (one layout, not one per row)
+    var nodes = [];
     Array.prototype.forEach.call(document.querySelectorAll('.row.line'), function (row) {
-      shrink(row.querySelector('.main'), 19);
-      shrink(row.querySelector('small'), 15);
+      var a = row.querySelector('.main'), b = row.querySelector('small');
+      if (a) nodes.push([a, 19]);
+      if (b) nodes.push([b, 15]);
+    });
+    nodes.forEach(function (n) { n[0].style.fontSize = ''; });
+    var over = nodes.filter(function (n) { return n[0].clientWidth && n[0].scrollWidth > n[0].clientWidth + 1; })
+      .map(function (n) { return [n[0], n[1], n[0].clientWidth / n[0].scrollWidth]; });
+    over.forEach(function (n) { n[0].style.fontSize = Math.max(6, Math.floor(n[1] * n[2] * 2) / 2) + 'px'; });
+    over.forEach(function (n) {   // rarely needed: a last small step if rounding left it a hair too wide
+      var size = parseFloat(n[0].style.fontSize);
+      while (n[0].scrollWidth > n[0].clientWidth + 1 && size > 6) { size -= 0.5; n[0].style.fontSize = size + 'px'; }
     });
   }
   window.addEventListener('resize', fitLines);
-  function dateShort(iso) {
-    var d = fromISO(iso);
-    return shortDate(iso) + (d.getFullYear() !== new Date().getFullYear() ? ', ' + d.getFullYear() : '');
-  }
+  function dateShort(iso) { return shortDate(iso); }
   // Dam - Boar - Date bred
   function makeBreedLine(r, onTap) {
     var n = serviceNumber(r);
@@ -2185,7 +2527,7 @@ window.readLogo = function () {
   $('manualLitterBtn').addEventListener('click', function () { openLitter(null); });
   $('litterForm').addEventListener('submit', function (e) {
     e.preventDefault();
-    var num = tidy($('lNum').value), sire = tidy($('lSire').value), dam = tidy($('lDam').value);
+    var num = tidy($('lNum').value).slice(0, 12), sire = tidy($('lSire').value).slice(0, 60), dam = tidy($('lDam').value).slice(0, 60);
     $('lNum').classList.toggle('missing', !num);
     $('lSire').classList.toggle('missing', !sire);
     $('lDam').classList.toggle('missing', !dam);
@@ -2627,8 +2969,15 @@ window.readLogo = function () {
       data.gone.push({ id: a.id, updated: now });
       return n;
     }
-    archiveItems(a).forEach(function (r) {
+    // Litter numbers already in use get the next free number, so no two current litters share one
+    var used = Object.create(null);
+    data.litters.forEach(function (l) { used[String(l.num)] = 1; });
+    archiveItems(a).sort(function (x, y) { return (x.date || '') < (y.date || '') ? -1 : (x.date || '') > (y.date || '') ? 1 : 0; }).forEach(function (r) {
       delete r.arch; r.updated = now; n++;
+      if (r.kind === 'litter') {
+        if (r.num != null && r.num !== '' && used[String(r.num)]) r.num = nextLitterNumber();
+        used[String(r.num)] = 1;
+      }
       (r.kind === 'litter' ? data.litters : isHeat(r) ? data.heats : data.breedings).push(r);
     });
     data.archived = data.archived.filter(function (r) { return r.arch; });
@@ -2919,6 +3268,18 @@ window.readLogo = function () {
     li.appendChild(b);
     return li;
   }
+  // Done lists show the latest 50; years of done jobs are one tap away
+  var showAllDone = { jobs: false, vacc: false };
+  function fillDone(ul, list, which) {
+    var shown = showAllDone[which] ? list : list.slice(0, 50);
+    shown.forEach(function (o) { ul.appendChild(o.row()); });
+    if (list.length > shown.length) {
+      var li = el('li'), b = el('button', 'btn wide', 'Show all ' + list.length + ' done');
+      b.type = 'button';
+      b.addEventListener('click', function () { showAllDone[which] = true; render(); });
+      li.appendChild(b); ul.appendChild(li);
+    }
+  }
   function renderJobs(q) {
     function match(j) { return !q || key(j.text + ' ' + (j.who || '') + ' ' + (j.by || '')).indexOf(q) !== -1; }
     function matchWean(x) { return !q || key('wean litter ' + x.l.num + ' ' + pedigree(x.l)).indexOf(q) !== -1; }
@@ -2931,7 +3292,7 @@ window.readLogo = function () {
       .sort(function (a, b) { return a.done < b.done ? 1 : a.done > b.done ? -1 : 0; });
     $('jobsTodo').textContent = ''; $('jobsDone').textContent = '';
     open.forEach(function (o) { $('jobsTodo').appendChild(o.row()); });
-    done.forEach(function (o) { $('jobsDone').appendChild(o.row()); });
+    fillDone($('jobsDone'), done, 'jobs');
     $('jobsTodoNone').hidden = open.length > 0;
     $('jobsDoneNone').hidden = done.length > 0;
     $('jobsDoneHead').hidden = !done.length;
@@ -3016,12 +3377,54 @@ window.readLogo = function () {
     return '$' + v.toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
   }
   // History counts archived seasons too, so a sow's lifetime record stays whole.
-  function allBreedingsEver() { return data.breedings.concat(data.archived.filter(function (r) { return !r.kind && !isHeat(r); })); }
-  function allHeatsEver() { return data.heats.concat(data.archived.filter(function (r) { return !r.kind && isHeat(r); })); }
-  function allLittersEver() { return data.litters.concat(data.archived.filter(function (r) { return r.kind === 'litter'; })); }
+  function allBreedingsEver() { return cachedList('bredEver', allBreedingsNow); }
+  function allBreedingsNow() { return data.breedings.concat(data.archived.filter(function (r) { return !r.kind && !isHeat(r); })); }
+  function allHeatsEver() { return cachedList('heatEver', allHeatsNow); }
+  function allHeatsNow() { return data.heats.concat(data.archived.filter(function (r) { return !r.kind && isHeat(r); })); }
+  function allLittersEver() { return cachedList('litEver', allLittersNow); }
+  function allLittersNow() { return data.litters.concat(data.archived.filter(function (r) { return r.kind === 'litter'; })); }
   // "10-7 QF" is a litter of sow "10-7"
   function litterOf(l, name) { var d = key(l.dam), k = key(name); return d === k || d.indexOf(k + ' ') === 0; }
-  function profileOf(name) { var k = key(name); return data.sows.filter(function (p) { return key(p.name) === k; })[0] || null; }
+  function profileOf(name) {
+    var k = key(name);
+    if (!passCache) return data.sows.filter(function (p) { return key(p.name) === k; })[0] || null;
+    var map = cachedList('profiles', function () {
+      var m = Object.create(null);
+      data.sows.forEach(function (p) { var pk = key(p.name); if (!m[pk]) m[pk] = p; });
+      return m;
+    });
+    return map[k] || null;
+  }
+  // Litters by dam: "10-7 QF" counts for sow "10-7 QF" and for "10-7" (the same matching as litterOf)
+  function littersBySow() {
+    return cachedList('litBy', function () {
+      var m = Object.create(null);
+      allLittersEver().forEach(function (l) {
+        var d = key(l.dam), seen = Object.create(null), i = -1;
+        do {
+          var k = i < 0 ? d : d.slice(0, i);
+          if (!seen[k]) { seen[k] = 1; (m[k] = m[k] || []).push(l); }
+          i = d.indexOf(' ', i + 1);
+        } while (i > 0);
+      });
+      return m;
+    });
+  }
+  function salesBySow() {
+    return cachedList('salesBy', function () {
+      var m = Object.create(null);
+      data.sales.forEach(function (x) { var k = key(x.sow); (m[k] = m[k] || []).push(x); });
+      return m;
+    });
+  }
+  // Breedings and litters of every sow, grouped once per screen
+  function bredBySow() {
+    return cachedList('bredBy', function () {
+      var m = Object.create(null);
+      allBreedingsEver().forEach(function (r) { var k = key(r.sow); (m[k] = m[k] || []).push(r); });
+      return m;
+    });
+  }
   function herdNames() {
     var names = Object.create(null);
     data.sows.forEach(function (p) { names[key(p.name)] = p.name; });
@@ -3031,9 +3434,9 @@ window.readLogo = function () {
   }
   function sowStats(name) {
     var k = key(name), p = profileOf(name);
-    var bred = allBreedingsEver().filter(function (r) { return key(r.sow) === k; });
-    var litters = allLittersEver().filter(function (l) { return litterOf(l, name); });
-    var sales = data.sales.filter(function (x) { return key(x.sow) === k; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    var bred = passCache ? (bredBySow()[k] || []).slice() : allBreedingsEver().filter(function (r) { return key(r.sow) === k; });
+    var litters = passCache ? (littersBySow()[k] || []).slice() : allLittersEver().filter(function (l) { return litterOf(l, name); });
+    var sales = (passCache ? (salesBySow()[k] || []).slice() : data.sales.filter(function (x) { return key(x.sow) === k; })).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     var last = '';
     litters.forEach(function (l) { if (l.date && l.date > last) last = l.date; });
     bred.forEach(function (r) { if (r.farrowed && r.farrowed > last) last = r.farrowed; });
@@ -3081,7 +3484,8 @@ window.readLogo = function () {
   function closeHerd() { $('herdSheet').hidden = true; herdSowName = null; herdFromMenu = false; }
   $('herdClose').addEventListener('click', function () { var back = herdFromMenu; closeHerd(); if (back) openDrawer(); });
   $('herdBack').addEventListener('click', function () { renderHerdList(); showHerdView('list'); });
-  $('herdSearch').addEventListener('input', renderHerdList);
+  var herdSearchTimer;
+  $('herdSearch').addEventListener('input', function () { clearTimeout(herdSearchTimer); herdSearchTimer = setTimeout(renderHerdList, 200); });
 
   function renderHerdList() {
     $('herdTitle').textContent = 'My herd';
@@ -3413,7 +3817,11 @@ window.readLogo = function () {
   function svState(v) {
     if (v.done) return { done: v.done };
     if (v.mode !== 'farrow') return { due: v.date || '' };
-    var o = outlook().filter(function (x) { return key(x.sow) === key(v.sow); })[0];
+    var o = passCache ? cachedList('outlookBy', function () {
+      var m = Object.create(null);
+      outlook().forEach(function (x) { m[key(x.sow)] = x; });
+      return m;
+    })[key(v.sow)] : outlook().filter(function (x) { return key(x.sow) === key(v.sow); })[0];
     if (!o || !o.farrow) return { waiting: true };
     if (v.givenFor && v.givenFor === o.bred.id) return { done: (v.given || [])[(v.given || []).length - 1] || '', forThisLitter: true, bred: o.bred };
     return { due: plusDays(o.farrow, -v.days), bred: o.bred };
@@ -3903,7 +4311,7 @@ window.readLogo = function () {
       var waiting = svAll.filter(function (x) { return x.st.waiting; });
       $('vaccTodo').textContent = ''; $('vaccDone').textContent = ''; $('svWaiting').textContent = '';
       todo.forEach(function (x) { $('vaccTodo').appendChild(x.row()); });
-      done.forEach(function (x) { $('vaccDone').appendChild(x.row()); });
+      fillDone($('vaccDone'), done, 'vacc');
       waiting.forEach(function (x) { $('svWaiting').appendChild(makeSvRow(x)); });
       $('svWaitHead').hidden = !waiting.length;
       $('vaccTodoNone').hidden = todo.length > 0;
@@ -3962,7 +4370,8 @@ window.readLogo = function () {
     $('navBadgeJ').textContent = jobsNow;
     fitLines();
   }
-  searchEl.addEventListener('input', render);
+  var searchTimer;
+  searchEl.addEventListener('input', function () { clearTimeout(searchTimer); searchTimer = setTimeout(render, 200); });   // wait for a pause in typing
 
   // Big checkmark (and a short buzz where the phone allows it) so a save is obvious at a glance
   var savedTimer;
@@ -4008,7 +4417,7 @@ window.readLogo = function () {
   });
   $('fTime').addEventListener('input', function () { if ($('fTime').value) setPart(''); });
 
-  function openSheet(kind, record, heardText) {
+  function openSheet(kind, record, heardText, warn) {
     sheetKind = kind;
     var heat = kind === 'heat';
     editing = record && record.id ? record : null;
@@ -4016,6 +4425,8 @@ window.readLogo = function () {
     $('sheetTitle').textContent = editing ? 'Edit ' + what : heardText ? 'Check this ' + what : 'New ' + what;
     $('heard').hidden = !heardText;
     $('heard').textContent = heardText ? 'Heard: “' + heardText + '”' : '';
+    $('heardWarn').hidden = !warn;
+    $('heardWarn').textContent = warn || '';
     $('fSow').value = record ? record.sow : '';
     $('fBoar').value = record && record.boar ? record.boar : '';
     $('fDate').value = record ? record.date : toISO(new Date());
@@ -4094,7 +4505,7 @@ window.readLogo = function () {
   $('entryForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var heat = sheetKind === 'heat';
-    var sow = tidy($('fSow').value), boar = tidy($('fBoar').value), date = $('fDate').value, time = $('fTime').value;
+    var sow = tidy($('fSow').value).slice(0, 60), boar = tidy($('fBoar').value).slice(0, 60), date = $('fDate').value, time = $('fTime').value;
     $('fSow').classList.toggle('missing', !sow);
     if (!sow) { toast('Add the sow first'); $('fSow').focus(); return; }
     if (heat) {
@@ -4156,12 +4567,11 @@ window.readLogo = function () {
   function handleText(text) {
     text = tidy(text);
     if (!text) return;
-    var p = parseEntry(text, new Date());
-    p.sow = matchKnown(p.sow, 'sow');
+    var p = understand(text, new Date());
     if (p.kind === 'heat') {
-      openSheet('heat', { sow: p.sow, type: p.type, date: p.date, time: p.time, part: p.part }, text);
+      openSheet('heat', { sow: p.sow, type: p.type, date: p.date, time: p.time, part: p.part }, text.slice(0, 300), p.warn);
     } else {
-      openSheet('breeding', { sow: p.sow, boar: matchKnown(p.boar, 'boar'), date: p.date }, text);
+      openSheet('breeding', { sow: p.sow, boar: p.boar, date: p.date }, text.slice(0, 300), p.warn);
     }
   }
 
@@ -4197,7 +4607,8 @@ window.readLogo = function () {
       rec.continuous = false;
       rec.onresult = function (ev) {
         var s = '';
-        for (var i = 0; i < ev.results.length; i++) s += ev.results[i][0].transcript;
+        for (var i = 0; i < ev.results.length; i++) s += ' ' + ev.results[i][0].transcript;   // some phones give the pieces without spaces
+        s = s.replace(/\s+/g, ' ').trim();
         heardSoFar = s;
         setStatus(s, 'live');
       };
@@ -5076,6 +5487,18 @@ window.readLogo = function () {
       return joined(r, 'Farm account created', r.recovery);
     }).catch(function () { busyMsg(OFFLINE); });
   });
+  // A random id for this phone (kept when leaving a farm), so joining again replaces the phone's old entry
+  function deviceId() {
+    var k = 'sowtracker.v1.device', v = '';
+    try { v = localStorage.getItem(k) || ''; } catch (e) {}
+    if (!/^[a-z0-9]{16,40}$/.test(v)) {
+      v = '';
+      try { var a = new Uint8Array(12); crypto.getRandomValues(a); for (var j = 0; j < a.length; j++) v += ('0' + a[j].toString(16)).slice(-2); }
+      catch (e) { for (var i = 0; i < 4; i++) v += Math.random().toString(36).slice(2, 8); }
+      try { localStorage.setItem(k, v); } catch (e) {}
+    }
+    return v;
+  }
   $('farmJoinForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var code = codeOf($('fjInvite').value, 8), name = nameFrom('fjName');
@@ -5083,7 +5506,7 @@ window.readLogo = function () {
     if (!code) { busyMsg('An invite code has 8 letters and numbers, like ABCD-EFGH.'); return; }
     if (!name) { busyMsg('Add your name so the farm knows who you are.'); return; }
     busyMsg('Joining...');
-    post('/farm/join', { invite: code, name: name }).then(function (r) {
+    post('/farm/join', { invite: code, name: name, device: deviceId() }).then(function (r) {
       if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); return; }
       if (r && r.error === 'bad invite') { busyMsg('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return; }
       if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone.' + planPitch('The owner can upgrade to the Farm plan to add the whole crew: ')); return; }
@@ -5710,6 +6133,8 @@ window.readLogo = function () {
     var d = new Date(at), h = d.getHours();
     return (h % 12 || 12) + ':' + pad(d.getMinutes()) + ' ' + (h < 12 ? 'AM' : 'PM');
   }
+  // Cut to a length without splitting an emoji in half
+  function cutText(t, n) { t = t.slice(0, n); return /[\ud800-\udbff]$/.test(t) ? t.slice(0, -1) : t; }
   function renderChat(toBottom) {
     var box = $('chatList');
     var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -5731,7 +6156,7 @@ window.readLogo = function () {
       box.appendChild(sh);
     }
     var all = chat.msgs.filter(function (m) { return hidden.indexOf(m.byId) === -1; }).concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: S.name || 'You', byId: share.memberId, text: m.text, sending: true }; }));
-    if (!all.length) box.appendChild(el('p', 'chatday', 'No messages yet. Say hello to the crew.'));
+    if (!all.length && !nHidden) box.appendChild(el('p', 'chatday', 'No messages yet. Say hello to the crew.'));
     var day = '';
     all.forEach(function (m) {
       var d = toISO(new Date(m.at));
@@ -5799,7 +6224,7 @@ window.readLogo = function () {
   });
   $('chatForm').addEventListener('submit', function (e) {
     e.preventDefault();
-    var text = $('chatInput').value.replace(/\s+$/, '').replace(/^\s+/, '').slice(0, 1000);
+    var text = cutText($('chatInput').value.replace(/\s+$/, '').replace(/^\s+/, ''), 1000);
     if (!text || !share) return;
     chat.pending.push({ id: newId(), at: Date.now(), text: text });
     saveChat();
@@ -5838,7 +6263,7 @@ window.readLogo = function () {
   window.addEventListener('hashchange', reportFromLink);
   if (!storageOK) toast('This browser is not saving data. Turn off Private Browsing.');
   if (bigLoading) loadBig().then(function () { if (seedSchedule()) save(true); });
-  window.__sow = { parseEntry: parseEntry, buildCSV: buildCSV, buildICS: buildICS, importCSV: importCSV };   // used by the automated checks
+  window.__sow = { parseEntry: parseEntry, understand: understand, buildCSV: buildCSV, buildICS: buildICS, importCSV: importCSV };   // used by the automated checks
 
   try {
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
