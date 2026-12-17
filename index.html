@@ -419,6 +419,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   background: var(--ink); color: var(--bg);
   padding: 14px 22px; border-radius: 28px;
   font-weight: 700; max-width: calc(100% - 32px); text-align: center;
+  width: max-content; overflow-wrap: anywhere; pointer-events: none;   /* taps go through to the screen */
 }
 </style>
 <!--HEAD-END-->
@@ -774,7 +775,7 @@ window.readLogo = function () {
         <select id="setJobs"></select>
         <p class="hint">Do-by reminders come for jobs that are for you (by the name you use on this phone) or for nobody in particular.</p>
       </div>
-      <button type="button" class="btn wide" id="setReset">Go back to the standard settings</button>
+      <button type="button" class="btn wide" id="setReset" data-arm>Go back to the standard settings</button>
     </div>
     <div class="panel" id="panel-reminders" hidden>
     <button type="button" class="btn wide" id="openSettingsBtn">Choose what you are notified about</button>
@@ -805,7 +806,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 32</p>
+  <p class="version" id="version">Version 33</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1293,7 +1294,12 @@ window.readLogo = function () {
   /* ---------- Dates ---------- */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function toISO(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-  function fromISO(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  // A date the app stores (2026-12-01). Anything else (a bad record from another phone) gives today rather than crashing.
+  function fromISO(s) {
+    if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(s)) { var t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); }
+    var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]);
+  }
+  function isISO(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(new Date(s + 'T12:00:00').getTime()); }
   function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
   function dayDiff(a, b) { return Math.round((fromISO(a) - fromISO(b)) / 86400000); }
   var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -1557,18 +1563,82 @@ window.readLogo = function () {
     return base;
   }
 
+  /* ---------- Stray taps ---------- */
+  // A fast double or triple tap on Save, Done or Cancel closes the screen on the first tap, and the
+  // other taps would land on whatever is underneath (another sow, another job). For a moment after a
+  // screen closes, taps are ignored. "Tap again to delete" also needs a real second tap, not a double tap.
+  var tapBlockUntil = 0, armedAt = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function blockTaps(ms) { tapBlockUntil = Math.max(tapBlockUntil, Date.now() + (ms || 400)); }
+  document.addEventListener('click', function (e) {
+    if (!e.isTrusted) return;                     // only real finger taps; the app's own clicks pass
+    if (Date.now() < tapBlockUntil) { e.stopPropagation(); e.preventDefault(); return; }
+    var b = e.target && e.target.closest ? e.target.closest('.armed') : null;
+    if (b && armedAt) {
+      var t = armedAt.get(b) || 0;
+      if (Date.now() - t < 500) { e.stopPropagation(); e.preventDefault(); return; }
+    }
+    var d = e.target && e.target.closest ? e.target.closest('.danger, [data-arm]') : null;
+    if (d && armedAt && !d.classList.contains('armed')) armedAt.set(d, Date.now());
+  }, true);
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(function (list) {
+      list.forEach(function (m) {
+        var t = m.target;
+        if (!t.classList) return;
+        var closedSheet = m.attributeName === 'hidden' && t.hidden && (t.classList.contains('sheet') || t.classList.contains('chatsheet')) && m.oldValue === null;
+        var closedDrawer = m.attributeName === 'class' && t.id === 'drawer' && /\bopen\b/.test(m.oldValue || '') && !t.classList.contains('open');
+        if (closedSheet || closedDrawer) blockTaps(400);
+      });
+    }).observe(document.body, { attributes: true, attributeFilter: ['hidden', 'class'], attributeOldValue: true, subtree: true });
+  }
+
   /* ---------- Storage (stays on this phone) ---------- */
   var KEY = 'sowtracker.v1';
   var LOGO = window.readLogo ? window.readLogo() : { kind: 'default', img: '', at: 0 };
   var data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [], prefs: [] };
   var storageOK = true;
+  // Records normally live in the browser storage (about 5 MB). A big farm that outgrows it moves them to
+  // the browser's database (IndexedDB), which holds far more; KEY + '.where' says which one is used.
+  var BIG_KEY = KEY + '.where';
+  var bigStore = false, bigLoading = false, holdSaves = false, bigFailed = false;
+  var mainDbP = null;
+  function mainDb() {
+    if (!mainDbP) mainDbP = new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('no database')); return; }
+      var req = indexedDB.open('sowtracker-main', 1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+    return mainDbP;
+  }
+  function mainDo(mode, fn) {
+    return mainDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('kv', mode), st = tx.objectStore('kv'), out, req = fn(st);
+        if (req) req.onsuccess = function () { out = req.result; };
+        tx.oncomplete = function () { resolve(out); };
+        tx.onerror = function () { reject(tx.error); };
+        tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+  try { var probe = KEY + '.probe'; localStorage.setItem(probe, '1'); localStorage.removeItem(probe); } catch (e) { storageOK = false; }
   // skipRead: data was already filled in (from the iPhone app's file); just tidy it up
   var hadLocal = false;   // the browser storage held records when the app started
+  var unreadable = false; // the saved records could not be read: never save over them until a copy is kept
   function load(skipRead) {
-    if (!skipRead) try {
-      var s = localStorage.getItem(KEY);
-      if (s) { var d = JSON.parse(s); if (d && Array.isArray(d.breedings)) { data = d; hadLocal = true; } }
-    } catch (e) { storageOK = false; }
+    if (!skipRead) {
+      var s = null;
+      try { bigStore = localStorage.getItem(BIG_KEY) === 'idb'; s = localStorage.getItem(KEY); } catch (e) {}
+      if (bigStore) bigLoading = true;
+      else if (s) {
+        var d = null;
+        try { d = JSON.parse(s); } catch (e) {}
+        if (d && typeof d === 'object' && Array.isArray(d.breedings)) { data = d; hadLocal = true; }
+        else keepUnreadable(s);
+      }
+    }
     if (!Array.isArray(data.heats)) data.heats = [];
     if (!Array.isArray(data.litters)) data.litters = [];
     if (!Array.isArray(data.gone)) data.gone = [];
@@ -1582,12 +1652,55 @@ window.readLogo = function () {
     if (!Array.isArray(data.prefs)) data.prefs = [];         // each farm member's notification settings (so any phone can work out their reminders)
     if (typeof tidyLitters === 'function') tidyLitters();   // deleted entries, remembered so sharing does not bring them back
   }
+  // Saved records that cannot be read (damaged): keep a copy in the database before anything is saved over them.
+  function keepUnreadable(text) {
+    unreadable = true; holdSaves = true;
+    mainDo('readwrite', function (st) { st.put(text, 'unreadable-' + Date.now()); }).then(function () {
+      holdSaves = false;
+      try { localStorage.removeItem(KEY); } catch (e) {}
+      toast('The records saved on this phone could not be read. A copy was kept. Bring them back from Options, Backup, or from your farm account.', 9000);
+    }, function () {
+      toast('The records saved on this phone could not be read. Nothing new can be saved until they are brought back from Options, Backup.', 9000);
+    });
+  }
+  // A big farm's records, from the database, at start
+  function loadBig() {
+    return mainDo('readonly', function (st) { return st.get('records'); }).then(function (text) {
+      var d = null;
+      try { d = JSON.parse(text || 'null'); } catch (e) {}
+      bigLoading = false;
+      if (d && Array.isArray(d.breedings)) {
+        if ((d.savedAt || 0) >= (data.savedAt || 0) || !allRecords().length) { data = d; hadLocal = true; load(true); }
+        render(); if (typeof showLastBackup === 'function') showLastBackup();
+      } else if (text) keepUnreadable(text);
+    }, function () {
+      bigLoading = false; holdSaves = true; bigFailed = true;
+      toast('Could not open this phone\'s records. Close Sow Tracker fully and open it again.', 9000);
+    });
+  }
+  function saveBig(json) {
+    return mainDo('readwrite', function (st) { st.put(json, 'records'); }).then(function () {
+      bigFailed = false;
+      if (!bigStore) {
+        bigStore = true;
+        try { localStorage.setItem(BIG_KEY, 'idb'); localStorage.removeItem(KEY); } catch (e) {}
+      }
+    }, function () {
+      bigFailed = true;
+      toast('This phone is out of storage space. Your last change is NOT saved. Free up space on the phone, then try again.', 9000);
+    });
+  }
   // fromShare: the change came from another phone, so do not send it straight back
   function save(fromShare) {
+    if (bigLoading) return true;                    // the records are still being read in at start
+    if (holdSaves) { toast('Not saved: the records on this phone could not be read. See Options, Backup.', 6000); return false; }
     data.savedAt = Date.now();
-    var ok = true;
-    try { localStorage.setItem(KEY, JSON.stringify(data)); }
-    catch (e) { storageOK = false; ok = false; }
+    var ok = true, json = JSON.stringify(data);
+    if (bigStore) saveBig(json);
+    else {
+      try { localStorage.setItem(KEY, json); }
+      catch (e) { saveBig(json); }                  // the browser storage is full: move to the database
+    }
     if (typeof saveFileSoon === 'function') saveFileSoon();          // the iPhone app's own durable copy
     if (typeof autoBackup === 'function') autoBackup();              // once a day
     if (typeof FS !== 'undefined' && FS) ok = true;                  // the file copy counts as saved
@@ -1620,7 +1733,7 @@ window.readLogo = function () {
     });
   }
   function recentBoars() {
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = [];
     data.breedings.slice().sort(function (a, b) { return b.created - a.created; }).forEach(function (r) {
       var k = key(r.boar);
       if (!seen[k] && out.length < 6) { seen[k] = 1; out.push(r.boar); }
@@ -1663,7 +1776,7 @@ window.readLogo = function () {
   // For each sow: find her most recent heat (records within 10 days of each other count as one heat),
   // then work out when she should come back in and, if she was bred, when she should farrow.
   function outlook() {
-    var by = {};
+    var by = Object.create(null);
     everything().forEach(function (r) { var k = key(r.sow); (by[k] = by[k] || []).push(r); });
     return Object.keys(by).map(function (k) {
       var recs = by[k].slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.created - b.created; });
@@ -2435,7 +2548,7 @@ window.readLogo = function () {
   // Breedings still waiting to farrow (her current breeding, plus any repeat services in the same heat) are never archived,
   // so a new breeding season can be archived without taking pregnant sows off the Farrowing side.
   function waitingBreedings() {
-    var keep = {};
+    var keep = Object.create(null);
     outlook().forEach(function (o) {
       if (!o.farrow) return;
       data.breedings.forEach(function (r) {
@@ -2874,7 +2987,7 @@ window.readLogo = function () {
   function litterOf(l, name) { var d = key(l.dam), k = key(name); return d === k || d.indexOf(k + ' ') === 0; }
   function profileOf(name) { var k = key(name); return data.sows.filter(function (p) { return key(p.name) === k; })[0] || null; }
   function herdNames() {
-    var names = {};
+    var names = Object.create(null);
     data.sows.forEach(function (p) { names[key(p.name)] = p.name; });
     allBreedingsEver().concat(allHeatsEver()).forEach(function (r) { if (!names[key(r.sow)]) names[key(r.sow)] = r.sow; });
     data.sales.forEach(function (x) { if (!names[key(x.sow)]) names[key(x.sow)] = x.sow; });
@@ -3020,9 +3133,9 @@ window.readLogo = function () {
     var p = profileFor(herdSowName);
     p[field] = value;
     p.updated = tick();
-    save();
+    var ok = save();
     renderHerdSow(false);
-    toast('Saved');
+    if (ok) toast('Saved');
   }
   $('hsStatus').addEventListener('change', function () { saveDetail('status', $('hsStatus').value); });
   $('hsBreed').addEventListener('change', function () { saveDetail('breed', tidy($('hsBreed').value).slice(0, 40)); });
@@ -3062,8 +3175,9 @@ window.readLogo = function () {
     if (tidy($('snBreed').value)) p.breed = tidy($('snBreed').value).slice(0, 40);
     if ($('snBorn').value) p.born = $('snBorn').value;
     p.updated = tick();
-    save();
+    var ok = save();
     $('sowNewSheet').hidden = true;
+    if (!ok) return;
     flashSaved();
     toast(existing ? existing + ' is already in the herd' : name + ' added to the herd');
     openHerdSow(existing || name);
@@ -3163,7 +3277,7 @@ window.readLogo = function () {
     var bred = allBreedingsEver().filter(function (r) { return inPeriod(r.date); });
     var sales = data.sales.filter(function (x) { return inPeriod(x.date); });
     var total = sales.reduce(function (t, x) { return t + (Number(x.amount) || 0); }, 0);
-    var bySow = {};
+    var bySow = Object.create(null);
     sales.forEach(function (x) { var k = key(x.sow); bySow[k] = bySow[k] || { name: x.sow, amount: 0 }; bySow[k].amount += Number(x.amount) || 0; });
     var top = Object.keys(bySow).map(function (k) { return bySow[k]; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
     var sixAgo = toISO(new Date(new Date().getFullYear(), new Date().getMonth() - 6, new Date().getDate()));
@@ -3195,7 +3309,7 @@ window.readLogo = function () {
     body.appendChild(el('h3', '', 'No litter in the last 6 months'));
     if (idle.length) {
       var ul2 = el('ul', 'list');
-      var dueBy = {};
+      var dueBy = Object.create(null);
       outlook().forEach(function (o) { if (o.farrow && !o.out) dueBy[key(o.sow)] = o.farrow; });
       idle.forEach(function (s) {
         var due = dueBy[key(s.name)];
@@ -3798,11 +3912,11 @@ window.readLogo = function () {
   }
 
   var toastTimer;
-  function toast(msg) {
+  function toast(msg, ms) {
     var t = $('toast');
     t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, 2600);
+    toastTimer = setTimeout(function () { t.hidden = true; }, ms || Math.max(2600, Math.min(9000, String(msg).length * 60)));
   }
 
   /* ---------- Confirm / edit sheet (breedings and heat records) ---------- */
@@ -3895,14 +4009,17 @@ window.readLogo = function () {
 
   // Change stamps: never lower than any stamp this phone has already seen, so a phone whose clock is
   // behind cannot lose its newer edits, and a phone whose clock is ahead cannot bring deleted records back.
-  var CLOCK_KEY = 'sowtracker.v1.clock', hiSeen = 0;
-  try { hiSeen = Number(localStorage.getItem(CLOCK_KEY)) || 0; } catch (e) {}
+  // The phone's clock can be wrong. skew: how far the farm account service's clock is ahead of this
+  // phone's (worked out at each sync), so stamps follow the service's time, not a clock set wrong.
+  var CLOCK_KEY = 'sowtracker.v1.clock', SKEW_KEY = 'sowtracker.v1.skew', hiSeen = 0, skew = 0;
+  try { hiSeen = Number(localStorage.getItem(CLOCK_KEY)) || 0; skew = Number(localStorage.getItem(SKEW_KEY)) || 0; } catch (e) {}
+  function nowFarm() { return Date.now() + skew; }
   function seenStamp(t) {
     t = Number(t) || 0;
-    if (t > hiSeen && t < Date.now() + 86400000) { hiSeen = t; try { localStorage.setItem(CLOCK_KEY, String(hiSeen)); } catch (e) {} }
+    if (t > hiSeen && t < nowFarm() + 600000) { hiSeen = t; try { localStorage.setItem(CLOCK_KEY, String(hiSeen)); } catch (e) {} }
   }
   function tick() {
-    var t = Math.max(Date.now(), hiSeen + 1);
+    var t = Math.max(nowFarm(), hiSeen + 1);
     hiSeen = t;
     try { localStorage.setItem(CLOCK_KEY, String(hiSeen)); } catch (e) {}
     return t;
@@ -4188,13 +4305,13 @@ window.readLogo = function () {
     var rows = parseCSV(text);
     if (!rows.length) return { added: 0, skipped: 0, bad: 0, ok: false };
     var head = rows[0].map(function (h) { return key(h); });
-    var col = {};
+    var col = Object.create(null);
     CSV_HEAD.forEach(function (h) { col[h] = head.indexOf(key(h)); });
     if (col.Type < 0 || col.Sow < 0 || col.Date < 0) return { added: 0, skipped: 0, bad: 0, ok: false };
     function get(r, h) { var v = col[h] >= 0 && r[col[h]] != null ? String(r[col[h]]).trim() : ''; return /^'[=+\-@]/.test(v) ? v.slice(1) : v; }
     // Files from version 27 on carry each entry's ID: an entry already on this phone is skipped, and a new one keeps
     // its ID so it matches the same entry on the farm's other phones instead of making a copy.
-    var haveId = {}, useId = '';
+    var haveId = Object.create(null), useId = '';
     allRecords().forEach(function (o) { haveId[o.id] = true; });
     function pickId(fallback) { return useId || fallback || newId(); }
     function old(r, h) { var i = head.indexOf(h); return i >= 0 && r[i] != null ? String(r[i]).trim() : ''; }   // columns from earlier versions
@@ -4396,10 +4513,12 @@ window.readLogo = function () {
     if (!f) return;
     var reader = new FileReader();
     reader.onload = function () {
+      if (unreadable && !bigFailed) holdSaves = false;   // bringing records back: the damaged copy may be saved over
       var r = importCSV(String(reader.result || ''));
       $('restoreFile').value = '';
       if (!r.ok) { toast('That is not a Sow Tracker spreadsheet'); return; }
-      save(); render(); showLastBackup();
+      var ok = save(); render(); showLastBackup();
+      if (!ok) return;
       toast('Added ' + plural(r.added, 'entry').replace('entrys', 'entries') + ', ' + r.skipped + ' already here' + (r.bad ? ', ' + r.bad + ' could not be read' : ''));
     };
     reader.onerror = function () { toast('Could not read that file'); };
@@ -4442,7 +4561,7 @@ window.readLogo = function () {
       });
     });
     // Litter jobs: one reminder per litter per day, e.g. "Litter 1: vaccinations and wean"
-    var byDay = {};
+    var byDay = Object.create(null);
     openTasks().forEach(function (x) {
       (x.t.rem || []).forEach(function (e) {
         var day = plusDays(x.due, -e.d);
@@ -4627,16 +4746,63 @@ window.readLogo = function () {
   function isOwner() { return !!(share && share.farm && share.farm.role === 'owner'); }
   function farmName() { return share && share.farm ? share.farm.name : 'your farm'; }
 
+  // A record from another phone, checked before it is used: wrong kinds of values (a broken or tampered
+  // phone) are fixed or the record is left out, so one bad record cannot stop the screens working.
+  var REC_DATES = ['date', 'due', 'farrowed', 'settled', 'weaned', 'born'];
+  var REC_TEXT = ['sow', 'boar', 'name', 'text', 'dam', 'sire', 'num', 'note', 'notes', 'by', 'who', 'what', 'breed', 'status', 'tab', 'time', 'part', 'type', 'kind', 'line', 'givenFor', 'arch', 'farArch', 'mode', 'repeat', 'member'];
+  var REC_NUMS = ['males', 'females', 'weanedCount', 'amount', 'age', 'days', 'hour'];
+  function cleanIn(r) {
+    if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.id !== 'string' || !r.id || r.id === '__proto__') return null;
+    if (typeof r.updated !== 'number' || !isFinite(r.updated)) { if (typeof r.created === 'number' && isFinite(r.created)) r.updated = r.created; else return null; }
+    if (r.deleted) return { id: r.id, deleted: true, updated: r.updated };
+    REC_TEXT.forEach(function (k) {
+      if (r[k] == null || typeof r[k] === 'string') return;
+      if (typeof r[k] === 'number' && isFinite(r[k])) r[k] = String(r[k]); else delete r[k];
+    });
+    REC_TEXT.forEach(function (k) { if (typeof r[k] === 'string' && r[k].length > 2000) r[k] = r[k].slice(0, 2000); });
+    REC_DATES.forEach(function (k) { if (r[k] != null && r[k] !== '' && !isISO(r[k])) r[k] = ''; });
+    REC_NUMS.forEach(function (k) {
+      if (r[k] == null || r[k] === '' || (typeof r[k] === 'number' && isFinite(r[k]))) return;
+      var n = Number(r[k]); r[k] = isFinite(n) && String(r[k]).trim() !== '' ? n : '';
+    });
+    if (r.done != null && r.done !== '') {
+      if (r.kind === 'litter') { if (typeof r.done !== 'object' || Array.isArray(r.done)) r.done = {}; else Object.keys(r.done).forEach(function (k) { if (!isISO(r.done[k]) && r.done[k] !== '') delete r.done[k]; }); }
+      else if (!isISO(r.done)) r.done = '';
+    }
+    if (r.given != null && !Array.isArray(r.given)) r.given = [];
+    if (Array.isArray(r.given)) r.given = r.given.filter(isISO);
+    if (r.rem != null && !Array.isArray(r.rem)) delete r.rem;
+    if (r.lrem != null && (typeof r.lrem !== 'object' || Array.isArray(r.lrem))) delete r.lrem;
+    // Breedings and heat records need a sow and a real date
+    var plain = !r.kind || r.kind === 'breeding' || r.kind === 'heat';
+    if (plain && !r.arch && (!r.sow || !isISO(r.date))) return null;
+    if (plain && r.arch && !isISO(r.date)) return null;
+    return r;
+  }
+  // Same answer on every phone and on the service: the newer stamp wins, and when two stamps are equal
+  // the record whose contents sort later wins, so phones never keep different versions of one record.
+  function canon(v) {
+    if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).filter(function (k) { return v[k] !== undefined; }).sort().map(function (k) { return JSON.stringify(k) + ':' + canon(v[k]); }).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  function isNewer(a, b) {
+    var sa = stampOf(a), sb = stampOf(b);
+    if (sa !== sb) return sa > sb;
+    var ca = canon(a), cb = canon(b);
+    return ca > cb;
+  }
   // Take what the service sent and fold it into this phone's copy. Newest change wins.
   function applyShared(records) {
-    var mine = {}, changed = false;
+    var mine = Object.create(null), changed = false;
     allRecords().forEach(function (r) { mine[r.id] = r; });
     (data.gone || []).forEach(function (g) { mine[g.id] = { id: g.id, deleted: true, updated: g.updated }; });
     records.forEach(function (r) {
-      if (!r || !r.id) return;
+      r = cleanIn(r);
+      if (!r) return;
       seenStamp(stampOf(r));
       var have = mine[r.id];
-      if (!have || stampOf(r) > stampOf(have)) { mine[r.id] = r; changed = true; }
+      if (!have || isNewer(r, have)) { mine[r.id] = r; changed = true; }
     });
     if (!changed) return false;
     data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = []; data.jobs = []; data.sows = []; data.sales = []; data.svaccs = []; data.lsched = []; data.prefs = [];
@@ -4676,39 +4842,96 @@ window.readLogo = function () {
     }
     showShareState(); updateMenuNotes();
   }
-  var limitWarned = false;
-  function syncShare() {
+  var limitWarned = false, fullWarned = false;
+  // Records to send: everything changed since the last sync (everything the first time).
+  function unsent(all) {
+    var from = all ? 0 : share.upTo || 0;
+    return allRecords().map(function (r) { if (!r.updated) r.updated = r.created || 1; return r; })
+      .concat((data.gone || []).map(function (g) { return { id: g.id, deleted: true, updated: g.updated }; }))
+      .filter(function (r) { return !from || r.updated > from || r.updated <= 1; });
+  }
+  // In pieces of up to 1500 records and about 3 MB, so a big farm never sends one huge request.
+  function chunksOf(list) {
+    var out = [], cur = [], bytes = 0;
+    list.forEach(function (r) {
+      var n = JSON.stringify(r).length;
+      if (cur.length && (cur.length >= 1500 || bytes + n > 3000000)) { out.push(cur); cur = []; bytes = 0; }
+      cur.push(r); bytes += n;
+    });
+    if (cur.length) out.push(cur);
+    return out;
+  }
+  // The service's clock, from the middle of the request's round trip
+  function learnClock(res, t0) {
+    var t1 = Date.now();
+    if (!res || typeof res.now !== 'number' || t1 - t0 > 15000) return;
+    skew = Math.round(res.now - (t0 + t1) / 2);
+    if (Math.abs(skew) < 2000) skew = 0;
+    try { localStorage.setItem(SKEW_KEY, String(skew)); } catch (e) {}
+    // Stamps made while this phone's clock was ahead would win over every later change: restamp them.
+    var limit = res.now + 600000, fixed = 0;
+    if (hiSeen > limit) { hiSeen = res.now; try { localStorage.setItem(CLOCK_KEY, String(hiSeen)); } catch (e) {} }
+    if ((share.upTo || 0) > limit) share.upTo = 0;
+    allRecords().forEach(function (r) { if (stampOf(r) > limit) { r.updated = tick(); fixed++; } });
+    (data.gone || []).forEach(function (g) { if (g.updated > limit) { g.updated = tick(); fixed++; } });
+    if (fixed) { save(true); share.dirty = true; }
+    return limit;
+  }
+  function syncShare(all) {
     if (!share || !PUSH_URL || shareBusy) return Promise.resolve(false);
+    if (bigLoading || holdSaves) { shareSoon(); return Promise.resolve(false); }
     if (!share.token) return upgradeOldShare();
     if (busyEditing()) { shareSoon(); return Promise.resolve(false); }
     shareBusy = true;
-    var seqAtStart = shareSeq;
-    var body = { farmId: share.code, token: share.token, ver: share.ver || 0, endpoint: myEndpoint };
-    if (share.dirty || !share.ver) {
-      body.records = allRecords().map(function (r) { if (!r.updated) r.updated = r.created || 1; return r; })
-        .concat((data.gone || []).map(function (g) { return { id: g.id, deleted: true, updated: g.updated }; }));
+    var seqAtStart = shareSeq, snap = hiSeen;
+    var chunks = share.dirty || !share.ver || all ? chunksOf(unsent(all)) : [];
+    var ver = share.ver || 0, cursor = share.cursor || '', incoming = [], sentAll = true, steps = 0, last = null;
+    var refused = { future: 0, bad: 0, full: 0, limited: 0 }, clockLimit = Infinity;
+    function step() {
+      var body = { v: 2, farmId: share.code, token: share.token, ver: ver, cursor: cursor, endpoint: myEndpoint };
+      var piece = chunks.shift();
+      if (piece) body.records = piece;
+      var t0 = Date.now();
+      return post('/farm/sync', body).then(function (res) {
+        if (!share) return null;
+        if (res && (res.error === 'not member' || res.error === 'no farm')) return res;
+        if (!res || !res.ok) { sentAll = false; return null; }
+        var lim = learnClock(res, t0);
+        if (lim) clockLimit = lim;
+        last = res;
+        if (res.refused) Object.keys(refused).forEach(function (k) { refused[k] += res.refused[k] || 0; });
+        if (res.records && res.records.length) incoming = incoming.concat(res.records);
+        if (res.more) cursor = res.cursor || ''; else { ver = res.ver; cursor = ''; }
+        if ((chunks.length || res.more) && ++steps < 400) return step();
+        return res;
+      });
     }
-    return post('/farm/sync', body).then(function (res) {
+    return step().then(function (res) {
       shareBusy = false;
       if (!share) return false;
       if (res && res.error === 'not member') { lostFarm('removed'); return false; }
       if (res && res.error === 'no farm') { lostFarm('deleted'); return false; }
-      if (!res || !res.ok) return false;
-      if (res.farm) { share.farm = res.farm; farmLogoCheck(); }
-      if (busyEditing()) { saveShare(); shareSoon(); return false; }   // do not swap records under an open edit screen
-      if (!res.same) {
-        if (applyShared(res.records || [])) { save(true); render(); showLastBackup(); }
-        share.ver = res.ver;
-      }
-      if (shareSeq === seqAtStart) share.dirty = false; else shareSoon();
+      if (!last) return false;
+      if (last.farm) { share.farm = last.farm; farmLogoCheck(); }
+      var sentOk = res && !chunks.length;
+      if (snap > clockLimit) snap = 0;                                // this phone's clock was ahead: send everything again once
+      if (sentOk && !refused.limited && !refused.full) share.upTo = Math.max(share.upTo || 0, snap);
+      if (busyEditing()) { saveShare(); shareSoon(); return false; }   // do not swap records under an open edit screen; fetched again next time
+      if (incoming.length && applyShared(incoming)) { save(true); render(); showLastBackup(); }
+      share.ver = ver; share.cursor = cursor;
+      if (!res) { saveShare(); return false; }                        // lost signal part way: the rest next time
+      if (shareSeq === seqAtStart && sentOk) { share.dirty = false; share.upTo = Math.max(share.upTo || 0, snap); } else shareSoon();
+      if (refused.future && sentOk) share.dirty = true;
       share.last = Date.now();
-      if (res.limited && !limitWarned) { limitWarned = true; toast('The free plan covers 3 sows. Records for more sows stay on this phone until the farm upgrades.'); }
+      share.refused = refused.full || refused.bad ? { full: refused.full, bad: refused.bad, at: Date.now() } : null;
+      if (refused.limited && !limitWarned) { limitWarned = true; toast('The free plan covers 3 sows. Records for more sows stay on this phone until the farm upgrades.'); }
+      if (refused.full && !fullWarned) { fullWarned = true; toast('The farm account is full (' + (last.counts ? last.counts.max : 60000) + ' entries). New entries stay on this phone. Move old records to an archive or delete some.', 9000); }
       sharePrefs();
       sendFarmReminders();
       if (typeof fetchChat === 'function') fetchChat();
       saveShare(); showShareState();
       return true;
-    }).catch(function () { shareBusy = false; return false; });   // no signal: try again later
+    }).catch(function () { shareBusy = false; if (share) { share.ver = share.ver || 0; saveShare(); } return false; });   // no signal: try again later
   }
   // Phones from before farm accounts had only a share code. Move them onto the farm account.
   var upgrading = false;
@@ -4817,6 +5040,9 @@ window.readLogo = function () {
     $('shareNote').textContent = !share.token ? 'Moving your old shared records onto the farm account...'
       : share.last ? 'Records are kept in step on every phone. Last synced ' + agoShort(share.last) + '.'
       : 'Waiting for a connection to sync.';
+    var rf = share.refused;
+    if (rf && rf.full) $('shareNote').textContent += ' The farm account is full: ' + plural(rf.full, 'entry').replace('entrys', 'entries') + ' could not be shared and stay on this phone. Archive or delete old records to make room.';
+    if (rf && rf.bad) $('shareNote').textContent += ' ' + plural(rf.bad, 'entry').replace('entrys', 'entries') + ' could not be shared because something in them was damaged.';
     $('recoveryBox').hidden = !share.recovery;
     $('recoveryCode').textContent = share.recovery ? prettyCode(share.recovery) : '';
     var owner = isOwner();
@@ -4874,6 +5100,7 @@ window.readLogo = function () {
     }).catch(function () { toast(OFFLINE); });
   }
   function armButton(btn, label, armedLabel, action) {
+    btn.setAttribute('data-arm', '');
     var armed = false, t;
     btn.addEventListener('click', function () {
       if (!armed) {
@@ -4896,14 +5123,21 @@ window.readLogo = function () {
   });
   $('shareSyncBtn').addEventListener('click', function () {
     if (share) { share.dirty = true; }
-    syncShare().then(function (ok) { if (share) toast(ok ? 'Synced' : 'Could not sync right now. It will try again.'); });
+    syncShare(true).then(function (ok) { if (share) toast(ok ? 'Synced' : 'Could not sync right now. It will try again.'); });
   });
   // Send any changes this phone has not shared yet before leaving, so they are not lost with the farm's records.
   function sendUnshared() {
     if (!share || !share.dirty) return Promise.resolve(true);
-    var body = { farmId: share.code, token: share.token, ver: share.ver || 0, endpoint: myEndpoint,
-      records: allRecords().concat((data.gone || []).map(function (g) { return { id: g.id, deleted: true, updated: g.updated }; })) };
-    return post('/farm/sync', body).then(function (res) { return !!(res && res.ok) || !!(res && res.error === 'not member'); });
+    var chunks = chunksOf(unsent());
+    function next() {
+      var piece = chunks.shift();
+      if (!piece) return Promise.resolve(true);
+      return post('/farm/sync', { v: 2, farmId: share.code, token: share.token, ver: share.ver || 0, cursor: share.cursor || '', endpoint: myEndpoint, records: piece }).then(function (res) {
+        if (res && res.error === 'not member') return true;
+        return res && res.ok ? next() : false;
+      });
+    }
+    return next();
   }
   armButton($('shareStopBtn'), 'Leave this farm', 'Tap again to leave', function () {
     sendUnshared().then(function (ok) {
@@ -5133,7 +5367,10 @@ window.readLogo = function () {
       if (!text) { saveFileSoon(); return false; }
       var d = null;
       try { d = JSON.parse(text); } catch (e) {}
-      if (!d || !Array.isArray(d.breedings)) { saveFileSoon(); return false; }
+      if (!d || !Array.isArray(d.breedings)) {
+        // A damaged file: keep a copy before the next save writes over it
+        return fsWrite(FS_FILE + '.unreadable-' + Date.now(), text).then(function () { saveFileSoon(); return false; }, function () { fileChecked = false; return false; });
+      }
       // Use the file when the browser storage was wiped, or when the file is newer
       if (hadLocal && (d.savedAt || 0) <= (data.savedAt || 0)) { saveFileSoon(); return false; }
       data = d;
@@ -5208,7 +5445,7 @@ window.readLogo = function () {
         }, function () { return { day: today, records: [] }; });
     return start.then(function (tb) {
       todayBackup = tb;
-      var byId = {};
+      var byId = Object.create(null);
       tb.records.forEach(function (r) { byId[r.id] = r; });
       allRecords().forEach(function (r) { if (!byId[r.id] || stampOf(r) >= stampOf(byId[r.id])) byId[r.id] = r; });
       tb.records = Object.keys(byId).map(function (k) { return byId[k]; });
@@ -5232,7 +5469,7 @@ window.readLogo = function () {
     return out;
   }
   function bringBack(list) {
-    var have = {};
+    var have = Object.create(null);
     allRecords().forEach(function (r) { have[r.id] = true; });
     var now = tick(), back = [];
     list.forEach(function (r) {
@@ -5242,7 +5479,7 @@ window.readLogo = function () {
       back.push(copy);
     });
     if (!back.length) return 0;
-    var ids = {};
+    var ids = Object.create(null);
     back.forEach(function (r) { ids[r.id] = true; });
     data.gone = data.gone.filter(function (g) { return !ids[g.id]; });
     applyShared(back);
@@ -5265,6 +5502,7 @@ window.readLogo = function () {
       var d = null;
       try { d = JSON.parse(text); } catch (e) {}
       if (!d) { toast('That backup could not be read'); return; }
+      if (unreadable && !bigFailed) holdSaves = false;   // bringing records back: the damaged copy may be saved over
       var n = bringBack(recordsIn(d));
       if (n) flashSaved();
       toast(n ? 'Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + ' from ' + niceDate(day) : 'Nothing was missing. Everything in that backup is still here.');
@@ -5324,11 +5562,13 @@ window.readLogo = function () {
     var hadPending = chat.pending.length;
     return sendPending().then(function () {
       if (hadPending !== chat.pending.length && chatOpen()) renderChat(true);   // queued messages went out
-      return post('/farm/chat', { farmId: share.code, token: share.token, since: lastAt() });
+      return post('/farm/chat', { farmId: share.code, token: share.token, since: chat.seq || 0 });
     }).then(function (r) {
       chatBusy = false;
       if (!r || !r.ok) return;
-      var have = {};
+      (r.messages || []).forEach(function (m) { if (m.seq > (chat.seq || 0)) chat.seq = m.seq; });
+      saveChat();
+      var have = Object.create(null);
       chat.msgs.forEach(function (m) { have[m.id] = true; });
       var added = (r.messages || []).filter(function (m) { return !have[m.id]; });
       if (!added.length) return;
@@ -5488,6 +5728,7 @@ window.readLogo = function () {
   reportFromLink();
   window.addEventListener('hashchange', reportFromLink);
   if (!storageOK) toast('This browser is not saving data. Turn off Private Browsing.');
+  if (bigLoading) loadBig().then(function () { if (seedSchedule()) save(true); });
   window.__sow = { parseEntry: parseEntry, buildCSV: buildCSV, buildICS: buildICS, importCSV: importCSV };   // used by the automated checks
 
   try {

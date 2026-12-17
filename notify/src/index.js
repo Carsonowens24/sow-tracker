@@ -263,19 +263,53 @@ export class Store extends DurableObject {
 // Phones that know the same share code keep one combined set of records here.
 // For each record the newest change wins, and a deleted record is remembered as
 // deleted so it does not come back from another phone.
-const MAX_RECORDS = 20000;
+const MAX_RECORDS = 20000;        // what an old app version may send in one go
+const MAX_LIVE = 60000;           // records a farm can hold (deleted ones are not counted)
+const MAX_STORED = 200000;        // records plus remembered deletions
+const MAX_UPLOAD = 3000;          // records in one request from a phone
+const PAGE_RECORDS = 2000;        // records sent back in one reply
+const PAGE_BYTES = 3000000;       // about 3 MB per reply
+const FUTURE_SLACK = 600000;      // a change stamped more than 10 minutes ahead of the service's clock is refused
 const MAX_RECORD_BYTES = 16000;    // one record (a herd vaccination with many reminders and doses is the biggest)
 const MAX_LOGO_CHARS = 120000;    // a farm logo, about 88 KB as a picture (fits one stored value)
 const MAX_BODY_BYTES = 8000000;    // one request
-function cleanRecord(r) {
+const REC_DATES = ['date', 'due', 'farrowed', 'settled', 'weaned', 'born'];
+const REC_TEXT = ['sow', 'boar', 'name', 'text', 'dam', 'sire', 'num', 'note', 'notes', 'by', 'who', 'what', 'breed', 'status', 'tab', 'time', 'part', 'type', 'kind', 'line', 'givenFor', 'arch', 'farArch', 'mode', 'repeat', 'member'];
+const isISO = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T12:00:00Z').getTime());
+// Checks a record from a phone. Returns the record (with wrong kinds of values fixed or left out),
+// 'future' for a change stamped too far ahead, or null for a record that cannot be used.
+function cleanRecord(r, now) {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   if (typeof r.id !== 'string' || !/^[a-z0-9]{4,40}$/i.test(r.id)) return null;
-  if (typeof r.updated !== 'number' || !isFinite(r.updated)) return null;
+  if (typeof r.updated !== 'number' || !isFinite(r.updated) || r.updated < 0) return null;
+  if (r.updated > (now || Date.now()) + FUTURE_SLACK) return 'future';
+  delete r.sv;
+  if (r.deleted) return { id: r.id, deleted: true, updated: r.updated };
+  for (const k of REC_TEXT) {
+    if (r[k] == null || typeof r[k] === 'string') continue;
+    if (typeof r[k] === 'number' && isFinite(r[k])) r[k] = String(r[k]); else delete r[k];
+  }
+  for (const k of REC_DATES) if (r[k] != null && r[k] !== '' && !isISO(r[k])) r[k] = '';
+  const plain = !r.kind || r.kind === 'breeding' || r.kind === 'heat';
+  if (plain && !isISO(r.date)) return null;
+  if (plain && !r.arch && !r.sow) return null;
   if (JSON.stringify(r).length > MAX_RECORD_BYTES) return null;
-  // A stamp far in the future would lock the record against every later change: use the server's time instead.
-  if (r.updated > Date.now() + 86400000) r.updated = Date.now();
   return r;
 }
+// The same rule as the phones: the newer stamp wins; for equal stamps the record whose contents sort later wins.
+function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).filter((k) => v[k] !== undefined && k !== 'sv').sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function isNewer(a, b) {
+  const sa = a.updated || 0, sb = b.updated || 0;
+  if (sa !== sb) return sa > sb;
+  return canon(a) > canon(b);
+}
+const pad15 = (n) => String(n).padStart(15, '0');
+// A record as the phones see it (without the service's own change number)
+function pub(r) { if (!r || r.sv === undefined) return r; const { sv, ...rest } = r; return rest; }
 // Random codes from letters and numbers that are easy to read aloud (no 0/O, 1/I).
 const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function randomCode(n) {
@@ -419,8 +453,18 @@ export class Farm extends DurableObject {
     const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
     const already = await this.ctx.storage.get('cid:' + id);
     if (already) return { msg: already };                    // sent twice (no signal the first time): keep one, notify once
-    const msg = { id, at: Date.now(), by: me.name, byId: me.id, text: body };
-    const k = 'c:' + String(msg.at).padStart(15, '0') + ':' + id;
+    // Each message gets a number higher than every message before it, so a phone asking for
+    // "everything after number N" never skips one (two messages in the same millisecond, a clock step back).
+    if (this.chatSeq === undefined) {
+      const lastMsg = await this.ctx.storage.list({ prefix: 'c:', reverse: true, limit: 1 });
+      const lastKey = [...lastMsg.keys()][0];
+      this.chatSeq = Math.max(Number((await this.ctx.storage.get('chatSeq')) || 0), lastKey ? Number(lastKey.slice(2, 17)) : 0);
+    }
+    const seq = Math.max(this.chatSeq + 1, Date.now());
+    this.chatSeq = seq;
+    await this.ctx.storage.put('chatSeq', seq);
+    const msg = { id, at: Date.now(), seq, by: me.name, byId: me.id, text: body };
+    const k = 'c:' + pad15(seq) + ':' + id;
     await this.ctx.storage.put(k, msg);
     await this.ctx.storage.put('cid:' + id, msg);
     const all = await this.ctx.storage.list({ prefix: 'c:' });
@@ -437,7 +481,7 @@ export class Farm extends DurableObject {
     if (!me) return { error: 'not member' };
     const start = 'c:' + String(Math.max(0, Number(since) || 0) + 1).padStart(15, '0');
     const list = await this.ctx.storage.list({ prefix: 'c:', start });
-    return { messages: [...list.values()] };
+    return { messages: [...list.entries()].map(([k, m]) => (m.seq ? m : { ...m, seq: Number(k.slice(2, 17)) })) };
   }
   async leave(token) {
     const me = await this.auth(token);
@@ -455,56 +499,166 @@ export class Farm extends DurableObject {
     await this.ctx.storage.delete('rem:' + me.id);
     return { ok: true, empty: false, memberId: me.id };
   }
-  // records: everything the phone has (or null if it has nothing new). ver: the version the phone last saw.
-  // token: this phone's farm token. Old app versions send no token and are let in only while legacyOpen.
-  async sync(token, records, ver, enforce) {
+  // Every stored record, read a piece at a time (a big farm does not fit in one read).
+  async eachRecord(fn) {
+    let after = '';
+    for (;;) {
+      const page = await this.ctx.storage.list(after ? { prefix: 'r:', startAfter: after, limit: 1000 } : { prefix: 'r:', limit: 1000 });
+      if (!page.size) return;
+      for (const [k, r] of page) { after = k; await fn(r, k); }
+      if (page.size < 1000) return;
+    }
+  }
+  // Counts kept in meta so a sync does not have to read every record: live records, all stored records,
+  // and where the change log starts (a phone that last synced before that gets everything once).
+  async readyMeta(meta) {
+    if (meta.live !== undefined && meta.logFrom !== undefined) return;
+    let live = 0, total = 0;
+    await this.eachRecord((r) => { total++; if (!r.deleted) live++; });
+    meta.live = live; meta.total = total; meta.logFrom = meta.ver;
+    await this.ctx.storage.put('meta', meta);
+  }
+  async getMany(keys) {
+    const out = new Map();
+    for (let i = 0; i < keys.length; i += 128) {
+      const got = await this.ctx.storage.get(keys.slice(i, i + 128));
+      for (const [k, v] of got) out.set(k, v);
+    }
+    return out;
+  }
+  async putMany(obj) {
+    const keys = Object.keys(obj);
+    for (let i = 0; i < keys.length; i += 128) {
+      const batch = {};
+      keys.slice(i, i + 128).forEach((k) => { batch[k] = obj[k]; });
+      await this.ctx.storage.put(batch);
+    }
+  }
+  async delMany(keys) {
+    for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128));
+  }
+  // Takes records from a phone. Each change gets the farm's next change number, kept in a log
+  // ('x:<number>:<id>') so phones can ask for just what changed since they last synced.
+  async takeRecords(meta, records, enforce) {
+    const now = Date.now();
+    const refused = { future: 0, bad: 0, full: 0, limited: 0 };
+    const newJobs = [];
+    const byId = new Map();
+    for (const raw of records || []) {
+      const r = cleanRecord(raw, now);
+      if (r === 'future') { refused.future++; continue; }
+      if (!r) { refused.bad++; continue; }
+      const prev = byId.get(r.id);
+      if (!prev || isNewer(r, prev)) byId.set(r.id, r);
+    }
+    if (!byId.size) return { taken: 0, refused, newJobs };
+    const have = await this.getMany([...byId.keys()].map((id) => 'r:' + id));
+    // Free plan (when limits are on): records for more than 3 sows are not taken
+    const limitSows = enforce && (meta.plan || 'free') === 'free';
+    const sowOf = (r) => (r.deleted ? '' : r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || r.kind === 'sale' ? r.sow : '');
+    const names = new Set();
+    if (limitSows) await this.eachRecord((r) => { const n = sowOf(r); if (n) names.add(String(n).toLowerCase().trim()); });
+    const ver = meta.ver + 1, puts = {}, dels = [];
+    let taken = 0;
+    for (const r of byId.values()) {
+      const k = 'r:' + r.id, old = have.get(k);
+      if (old && !isNewer(r, old)) continue;
+      if (limitSows) {
+        const n = String(sowOf(r) || '').toLowerCase().trim();
+        if (n && !names.has(n)) {
+          if (names.size >= FREE_SOWS) { refused.limited++; continue; }
+          names.add(n);
+        }
+      }
+      const liveUp = (r.deleted ? 0 : 1) - (old && !old.deleted ? 1 : 0);
+      if (!old && meta.total >= MAX_STORED) { refused.full++; continue; }
+      if (liveUp > 0 && meta.live >= MAX_LIVE) { refused.full++; continue; }
+      meta.live += liveUp;
+      if (!old) meta.total++;
+      // A job nobody has seen before, added in the last 3 days (not an old one from a phone that just joined)
+      if (!old && r.kind === 'job' && !r.deleted && typeof r.text === 'string' && now - (Number(r.created) || 0) < 3 * 86400000) {
+        newJobs.push({ text: r.text.slice(0, 200), by: String(r.by || '').slice(0, 40), due: String(r.due || '').slice(0, 10), who: String(r.who || '').slice(0, 40) });
+      }
+      if (old && old.sv !== undefined) dels.push('x:' + pad15(old.sv) + ':' + r.id);
+      r.sv = ver;
+      puts[k] = r;
+      puts['x:' + pad15(ver) + ':' + r.id] = 1;
+      taken++;
+    }
+    if (taken) {
+      await this.putMany(puts);
+      await this.delMany(dels);
+      meta.ver = ver;
+    }
+    await this.ctx.storage.put('meta', meta);
+    return { taken, refused, newJobs };
+  }
+  // What a phone is missing, one page at a time. cursor: where the last page stopped
+  // ('X|<log key>' for changes since ver, 'F|<ver>|<record key>' for everything).
+  async pageOut(meta, ver, cursor) {
+    const out = [];
+    let bytes = 0, more = false, last = '';
+    const fits = (r) => { const n = JSON.stringify(r).length; if (out.length && (out.length >= PAGE_RECORDS || bytes + n > PAGE_BYTES)) return false; bytes += n; out.push(pub(r)); return true; };
+    const full = cursor.startsWith('F|') || (!cursor.startsWith('X|') && (ver < meta.logFrom || ver > meta.ver));
+    if (full) {
+      const parts = cursor.startsWith('F|') ? cursor.split('|') : ['F', String(meta.ver), ''];
+      const target = Number(parts[1]) || 0;
+      let after = parts.slice(2).join('|');
+      outer: for (;;) {
+        const page = await this.ctx.storage.list(after ? { prefix: 'r:', startAfter: after, limit: 500 } : { prefix: 'r:', limit: 500 });
+        for (const [k, r] of page) {
+          if (!fits(r)) { more = true; break outer; }
+          after = k;
+        }
+        if (page.size < 500) break;
+      }
+      return more ? { records: out, more: true, cursor: 'F|' + target + '|' + after, ver } : { records: out, more: false, ver: target };
+    }
+    let start = cursor.startsWith('X|') ? cursor.slice(2) : '';
+    for (;;) {
+      const page = await this.ctx.storage.list(start ? { prefix: 'x:', startAfter: start, limit: 500 } : { prefix: 'x:', start: 'x:' + pad15(ver + 1), limit: 500 });
+      if (!page.size) break;
+      const keys = [...page.keys()];
+      const recs = await this.getMany(keys.map((k) => 'r:' + k.slice(18)));
+      let stopped = false;
+      for (const k of keys) {
+        const r = recs.get('r:' + k.slice(18));
+        if (r && !fits(r)) { more = true; stopped = true; break; }
+        start = k;
+      }
+      if (stopped || page.size < 500) break;
+    }
+    return more ? { records: out, more: true, cursor: 'X|' + start, ver } : { records: out, more: false, ver: meta.ver };
+  }
+  // A phone sharing its changes and catching up. body: { v: 2, ver, cursor, records }.
+  // Phones from before version 33 send everything and get everything back in one reply.
+  async sync(token, body, enforce) {
     const meta = await this.meta();
     if (!meta) return { error: 'no farm' };
     if (!token) return { error: 'closed' };   // every phone has its own farm token now
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
+    await this.readyMeta(meta);
     const farm = await this.info(me, enforce);
-    if (!records && ver === meta.ver) return { same: true, ver: meta.ver, farm };
-    const all = await this.ctx.storage.list({ prefix: 'r:' });
-    const changed = {};
-    const newJobs = [];
-    let count = all.size;
-    // Free plan (when limits are on): records for more than 3 sows are not taken
-    const limitSows = enforce && (meta.plan || 'free') === 'free';
-    const sowOf = (r) => (r.deleted ? '' : r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || r.kind === 'sale' ? r.sow : '');
-    const names = new Set();
-    if (limitSows) for (const r of all.values()) { const n = sowOf(r); if (n) names.add(String(n).toLowerCase().trim()); }
-    let limited = false;
-    for (const raw of records || []) {
-      const r = cleanRecord(raw);
-      if (!r) continue;
-      const have = all.get('r:' + r.id);
-      if (have && have.updated >= r.updated) continue;
-      if (limitSows) {
-        const n = String(sowOf(r) || '').toLowerCase().trim();
-        if (n && !names.has(n)) {
-          if (names.size >= FREE_SOWS) { limited = true; continue; }
-          names.add(n);
-        }
-      }
-      if (!have && count >= MAX_RECORDS) continue;
-      if (!have) count++;
-      // A job nobody has seen before, added in the last 3 days (not an old one from a phone that just joined)
-      if (!have && r.kind === 'job' && !r.deleted && typeof r.text === 'string' && Date.now() - (Number(r.created) || 0) < 3 * 86400000) {
-        newJobs.push({ text: r.text.slice(0, 200), by: String(r.by || '').slice(0, 40), due: String(r.due || '').slice(0, 10), who: String(r.who || '').slice(0, 40) });
-      }
-      changed['r:' + r.id] = r;
-      all.set('r:' + r.id, r);
+    const ver = Number(body.ver) || 0;
+    const records = Array.isArray(body.records) ? body.records : null;
+    const before = meta.ver;
+    const got = records ? await this.takeRecords(meta, records, enforce) : { taken: 0, refused: { future: 0, bad: 0, full: 0, limited: 0 }, newJobs: [] };
+    await this.dailyBackup(meta);
+    const base = { now: Date.now(), farm, newJobs: got.newJobs, members: farm.members.map((m) => m.id), taken: got.taken, refused: got.refused,
+      limited: got.refused.limited > 0, counts: { live: meta.live, max: MAX_LIVE } };
+    if (body.v !== 2) {
+      // Old app version: everything, in one reply
+      if (!records && ver === meta.ver) return { same: true, ver: meta.ver, ...base };
+      const all = [];
+      await this.eachRecord((r) => { all.push(pub(r)); });
+      return { ver: meta.ver, records: all, ...base };
     }
-    const keys = Object.keys(changed);
-    for (let i = 0; i < keys.length; i += 100) {
-      const batch = {};
-      keys.slice(i, i + 100).forEach((k) => { batch[k] = changed[k]; });
-      await this.ctx.storage.put(batch);
-    }
-    if (keys.length) { meta.ver++; await this.ctx.storage.put('meta', meta); }
-    await this.dailyBackup(meta, all);
-    return { ver: meta.ver, records: [...all.values()], newJobs, farm, limited, members: farm.members.map((m) => m.id) };
+    const cursor = typeof body.cursor === 'string' ? body.cursor.slice(0, 200) : '';
+    // Up to date before this phone's own changes went in: nothing to send back
+    if (!cursor && (ver === meta.ver || (ver === before && got.taken))) return { same: true, ver: meta.ver, more: false, ...base };
+    const page = await this.pageOut(meta, ver, cursor);
+    return { ...page, ...base };
   }
   // The farm's logo, shown on the Home screen of every phone on the farm. Only the owner changes it.
   // image: a small picture as a data: address, or '' for no logo.
@@ -557,19 +711,26 @@ export class Farm extends DurableObject {
     return { items: r.items.filter((x) => days.includes(x.date)) };
   }
   // Once a day, keep a copy of the farm's records, in pieces small enough to store; keep 30 days.
-  async dailyBackup(meta, all) {
+  async dailyBackup(meta) {
     const day = new Date().toISOString().slice(0, 10);
     if (meta.backupDay === day) return;
-    const live = [...all.values()].filter((r) => !r.deleted);
-    const parts = Math.ceil(live.length / BACKUP_PART);
-    for (let i = 0; i < parts; i++) await this.ctx.storage.put('bk:' + day + ':' + i, live.slice(i * BACKUP_PART, (i + 1) * BACKUP_PART));
-    await this.ctx.storage.put('bkday:' + day, { count: live.length, parts });
+    let part = [], parts = 0, count = 0;
+    const flush = async () => { if (part.length) { await this.ctx.storage.put('bk:' + day + ':' + parts, part); parts++; part = []; } };
+    await this.eachRecord(async (r) => {
+      if (r.deleted) return;
+      part.push(pub(r)); count++;
+      if (part.length >= BACKUP_PART) await flush();
+    });
+    await flush();
+    await this.ctx.storage.put('bkday:' + day, { count, parts });
     meta.backupDay = day;
     await this.ctx.storage.put('meta', meta);
     const days = [...(await this.ctx.storage.list({ prefix: 'bkday:' })).keys()].map((k) => k.slice(6)).sort();
     for (const old of days.slice(0, Math.max(0, days.length - BACKUP_DAYS))) {
       const info = await this.ctx.storage.get('bkday:' + old);
-      for (let i = 0; i < ((info && info.parts) || 0); i++) await this.ctx.storage.delete('bk:' + old + ':' + i);
+      const keys = [];
+      for (let i = 0; i < ((info && info.parts) || 0); i++) keys.push('bk:' + old + ':' + i);
+      await this.delMany(keys);
       await this.ctx.storage.delete('bkday:' + old);
     }
   }
@@ -710,8 +871,8 @@ export default {
         if (!farmId) return reply(request, { error: 'bad farm' }, 400);
         const farm = farmOf(farmId);
         if (action === 'sync') {
-          const records = Array.isArray(body.records) ? body.records.slice(0, MAX_RECORDS) : null;
-          const out = await farm.sync(String(body.token || ''), records, Number(body.ver) || 0, enforce);
+          const records = Array.isArray(body.records) ? body.records.slice(0, body.v === 2 ? MAX_UPLOAD : MAX_RECORDS) : null;
+          const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records }, enforce);
           if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
           await jobNotices(out, farmId, body);
           return reply(request, { ok: true, ...out });
