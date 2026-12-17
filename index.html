@@ -709,6 +709,9 @@ window.readLogo = function () {
             <input type="text" id="farmRenameInput" autocomplete="off" autocapitalize="words" maxlength="60" aria-label="Farm name">
             <button type="submit" class="btn">Save</button>
           </form>
+          <h3>Recovery code</h3>
+          <p class="hint">Lost your note, or think someone else saw it? Make a new code. The old one stops working.</p>
+          <button type="button" class="btn wide" id="newRecoveryBtn">Make a new recovery code</button>
         </div>
         <div class="tools-group" id="farmBackupBox" hidden>
           <h3>Farm backups</h3>
@@ -806,7 +809,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 33</p>
+  <p class="version" id="version">Version 34</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -4824,17 +4827,23 @@ window.readLogo = function () {
     return true;
   }
   // Removed from the farm: the farm's records come off this phone.
-  function clearFarmRecords() {
+  function clearFarmRecords(keepUnsent) {
+    var kept = [];
+    // Removed from the farm: entries made on this phone that never reached the farm stay on the phone
+    if (keepUnsent && share && share.upTo) kept = allRecords().filter(function (r) { return stampOf(r) > share.upTo && r.kind !== 'prefs'; });
     data = { breedings: [], heats: [], litters: [], gone: [], archives: [], archived: [], jobs: [], sows: [], sales: [], svaccs: [], lsched: [], prefs: [] };
+    if (kept.length) applyShared(kept);
     save(true);
+    return kept.length;
   }
   function lostFarm(why) {
     var name = farmName();
     if (typeof clearChat === 'function') clearChat();
+    var kept = why === 'removed' ? clearFarmRecords(true) : 0;
     share = null; saveShare(); syncPushSoon();
     if (why === 'removed') {
-      clearFarmRecords(); render(); showLastBackup();
-      toast('You are no longer on ' + name + '. Its records were taken off this phone.');
+      render(); showLastBackup();
+      toast('You are no longer on ' + name + '. Its records were taken off this phone.' + (kept ? ' ' + plural(kept, 'entry').replace('entrys', 'entries') + ' you had not shared yet stayed on this phone.' : ''), 9000);
     } else if (why === 'deleted') {
       toast(name + ' was deleted. The records on this phone are still here.');
     } else if (why === 'closed') {
@@ -4912,7 +4921,14 @@ window.readLogo = function () {
       if (res && res.error === 'not member') { lostFarm('removed'); return false; }
       if (res && res.error === 'no farm') { lostFarm('deleted'); return false; }
       if (!last) return false;
-      if (last.farm) { share.farm = last.farm; farmLogoCheck(); }
+      if (last.farm) {
+        if (last.farm.recovery) {                                       // just made the owner: a recovery code of their own
+          share.recovery = last.farm.recovery;
+          toast('You are now the farm owner. Write down your recovery code in Options, Farm account.', 9000);
+          delete last.farm.recovery;
+        }
+        share.farm = last.farm; farmLogoCheck();
+      }
       var sentOk = res && !chunks.length;
       if (snap > clockLimit) snap = 0;                                // this phone's clock was ahead: send everything again once
       if (sentOk && !refused.limited && !refused.full) share.upTo = Math.max(share.upTo || 0, snap);
@@ -4964,6 +4980,7 @@ window.readLogo = function () {
   }
   function busyMsg(t) { $('shareMsg').textContent = t; }
   var OFFLINE = 'Could not reach the farm account service. Check your connection and try again.';
+  var TOO_MANY = 'Too many wrong codes were tried from this connection. Wait 10 minutes and try again.';
   $('farmCreateForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var farm = tidy($('fcFarm').value).slice(0, 60), name = nameFrom('fcName');
@@ -4971,6 +4988,7 @@ window.readLogo = function () {
     if (!farm || !name) { busyMsg('Fill in the farm name and your name.'); return; }
     busyMsg('Setting up your farm account...');
     post('/farm/create', { farmName: farm, name: name }).then(function (r) {
+      if (r && r.error === 'too many tries') { busyMsg('Too many farm accounts were made from this connection. Wait 10 minutes and try again.'); return; }
       if (!r || !r.ok) throw new Error('failed');
       return joined(r, 'Farm account created', r.recovery);
     }).catch(function () { busyMsg(OFFLINE); });
@@ -4983,6 +5001,7 @@ window.readLogo = function () {
     if (!name) { busyMsg('Add your name so the farm knows who you are.'); return; }
     busyMsg('Joining...');
     post('/farm/join', { invite: code, name: name }).then(function (r) {
+      if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); return; }
       if (r && r.error === 'bad invite') { busyMsg('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return; }
       if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone.' + planPitch('The owner can upgrade to the Farm plan to add the whole crew: ')); return; }
       if (!r || !r.ok) throw new Error('failed');
@@ -4998,10 +5017,11 @@ window.readLogo = function () {
     if (!name) { busyMsg('Add your name.'); return; }
     busyMsg('Checking...');
     post('/farm/recover', { recovery: code, name: name }).then(function (r) {
-      if (r && r.error === 'bad recovery') { busyMsg('That recovery code did not work. Check each letter and number.'); return; }
+      if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); return; }
+      if (r && r.error === 'bad recovery') { busyMsg('That recovery code did not work. Check each letter and number. A recovery code works once: if it was already used, use the new code that phone showed.'); return; }
       if (!r || !r.ok) throw new Error('failed');
       $('frCode').value = '';
-      return joined(r, 'You are back in as the owner');
+      return joined(r, 'You are back in as the owner. Write down your new recovery code.', r.recovery);
     }).catch(function () { busyMsg(OFFLINE); });
   });
   // The Farm plan, sold through the App Store: same plan, paid monthly or yearly.
@@ -5095,6 +5115,9 @@ window.readLogo = function () {
     post('/farm/admin', { farmId: share.code, token: share.token, action: action, target: target || '', value: value || '' }).then(function (r) {
       if (!r || !r.ok) { toast(r && r.error === 'owner only' ? 'Only the farm owner can do that' : 'That did not work. Try again with a connection.'); return; }
       if (r.deleted) { done && done(r); return; }
+      if (r.invite && share.farm) share.farm.invite = r.invite;
+      if (r.recovery) share.recovery = r.recovery;
+      saveShare(); showShareState();
       share.dirty = true;
       return syncShare().then(function () { done && done(r); });
     }).catch(function () { toast(OFFLINE); });
@@ -5112,6 +5135,9 @@ window.readLogo = function () {
       action();
     });
   }
+  armButton($('newRecoveryBtn'), 'Make a new recovery code', 'Tap again: the old code will stop working', function () {
+    adminAction('newRecovery', '', '', function (r) { if (r && r.recovery) { toast('New recovery code made. Write it down.'); var box = $('recoveryBox'); if (box.scrollIntoView) box.scrollIntoView({ block: 'center' }); } });
+  });
   armButton($('newInviteBtn'), 'Make a new invite code', 'Tap again: the old code will stop working', function () {
     adminAction('newInvite', '', '', function () { toast('New invite code made. The old one no longer works.'); });
   });
@@ -5170,11 +5196,11 @@ window.readLogo = function () {
   $('msCancel').addEventListener('click', function () { $('memberSheet').hidden = true; });
   armButton($('msRemove'), 'Remove from the farm', 'Tap again to remove', function () {
     var m = memberNow; $('memberSheet').hidden = true;
-    adminAction('remove', m.id, '', function () { toast(m.name + ' was removed. Their phone can no longer see the farm.'); });
+    adminAction('remove', m.id, '', function () { toast(m.name + ' was removed. Their phone can no longer see the farm. The invite code was changed so they cannot join again; send the new one to anyone else who still needs to join.', 9000); });
   });
   armButton($('msOwner'), 'Make this person the owner', 'Tap again: you will become crew', function () {
     var m = memberNow; $('memberSheet').hidden = true;
-    adminAction('makeOwner', m.id, '', function () { toast(m.name + ' is now the owner'); });
+    adminAction('makeOwner', m.id, '', function () { toast(m.name + ' is now the owner. Your recovery code no longer works; ' + m.name + ' gets a new one.', 9000); });
   });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) syncShare(); });
   setInterval(function () { if (!document.hidden) { syncShare(); showShareState(); } }, 120000);
