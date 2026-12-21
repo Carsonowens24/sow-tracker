@@ -383,6 +383,7 @@ function cleanName(v, max) { return (typeof v === 'string' ? v : '').replace(/\s
 const FREE_PHONES = 1;
 const BACKUP_DAYS = 30;     // daily farm backups kept
 const BACKUP_PART = 50;     // records per stored piece
+const GONE_DAYS = 365;      // a deleted record's marker is kept this long, then cleared out
 const CHAT_KEEP = 500;      // farm chat messages kept (oldest drop off)
 const FREE_SOWS = 3;
 
@@ -528,11 +529,12 @@ export class Farm extends DurableObject {
   async chatSend(token, text, clientId) {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
-    // No more than 20 messages a minute from one person
+    // No more than 20 messages in any 60 seconds from one person
     this.chatRate = this.chatRate || {};
-    const minute = Math.floor(Date.now() / 60000), r = this.chatRate[me.id];
-    if (r && r.minute === minute && r.n >= 20) return { error: 'slow down' };
-    this.chatRate[me.id] = r && r.minute === minute ? { minute, n: r.n + 1 } : { minute, n: 1 };
+    const nowMs = Date.now(), sent = (this.chatRate[me.id] || []).filter((t) => nowMs - t < 60000);
+    if (sent.length >= 20) { this.chatRate[me.id] = sent; return { error: 'slow down' }; }
+    sent.push(nowMs);
+    this.chatRate[me.id] = sent;
     let body = (typeof text === 'string' ? text : '').replace(/\r/g, '').trim().slice(0, 1000);
     if (/[\ud800-\udbff]$/.test(body)) body = body.slice(0, -1);        // never cut an emoji in half
     if (!body) return { error: 'empty' };
@@ -625,9 +627,9 @@ export class Farm extends DurableObject {
   }
   // Takes records from a phone. Each change gets the farm's next change number, kept in a log
   // ('x:<number>:<id>') so phones can ask for just what changed since they last synced.
-  async takeRecords(meta, records, enforce) {
+  async takeRecords(meta, records, enforce, ver0) {
     const now = Date.now();
-    const refused = { future: 0, bad: 0, full: 0, limited: 0 };
+    const refused = { future: 0, bad: 0, full: 0, limited: 0, old: 0 };
     const newJobs = [];
     const byId = new Map();
     for (const raw of records || []) {
@@ -645,10 +647,14 @@ export class Farm extends DurableObject {
     const names = new Set();
     if (limitSows) await this.eachRecord((r) => { const n = sowOf(r); if (n) names.add(String(n).toLowerCase().trim()); });
     const ver = meta.ver + 1, puts = {}, dels = [];
+    const stale = !!meta.purgeSv && ver0 > 0 && ver0 < meta.purgeSv;
     let taken = 0;
     for (const r of byId.values()) {
       const k = 'r:' + r.id, old = have.get(k);
       if (old && !isNewer(r, old)) continue;
+      // A phone that has not synced since before old delete markers were cleared out may still hold
+      // records deleted long ago: an old record the farm does not have is not taken back from it.
+      if (!old && stale && (r.updated || 0) < meta.purgedTo) { refused.old++; continue; }
       if (limitSows) {
         const n = String(sowOf(r) || '').toLowerCase().trim();
         if (n && !names.has(n)) {
@@ -685,7 +691,8 @@ export class Farm extends DurableObject {
     const out = [];
     let bytes = 0, more = false, last = '';
     const fits = (r) => { const n = JSON.stringify(r).length; if (out.length && (out.length >= PAGE_RECORDS || bytes + n > PAGE_BYTES)) return false; bytes += n; out.push(pub(r)); return true; };
-    const full = cursor.startsWith('F|') || (!cursor.startsWith('X|') && (ver < meta.logFrom || ver > meta.ver));
+    const stale = !!meta.purgeSv && ver > 0 && ver < meta.purgeSv;
+    const full = cursor.startsWith('F|') || (!cursor.startsWith('X|') && (ver < meta.logFrom || ver > meta.ver || stale));
     if (full) {
       const parts = cursor.startsWith('F|') ? cursor.split('|') : ['F', String(meta.ver), ''];
       const target = Number(parts[1]) || 0;
@@ -698,7 +705,8 @@ export class Farm extends DurableObject {
         }
         if (page.size < 500) break;
       }
-      return more ? { records: out, more: true, cursor: 'F|' + target + '|' + after, ver } : { records: out, more: false, ver: target };
+      if (more) return { records: out, more: true, cursor: 'F|' + target + '|' + after, ver };
+      return stale ? { records: out, more: false, ver: target, dropOld: meta.purgedTo } : { records: out, more: false, ver: target };
     }
     let start = cursor.startsWith('X|') ? cursor.slice(2) : '';
     for (;;) {
@@ -734,8 +742,9 @@ export class Farm extends DurableObject {
     const ver = Number(body.ver) || 0;
     const records = Array.isArray(body.records) ? body.records : null;
     const before = meta.ver;
-    const got = records ? await this.takeRecords(meta, records, enforce) : { taken: 0, refused: { future: 0, bad: 0, full: 0, limited: 0 }, newJobs: [] };
-    await this.dailyBackup(meta);
+    const got = records ? await this.takeRecords(meta, records, enforce, ver) : { taken: 0, refused: { future: 0, bad: 0, full: 0, limited: 0, old: 0 }, newJobs: [] };
+    // The day's backup is taken once the phone has sent all its pieces, not halfway through
+    if (!body.upMore) await this.dailyBackup(meta);
     const base = { now: Date.now(), farm, newJobs: got.newJobs, members: farm.members.map((m) => m.id), taken: got.taken, refused: got.refused,
       limited: got.refused.limited > 0, counts: { live: meta.live, max: MAX_LIVE } };
     if (body.v !== 2) {
@@ -806,12 +815,27 @@ export class Farm extends DurableObject {
     const day = new Date().toISOString().slice(0, 10);
     if (meta.backupDay === day) return;
     let part = [], parts = 0, count = 0;
+    const cutoff = Date.now() - GONE_DAYS * 86400000, purge = [];
+    let purgeSv = meta.purgeSv || 0;
     const flush = async () => { if (part.length) { await this.ctx.storage.put('bk:' + day + ':' + parts, part); parts++; part = []; } };
-    await this.eachRecord(async (r) => {
-      if (r.deleted) return;
+    await this.eachRecord(async (r, k) => {
+      if (r.deleted) {
+        if ((r.updated || 0) < cutoff) { purge.push(k); if (r.sv !== undefined) { purge.push('x:' + pad15(r.sv) + ':' + r.id); purgeSv = Math.max(purgeSv, r.sv); } }
+        return;
+      }
       part.push(pub(r)); count++;
       if (part.length >= BACKUP_PART) await flush();
     });
+    // Delete markers more than a year old are cleared out (phones that synced since then already have them)
+    if (purge.length) {
+      await this.delMany(purge);
+      meta.total = Math.max(0, (meta.total || 0) - purge.filter((k) => k.startsWith('r:')).length);
+      meta.purgedTo = Math.max(meta.purgedTo || 0, cutoff);
+      meta.purgeSv = purgeSv;
+      await this.ctx.storage.put('meta', meta);
+    }
+    // Nothing on the farm yet (or nothing has arrived yet today): no empty backup; try again on a later sync
+    if (!count) return;
     await flush();
     await this.ctx.storage.put('bkday:' + day, { count, parts });
     meta.backupDay = day;
@@ -971,7 +995,7 @@ export default {
         const farm = farmOf(farmId);
         if (action === 'sync') {
           const records = Array.isArray(body.records) ? body.records.slice(0, body.v === 2 ? MAX_UPLOAD : MAX_RECORDS) : null;
-          const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records }, enforce);
+          const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records, upMore: body.upMore === true }, enforce);
           if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
           await jobNotices(out, farmId, body);
           return reply(request, { ok: true, ...out });

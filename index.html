@@ -814,7 +814,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 36</p>
+  <p class="version" id="version">Version 37</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1862,6 +1862,7 @@ window.readLogo = function () {
     if (!Array.isArray(data.heats)) data.heats = [];
     if (!Array.isArray(data.litters)) data.litters = [];
     if (!Array.isArray(data.gone)) data.gone = [];
+    data.gone = freshGone(data.gone);
     if (!Array.isArray(data.archives)) data.archives = [];   // named archives
     if (!Array.isArray(data.jobs)) data.jobs = [];           // the farm's job list
     if (!Array.isArray(data.sows)) data.sows = [];           // herd details for each sow (breed, born, status)
@@ -2019,7 +2020,7 @@ window.readLogo = function () {
   function understand(text, now) {
     text = tidy(String(text || '')).slice(0, 300);
     var names = knownNames();
-    var prot = protectNames(scrub(text), names), found = prot.found;
+    var prot = protectNames(scrub(text), names.concat(guessNames(text, names))), found = prot.found;
     var p = parseEntry(prot.text, now || new Date());
     var warn = [];
     function tokens(s) { var out = [], m, re = /zq(\d+)zq/gi; while ((m = re.exec(s || ''))) out.push(found[+m[1]]); return out; }
@@ -2031,7 +2032,7 @@ window.readLogo = function () {
       if (boarName.length > 1) { p.many = true; p.boar = ''; warn.push('I heard more than one boar. Save one breeding at a time.'); }
       else p.boar = restore(p.boar);
       if (!p.many && tokens(p.rest).some(function (n) { return n.boar; })) { p.many = true; p.boar = ''; warn.push('I heard more than one boar. Save one breeding at a time.'); }
-      if (/^(?:bred|bread|breed|brad)$/i.test(p.boar)) p.boar = '';
+      if (/^(?:bred|bread|breed|brad|to|too)$/i.test(p.boar)) p.boar = '';
       // "118 farrowed today": a farrowing is not a breeding
       if (/\b(?:farrowed|had\s+(?:her\s+)?(?:pigs|piglets|litter|babies)|gave\s+birth|pigged)\b/i.test(text)) {
         p.boar = ''; p.sow = p.sow.replace(/\s+(?:farrowed|had|pigged).*$/i, '');
@@ -2058,6 +2059,25 @@ window.readLogo = function () {
     else if (p.date && dayDiff(toISO(now || new Date()), p.date) > 150) warn.push('That date is ' + monthsAgo(p.date) + '. Check it.');
     p.sow = p.sow.slice(0, 60); if (p.boar) p.boar = p.boar.slice(0, 60);
     return { kind: p.kind, sow: p.sow, boar: p.boar || '', type: p.type || '', date: p.date, time: p.time, part: p.part, warn: warn.join(' ') };
+  }
+  // Names not on file yet that would otherwise be read as a date or a number, going by capital letters:
+  // "Rosie bred to Twenty Two" (a boar called Twenty Two), "Sunday Girl bred to Hang Time" (a sow called Sunday Girl)
+  var NUM_WORD = /^(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)$/i;
+  var NAME_DAY = /^(?:(?:sun|mon|tues|wednes|thurs|fri|satur)day|christmas|(?:jan|febr)uary|march|april|june|july|august|september|october|november|december)$/i;
+  function guessNames(text, names) {
+    var out = [], m, cap = /^[A-Z][a-z']+$/;
+    function onFile(w) { var k = nameKey(w); return names.some(function (n) { return nameKey(n.name) === k; }); }
+    function dateish(x) { return DATE_WORDS.test(x.replace(/['’]s$/, '')); }
+    // After "bred to/with/x/boar": two or more capitalised words starting with a number or date word ("Twenty Two", "Monday Night")
+    m = /\b(?:to|with|x|boar)\s+([A-Z][a-z'’]+(?:[\s-]+[A-Z][a-z'’]+)+)(?=\s*[,.!]|\s*$|\s+[a-z0-9])/.exec(text);
+    if (m) {
+      var w = m[1].split(/[\s-]+/);
+      if (w.every(function (x) { return NUM_WORD.test(x); }) || dateish(w[0])) out.push({ name: m[1], sow: false, boar: true });
+    }
+    // At the start: a day, month or time-of-day word, then a capitalised word that is not a date word or a name on file, then the breeding or heat
+    m = /^\s*(?:sow\s+|gilt\s+)?([A-Z][a-z]+)\s+([A-Z][a-z']+)(?=\s+(?:bred|was\s+bred|got\s+bred|x|to|is|in\s+heat|standing|came|went|started|showed)\b)/.exec(text);
+    if (m && (NAME_DAY.test(m[1]) || /^(?:morning|evening|night|midnight)$/i.test(m[1])) && cap.test(m[2]) && !DATE_WORDS.test(m[2]) && !NUM_WORD.test(m[2]) && !onFile(m[2])) out.push({ name: m[1] + ' ' + m[2], sow: true, boar: false });
+    return out;
   }
   function knownBoarName(s, names) { var k = nameKey(s); return names.some(function (n) { return n.boar && nameKey(n.name) === k; }); }
   var PART_AT = { morning: '08:00', afternoon: '14:00', evening: '20:00' };
@@ -4595,6 +4615,24 @@ window.readLogo = function () {
     $('micBtn').classList.remove('listening');
     $('micLabel').textContent = 'Tap to speak';
   }
+  // Of the phone's guesses, the first one that gives a sow and a boar (or a heat stage) with nothing to warn about,
+  // then the first that gives at least that much, otherwise the phone's own first guess
+  function bestHeard(options) {
+    var best = '', bestScore = -1, names = knownNames();
+    function onFile(v, role) { var k = nameKey(v); return !!v && names.some(function (n) { return n[role] && nameKey(n.name) === k; }); }
+    options.forEach(function (o) {
+      var u;
+      try { u = understand(o, new Date()); } catch (e) { return; }
+      var whole = u.sow && (u.kind === 'heat' ? u.type : u.boar);
+      var score = (whole ? (u.warn ? 2 : 3) : u.sow ? 1 : 0) * 10;
+      if (onFile(u.sow, 'sow')) score += 3;
+      if (u.boar && onFile(u.boar, 'boar')) score += 3;
+      if (/^\d+(?:-\d+)?$/.test(u.sow)) score += 1;                      // a plain sow number beats One 20
+      if (u.boar && u.boar.split(' ').length > 1) score += 1;             // a two-word boar name beats a stray word
+      if (score > bestScore) { best = o; bestScore = score; }
+    });
+    return best;
+  }
   $('micBtn').addEventListener('click', function () {
     if (listening) { try { rec.stop(); } catch (e) {} return; }
     if (!SR) { setStatus(NO_VOICE, 'err'); $('typedText').focus(); return; }
@@ -4605,10 +4643,20 @@ window.readLogo = function () {
       rec.lang = 'en-US';
       rec.interimResults = true;
       rec.continuous = false;
+      try { rec.maxAlternatives = 3; } catch (e) {}
       rec.onresult = function (ev) {
         var s = '';
         for (var i = 0; i < ev.results.length; i++) s += ' ' + ev.results[i][0].transcript;   // some phones give the pieces without spaces
         s = s.replace(/\s+/g, ' ').trim();
+        // The phone's other guesses for the same words: one may read as a whole entry when the first does not
+        var last = ev.results[ev.results.length - 1];
+        if (last && last.isFinal && last.length > 1) {
+          var head = '';
+          for (var j = 0; j < ev.results.length - 1; j++) head += ' ' + ev.results[j][0].transcript;
+          var options = [];
+          for (var a = 0; a < Math.min(last.length, 3); a++) if (last[a] && last[a].transcript) options.push((head + ' ' + last[a].transcript).replace(/\s+/g, ' ').trim());
+          s = bestHeard(options) || s;
+        }
         heardSoFar = s;
         setStatus(s, 'live');
       };
@@ -5221,6 +5269,11 @@ window.readLogo = function () {
     lastShareCode = code;
   }
   function stampOf(r) { return r.updated || r.created || 0; }
+  // A deleted record's marker is kept for a year (so other phones hear about it), then cleared out
+  function freshGone(list) {
+    var cut = Date.now() - 365 * 86400000;
+    return list.filter(function (g) { return g && (g.updated || 0) >= cut; });
+  }
   function agoShort(ts) {
     var m = Math.round((Date.now() - ts) / 60000);
     if (m < 1) return 'just now';
@@ -5289,6 +5342,20 @@ window.readLogo = function () {
     var ca = canon(a), cb = canon(b);
     return ca > cb;
   }
+  // This phone had not synced for over a year: records it already shared that the farm no longer has
+  // were deleted on another phone long ago, so they come off this phone too. Entries not shared yet stay.
+  function dropGoneLongAgo(incoming, before) {
+    var onFarm = Object.create(null), upTo = (share && share.upTo) || 0, dropped = 0;
+    incoming.forEach(function (r) { if (r && r.id) onFarm[r.id] = true; });
+    function keep(r) {
+      var s = stampOf(r);
+      if (onFarm[r.id] || s > upTo || s >= before || r.kind === 'prefs') return true;
+      dropped++; return false;
+    }
+    ['breedings', 'heats', 'litters', 'archives', 'archived', 'jobs', 'sows', 'sales', 'svaccs', 'lsched'].forEach(function (k) { data[k] = data[k].filter(keep); });
+    if (dropped) save(true);
+    return dropped;
+  }
   // Take what the service sent and fold it into this phone's copy. Newest change wins.
   function applyShared(records) {
     var mine = Object.create(null), changed = false;
@@ -5305,7 +5372,7 @@ window.readLogo = function () {
     data.breedings = []; data.heats = []; data.litters = []; data.gone = []; data.archives = []; data.archived = []; data.jobs = []; data.sows = []; data.sales = []; data.svaccs = []; data.lsched = []; data.prefs = [];
     Object.keys(mine).forEach(function (id) {
       var r = mine[id];
-      if (r.deleted) data.gone.push({ id: r.id, updated: r.updated });
+      if (r.deleted) { if (r.updated >= Date.now() - 365 * 86400000) data.gone.push({ id: r.id, updated: r.updated }); }
       else if (r.kind === 'archive') data.archives.push(r);
       else if (r.kind === 'job') data.jobs.push(r);
       else if (r.kind === 'sow') data.sows.push(r);
@@ -5394,6 +5461,7 @@ window.readLogo = function () {
       var body = { v: 2, farmId: share.code, token: share.token, ver: ver, cursor: cursor, endpoint: myEndpoint };
       var piece = chunks.shift();
       if (piece) body.records = piece;
+      if (piece && chunks.length) body.upMore = true;            // more pieces to come: the farm backup waits for the last one
       var t0 = Date.now();
       return post('/farm/sync', body).then(function (res) {
         if (!share) return null;
@@ -5427,6 +5495,7 @@ window.readLogo = function () {
       if (snap > clockLimit) snap = 0;                                // this phone's clock was ahead: send everything again once
       if (sentOk && !refused.limited && !refused.full) share.upTo = Math.max(share.upTo || 0, snap);
       if (busyEditing()) { saveShare(); shareSoon(); return false; }   // do not swap records under an open edit screen; fetched again next time
+      if (last.dropOld && !last.more) dropGoneLongAgo(incoming, last.dropOld);
       if (incoming.length && applyShared(incoming)) { save(true); render(); showLastBackup(); }
       share.ver = ver; share.cursor = cursor;
       if (!res) { saveShare(); return false; }                        // lost signal part way: the rest next time

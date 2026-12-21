@@ -162,6 +162,13 @@ On the phone:
 
 Open it once while you have a signal. After that it opens in the barn with none.
 
+## Version 37 changes
+
+- **Old delete markers are cleared out.** When something is deleted, the app keeps a small marker so other phones delete it too. Markers more than a year old are now cleared from the phone and the farm account. A phone that has not synced for over a year catches up fully and drops records that were deleted elsewhere. Entries it has not shared yet stay.
+- **Daily farm backup waits for the whole upload.** If a phone sends its changes in several pieces, the day's backup is taken after the last piece. A farm with no records gets no empty backup.
+- **Voice and typing:** names not on file that sound like dates or numbers are kept as names when they are written with capitals ("Rosie bred to Twenty Two", "Sunday Girl bred to Hang Time", "Rosie bred to Christmas Eve"). Voice also looks at the phone's other guesses and picks the one that reads as a whole entry, preferring names already on file. The testers' list now gets 97% right.
+- **Farm chat limit** is 20 messages in any 60 seconds (before, it counted by clock minute).
+
 ## Version 36 changes
 
 - **Voice and typing** understand far more ways of saying an entry (see above). On the testers' list of 567 real-world phrases, the app now gets 95% right, up from 63%.
