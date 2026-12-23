@@ -9,6 +9,7 @@
 // on the phone then shows the notification with the sow details.
 
 import { DurableObject } from 'cloudflare:workers';
+import { verifyAppleJWS, farmAccountToken } from './apple.js';
 
 // The web app, and the iPhone app (which loads the same app from capacitor://localhost)
 const ALLOWED_ORIGINS = ['https://carsonowens24.github.io', 'capacitor://localhost'];
@@ -379,6 +380,17 @@ function randomCode(n) {
 }
 function randomToken() { return b64url(crypto.getRandomValues(new Uint8Array(32))); }
 function cleanName(v, max) { return (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, max); }
+// The Farm plan, bought in the iPhone app through the App Store
+const BUNDLE_ID = 'com.sowtracker.app';
+const PLAN_PRODUCTS = ['com.sowtracker.app.farm.monthly', 'com.sowtracker.app.farm.yearly'];
+const PLAN_GRACE = 3 * 86400000;   // a few days past the end date, while Apple retries a failed renewal
+// A farm's plan right now: founder (set by hand), farm (paid and not run out), or free
+function planOf(meta) {
+  if (meta.plan === 'founder') return 'founder';
+  if (meta.planUntil && Date.now() < meta.planUntil + PLAN_GRACE) return 'farm';
+  if (meta.plan === 'farm' && !meta.planProduct) return 'farm';     // set by hand
+  return 'free';
+}
 // Free plan: 1 phone and 3 sows. The limits only apply when the LIMITS setting is "on" (App Store version).
 const FREE_PHONES = 1;
 const BACKUP_DAYS = 30;     // daily farm backups kept
@@ -410,12 +422,33 @@ export class Farm extends DurableObject {
     if (Date.now() - (m.lastSeen || 0) > 3600000) { m.lastSeen = Date.now(); await this.putMembers(list); }
     return m;
   }
+  // A Farm plan purchase or renewal from the App Store (already checked as signed by Apple).
+  // The newest record from Apple wins, so an old copy sent by a phone never undoes a renewal or a refund.
+  async applyApple(tx) {
+    const meta = await this.meta();
+    if (!meta) return { error: 'no farm' };
+    const signed = Number(tx.signedDate) || 0;
+    if (signed >= (meta.planSigned || 0)) {
+      meta.planUntil = tx.revocationDate ? 0 : Number(tx.expiresDate) || 0;
+      meta.planProduct = String(tx.productId || '');
+      meta.planOtid = String(tx.originalTransactionId || '');
+      meta.planEnv = String(tx.environment || '');
+      meta.planSigned = signed;
+      await this.ctx.storage.put('meta', meta);
+    }
+    return { plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '' };
+  }
+  async applePlan(token, tx) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    return this.applyApple(tx);
+  }
   // What a member sees about the farm. Only the owner sees the invite code.
   async info(me, enforce) {
     const meta = await this.meta();
     const list = await this.members();
     return {
-      farmId: meta.farmId, name: meta.name, plan: meta.plan || 'free', enforce: !!enforce,
+      farmId: meta.farmId, name: meta.name, plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '', enforce: !!enforce,
       limits: { phones: FREE_PHONES, sows: FREE_SOWS },
       memberId: me.id, role: me.role,
       invite: me.role === 'owner' ? meta.invite : '',
@@ -435,7 +468,7 @@ export class Farm extends DurableObject {
     let list = await this.members();
     // The same phone joining again (after the app lost its farm details) replaces its old entry instead of adding a second one
     if (device) list = list.filter((m) => !(m.role !== 'owner' && m.deviceHash === device));
-    if (enforce && (meta.plan || 'free') === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
+    if (enforce && planOf(meta) === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
     if (!list.length) return { error: 'no farm' };   // a farm everyone left is gone; an old invite never makes a new owner
     const { member, token } = await this.addMember(list, name, 'member', device);
     return { token, memberId: member.id };
@@ -642,7 +675,7 @@ export class Farm extends DurableObject {
     if (!byId.size) return { taken: 0, refused, newJobs };
     const have = await this.getMany([...byId.keys()].map((id) => 'r:' + id));
     // Free plan (when limits are on): records for more than 3 sows are not taken
-    const limitSows = enforce && (meta.plan || 'free') === 'free';
+    const limitSows = enforce && planOf(meta) === 'free';
     const sowOf = (r) => (r.deleted ? '' : r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || r.kind === 'sale' ? r.sow : '');
     const names = new Set();
     if (limitSows) await this.eachRecord((r) => { const n = sowOf(r); if (n) names.add(String(n).toLowerCase().trim()); });
@@ -944,6 +977,21 @@ export default {
         // Old-style shared spaces (no farm token) are closed; phones move onto farm accounts with /farm/upgrade.
         return reply(request, { error: 'use farm accounts' }, 410);
       }
+      // ---- App Store notices (renewals, cancellations, refunds), sent by Apple's servers ----
+      if (url.pathname === '/apple/notify') {
+        try {
+          const note = await verifyAppleJWS(body.signedPayload);
+          const d = note.data || {};
+          if (d.bundleId === BUNDLE_ID && d.signedTransactionInfo) {
+            const tx = await verifyAppleJWS(d.signedTransactionInfo);
+            const farmId = tx.originalTransactionId ? await store.getIndex('sub:' + String(tx.originalTransactionId)) : null;
+            if (farmId && tx.bundleId === BUNDLE_ID && PLAN_PRODUCTS.includes(tx.productId)) {
+              await env.FARM.get(env.FARM.idFromName('farm:' + farmId)).applyApple(tx);
+            }
+          }
+          return reply(request, { ok: true });
+        } catch (e) { return reply(request, { error: 'bad notice' }, 400); }
+      }
       // ---- Farm accounts ----
       if (url.pathname.startsWith('/farm/')) {
         const enforce = env.LIMITS === 'on';
@@ -998,6 +1046,21 @@ export default {
           const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records, upMore: body.upMore === true }, enforce);
           if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
           await jobNotices(out, farmId, body);
+          return reply(request, { ok: true, ...out });
+        }
+        if (action === 'plan') {
+          // The iPhone app sends the Apple-signed record of a Farm plan purchase (or a renewal it found)
+          let tx;
+          try { tx = await verifyAppleJWS(body.jws); } catch (e) { return reply(request, { error: 'bad purchase' }, 400); }
+          if (tx.bundleId !== BUNDLE_ID || !PLAN_PRODUCTS.includes(tx.productId)) return reply(request, { error: 'bad purchase' }, 400);
+          if (String(tx.appAccountToken || '').toLowerCase() !== await farmAccountToken(farmId)) return reply(request, { error: 'other farm' }, 409);
+          const otid = String(tx.originalTransactionId || '');
+          if (!otid) return reply(request, { error: 'bad purchase' }, 400);
+          const owner = await store.getIndex('sub:' + otid);
+          if (owner && owner !== farmId) return reply(request, { error: 'other farm' }, 409);
+          const out = await farm.applePlan(String(body.token || ''), tx);
+          if (out.error) return reply(request, out, 403);
+          if (!owner) await store.setIndex('sub:' + otid, farmId);
           return reply(request, { ok: true, ...out });
         }
         if (action === 'reminders') {

@@ -162,6 +162,11 @@ On the phone:
 
 Open it once while you have a signal. After that it opens in the barn with none.
 
+## iPhone app changes (December 2026)
+
+- Cloud build on GitHub's Macs, so no Mac with Xcode is needed.
+- iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
+
 ## Version 37 changes
 
 - **Old delete markers are cleared out.** When something is deleted, the app keeps a small marker so other phones delete it too. Markers more than a year old are now cleared from the phone and the farm account. A phone that has not synced for over a year catches up fully and drops records that were deleted elsewhere. Entries it has not shared yet stay.
@@ -216,7 +221,18 @@ npm run open:ios
 
 That opens the project in Xcode. Choose your iPhone or a simulator at the top and press the Run button. To run on your own iPhone before the Apple Developer account is approved, sign in to Xcode with your Apple ID (Xcode, Settings, Accounts) and pick your "Personal Team" under Signing & Capabilities; the app then works on your phone for 7 days at a time.
 
-Still to come in the iPhone version: notifications through Apple's system, voice entry through the phone's own speech recognition, saving and sharing files (backup and calendar), and the Farm plan subscription.
+### Building without a Mac (GitHub's Macs)
+
+Every push to `main` builds the iPhone app on GitHub's Macs (the **iPhone app** workflow on the Actions page), as a test build for the simulator. That proves the app builds without needing Xcode on your own computer.
+
+To send a build to **TestFlight** (and from there to the App Store): once the Apple Developer account is approved, make an App Store Connect API key (App Store Connect, Users and Access, Integrations, App Store Connect API, role **App Manager**) and save four repository secrets in GitHub (Settings, Secrets and variables, Actions): `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (the whole text of the downloaded .p8 file) and `APPLE_TEAM_ID`. Then on the Actions page choose **iPhone app**, **Run workflow**. Each run gets the next build number.
+
+### What the iPhone version does differently
+
+- **Voice** uses the iPhone's own speech recognition (it stops after a short pause, a second tap, or 15 seconds) and shows the same confirm sheet.
+- **Reminders** are set up on the phone itself: one notification per day at your notification time, for the next 60 days, worked out again whenever the app opens or anything changes. New jobs and chat messages from the crew show when the app is opened (instant alerts for those need Apple's push service, still to come).
+- **Farm plan**: the owner buys it in Options, Farm account (monthly or yearly App Store subscription), with **Restore purchases** and **Manage subscription**. Each purchase carries a code made from the farm's id. The online service checks Apple's signature on the purchase itself (against Apple's root certificate, no Apple key needed) and turns the plan on for every phone on the farm. Apple's renewal, cancellation and refund notices go to `https://sow-tracker.carsonowens24.workers.dev/apple/notify` (set this as the App Store Server Notifications URL, version 2, for both Production and Sandbox in App Store Connect).
+- **Backups and the calendar file** go through the iPhone's Share sheet.
 
 ## Files
 

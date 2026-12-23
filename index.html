@@ -690,6 +690,14 @@ window.readLogo = function () {
       <div class="tools-group" id="farmOn" hidden>
         <p class="farmname" id="farmName"></p>
         <p class="hint" id="farmPlan"></p>
+        <div class="tools-group" id="planBuy" hidden>
+          <button type="button" class="btn wide go" id="buyMonthly">Farm plan: monthly</button>
+          <button type="button" class="btn wide go" id="buyYearly">Farm plan: yearly</button>
+          <button type="button" class="btn wide" id="restoreBuy">Restore purchases</button>
+          <button type="button" class="btn wide" id="manageBuy" hidden>Manage subscription</button>
+          <p class="hint" id="buyNote"></p>
+          <p class="hint" id="buyTerms">The Farm plan is an auto-renewing subscription for your whole farm: unlimited sows and phones. Payment is charged to your Apple Account. It renews automatically unless you turn it off at least 24 hours before the end of the current period. Manage or cancel it anytime in your Apple Account settings. <a href="https://carsonowens24.github.io/sow-tracker/terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="https://carsonowens24.github.io/sow-tracker/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
+        </div>
         <p class="hint" id="shareNote"></p>
         <div class="tools-group recbox" id="recoveryBox" hidden>
           <h3>Write down your recovery code</h3>
@@ -4171,7 +4179,7 @@ window.readLogo = function () {
     try { t = localStorage.getItem(KEY + '.backup'); } catch (e) {}
     $('menuBackup').textContent = t ? 'Last exported ' + agoText(t).toLowerCase() + '.' : 'Not backed up yet.';
     $('menuSharing').textContent = share ? farmName() + (share.farm && share.farm.members ? ', ' + plural(share.farm.members.length, 'person').replace('persons', 'people') : '') + '.' : 'Not set up. One account for your whole crew.';
-    var pushNote = NATIVE ? 'Add your reminders to Calendar.' : 'Notifications and calendar.';
+    var pushNote = NATIVE ? (localRemOn() ? 'Reminders on. Calendar.' : 'Reminders and calendar.') : 'Notifications and calendar.';
     if (pushReady() && Notification.permission === 'granted') pushNote = 'Notifications on. Calendar.';
     $('menuReminders').textContent = pushNote;
     $('menuSettings').textContent = 'At ' + hourLabel(S.hour) + '. Choose what you are told about.';
@@ -4633,7 +4641,68 @@ window.readLogo = function () {
     });
     return best;
   }
+  // In the iPhone app: the iPhone's own speech recognition. It keeps listening until told to stop,
+  // so it stops after a short pause once words have come in (or after 15 seconds, or on a second tap).
+  var nativeVoice = null;
+  function nativeListen(SRn) {
+    var alts = [], done = false, quietT = null, capT = null;
+    heardSoFar = '';
+    function clear() { clearTimeout(quietT); clearTimeout(capT); }
+    function finish() {
+      if (done) return;
+      done = true; clear(); nativeVoice = null; stopUI();
+      try { SRn.removeAllListeners(); } catch (e) {}
+      var s = alts.length > 1 ? bestHeard(alts) || heardSoFar : heardSoFar;
+      if (tidy(s)) { setStatus(HINT); handleText(s); }
+      else setStatus('Did not hear anything. Tap the microphone and try again.', 'err');
+    }
+    function stopNow() {
+      if (done) return;
+      clear();
+      SRn.stop().catch(function () {});
+      setTimeout(finish, 900);                                    // the last words arrive just after stopping
+    }
+    nativeVoice = { stop: stopNow };
+    SRn.checkPermissions().then(function (p) {
+      return p && p.speechRecognition === 'granted' ? p : SRn.requestPermissions();
+    }).then(function (p) {
+      if (!p || p.speechRecognition !== 'granted') {
+        done = true; nativeVoice = null; stopUI();
+        setStatus('Microphone or speech is turned off for Sow Tracker. Turn them on in the iPhone Settings app, or type below.', 'err');
+        return null;
+      }
+      return SRn.removeAllListeners().then(function () {
+        SRn.addListener('partialResults', function (d) {
+          if (done) return;
+          alts = (d && d.matches ? d.matches : []).map(function (x) { return String(x || '').replace(/\s+/g, ' ').trim(); }).filter(Boolean).slice(0, 3);
+          if (!alts.length) return;
+          heardSoFar = alts[0];
+          setStatus(heardSoFar, 'live');
+          clearTimeout(quietT); quietT = setTimeout(stopNow, 1800);
+        });
+        SRn.addListener('listeningState', function (d) { if (d && d.status === 'stopped' && !done) setTimeout(finish, 500); });
+        listening = true;
+        $('micBtn').classList.add('listening');
+        $('micLabel').textContent = 'Listening… tap to stop';
+        setStatus('Listening…', 'live');
+        quietT = setTimeout(stopNow, 7000);                       // nothing said at all
+        capT = setTimeout(stopNow, 15000);
+        return SRn.start({ language: 'en-US', maxResults: 3, partialResults: true });
+      });
+    }).catch(function () {
+      if (done) return;
+      done = true; clear(); nativeVoice = null; stopUI();
+      if (tidy(heardSoFar)) { setStatus(HINT); handleText(heardSoFar); }
+      else setStatus('Voice is not working right now. Type it below instead.', 'err');
+    });
+  }
   $('micBtn').addEventListener('click', function () {
+    var SRn = nativePlugin('SpeechRecognition');
+    if (SRn) {
+      if (nativeVoice) { nativeVoice.stop(); return; }
+      nativeListen(SRn);
+      return;
+    }
     if (listening) { try { rec.stop(); } catch (e) {} return; }
     if (!SR) { setStatus(NO_VOICE, 'err'); $('typedText').focus(); return; }
     heardSoFar = '';
@@ -5149,6 +5218,7 @@ window.readLogo = function () {
   var syncTimer;
   function syncPushSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 1200); }
   function syncPush() {
+    if (NATIVE) return nativeReminders();
     if (!pushReady()) return Promise.resolve();
     var list = reminderList();
     var keep = caches.open('sow-tracker-data').then(function (c) {
@@ -5176,8 +5246,8 @@ window.readLogo = function () {
   function showPushState() {
     $('calHint').textContent = 'Makes a calendar file with the reminders you picked in Notification settings, each with an alert at ' + hourLabel(S.hour) + '.';
     var box = $('pushBox');
-    // The iPhone app has no notifications yet: show only Calendar there rather than a "coming soon" note
-    if (!PUSH_URL || NATIVE) { box.hidden = true; return; }
+    if (NATIVE) { showNativeReminders(); return; }
+    if (!PUSH_URL) { box.hidden = true; return; }
     box.hidden = false;
     if (!pushReady()) {
       $('pushBtn').hidden = true; $('pushTestBtn').hidden = true;
@@ -5217,6 +5287,7 @@ window.readLogo = function () {
     }).catch(function () { box.textContent = 'Could not reach the notification service to check its status.'; });
   }
   $('pushBtn').addEventListener('click', function () {
+    if (NATIVE) { toggleNativeReminders(); return; }
     if (!pushReady()) return;
     getSub().then(function (sub) {
       if (sub && Notification.permission === 'granted') {
@@ -5241,6 +5312,7 @@ window.readLogo = function () {
     });
   });
   $('pushTestBtn').addEventListener('click', function () {
+    if (NATIVE) { testNativeReminder(); return; }
     syncPush().then(getSub).then(function (sub) {
       if (!sub) { showPushState(); return; }
       return post('/test', { endpoint: sub.endpoint }).then(function (r) {
@@ -5248,6 +5320,104 @@ window.readLogo = function () {
       });
     }).catch(function () { toast('Could not reach the notification service'); });
   });
+
+  /* ---------- Reminders in the iPhone app: scheduled on the phone itself ---------- */
+  // The phone keeps the next 60 days of reminders, one notification per day at your notification time.
+  // They are worked out again each time the app is opened or anything changes (including changes from the farm).
+  var LOCAL_REM_KEY = KEY + '.localrem';
+  function localRemOn() { try { return localStorage.getItem(LOCAL_REM_KEY) === '1'; } catch (e) { return false; } }
+  function setLocalRem(on) { try { if (on) localStorage.setItem(LOCAL_REM_KEY, '1'); else localStorage.removeItem(LOCAL_REM_KEY); } catch (e) {} }
+  function nativeRemindersPlan() {
+    var byDay = Object.create(null), now = Date.now(), notes = [];
+    reminderList().forEach(function (x) { (byDay[x.date] = byDay[x.date] || []).push(x); });
+    Object.keys(byDay).sort().forEach(function (day) {
+      if (notes.length >= 60) return;
+      var at = fromISO(day); at.setHours(S.hour, 0, 0, 0);
+      if (at.getTime() <= now) return;
+      var items = byDay[day];
+      notes.push({
+        id: Number(day.replace(/-/g, '')),
+        title: items.length === 1 ? items[0].title : plural(items.length, 'reminder') + ' today',
+        body: items.length === 1 ? items[0].body || '' : items.map(function (x) { return x.title; }).join('\n'),
+        schedule: { at: at, allowWhileIdle: true },
+        extra: { open: items.some(function (x) { return x.open === 'report'; }) ? 'report' : '' }
+      });
+    });
+    return notes;
+  }
+  var nativeRemBusy = null;
+  function nativeReminders() {
+    var LN = nativePlugin('LocalNotifications');
+    if (!LN) return Promise.resolve();
+    if (nativeRemBusy) return nativeRemBusy.then(nativeReminders);
+    nativeRemBusy = LN.getPending().then(function (pend) {
+      var old = (pend && pend.notifications || []).map(function (n) { return { id: n.id }; });
+      return old.length ? LN.cancel({ notifications: old }) : null;
+    }).then(function () {
+      if (!localRemOn()) return null;
+      return LN.checkPermissions().then(function (p) {
+        if (!p || p.display !== 'granted') return null;
+        var notes = nativeRemindersPlan();
+        return notes.length ? LN.schedule({ notifications: notes }) : null;
+      });
+    }).catch(function () {}).then(function () { nativeRemBusy = null; });
+    return nativeRemBusy;
+  }
+  function showNativeReminders() {
+    var box = $('pushBox'), LN = nativePlugin('LocalNotifications');
+    if (!LN) { box.hidden = true; return; }
+    box.hidden = false; $('pushInfo').hidden = true; $('pushBtn').hidden = false;
+    LN.checkPermissions().then(function (p) {
+      var allowed = p && p.display === 'granted', on = allowed && localRemOn();
+      $('pushBtn').textContent = on ? 'Turn off reminders' : 'Turn on reminders';
+      $('pushBtn').classList.toggle('go', !on);
+      $('pushTestBtn').hidden = !on;
+      $('pushTestBtn').textContent = 'Send a test reminder';
+      if (on) {
+        $('pushNote').textContent = 'On. Reminders come at ' + hourLabel(S.hour) + ' on the day something is due, for what you picked in Notification settings. Changes made on other phones are picked up when you open the app.';
+        LN.getPending().then(function (pend) {
+          var n = pend && pend.notifications ? pend.notifications.length : 0;
+          $('pushInfo').hidden = false;
+          $('pushInfo').textContent = n ? plural(n, 'reminder day') + ' set up on this phone for the next 60 days.' : 'Nothing is due in the next 60 days yet.';
+        }).catch(function () {});
+      } else if (p && p.display === 'denied') {
+        $('pushNote').textContent = 'Notifications are turned off for Sow Tracker. Turn them on in the iPhone Settings app: Notifications, then Sow Tracker.';
+      } else {
+        $('pushNote').textContent = 'Get a reminder at ' + hourLabel(S.hour) + ' on the day something is due, even when the app is closed.';
+      }
+    }).catch(function () { box.hidden = true; });
+  }
+  function toggleNativeReminders() {
+    var LN = nativePlugin('LocalNotifications');
+    if (!LN) return;
+    if (localRemOn()) {
+      setLocalRem(false);
+      nativeReminders().then(function () { toast('Reminders turned off'); showNativeReminders(); });
+      return;
+    }
+    LN.requestPermissions().then(function (p) {
+      if (!p || p.display !== 'granted') { showNativeReminders(); return; }
+      setLocalRem(true);
+      return nativeReminders().then(function () { toast('Reminders turned on'); showNativeReminders(); });
+    }).catch(function () { showNativeReminders(); });
+  }
+  function testNativeReminder() {
+    var LN = nativePlugin('LocalNotifications');
+    if (!LN) return;
+    LN.schedule({ notifications: [{ id: 1, title: 'Sow Tracker test', body: 'Reminders are working on this phone.', schedule: { at: new Date(Date.now() + 5000) } }] })
+      .then(function () { toast('A test reminder will show in 5 seconds. Lock the phone or leave the app to see it.'); })
+      .catch(function () { toast('Could not set up the test reminder'); });
+  }
+  (function () {
+    var LN = nativePlugin('LocalNotifications');
+    if (!LN) return;
+    try {
+      LN.addListener('localNotificationActionPerformed', function (a) {
+        var ex = a && a.notification && a.notification.extra;
+        if (ex && ex.open === 'report') openReport();
+      });
+    } catch (e) {}
+  })();
 
   /* ---------- Farm account: one account per farm, every phone on the crew ---------- */
   // The owner creates the farm; the crew joins with an invite code. Each phone gets its own secret
@@ -5606,9 +5776,106 @@ window.readLogo = function () {
     yearly: { id: 'com.sowtracker.app.farm.yearly', price: '$199.99 a year' }
   };
   var FARM_PLAN_PRICE = FARM_PLAN.monthly.price + ' or ' + FARM_PLAN.yearly.price + ' (two months free)';
-  // Prices are not shown in the iPhone app until the App Store subscription is built into it
-  // (Apple does not allow pointing to a way to pay that is not in the app).
-  function planPitch(lead) { return NATIVE ? '' : ' ' + lead + FARM_PLAN_PRICE + '.'; }
+  // In the iPhone app the plan is bought through the App Store (Apple does not allow pointing to another way to pay)
+  function planPitch(lead) { return NATIVE ? (buyPlugin() ? ' The owner can get the Farm plan in Options, Farm account.' : '') : ' ' + lead + FARM_PLAN_PRICE + '.'; }
+
+  /* ---------- Buying the Farm plan in the iPhone app (App Store subscription) ---------- */
+  // The purchase carries a code made from the farm's id, so it counts for this farm only. The online service
+  // checks Apple's signature on it and turns the plan on for every phone on the farm.
+  function buyPlugin() { return nativePlugin('NativePurchases'); }
+  function farmAccountToken(farmId) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode('sowtracker-farm:' + farmId)).then(function (buf) {
+      var h = new Uint8Array(buf).slice(0, 16);
+      h[6] = (h[6] & 0x0f) | 0x40; h[8] = (h[8] & 0x3f) | 0x80;
+      var x = Array.prototype.map.call(h, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      return x.slice(0, 8) + '-' + x.slice(8, 12) + '-' + x.slice(12, 16) + '-' + x.slice(16, 20) + '-' + x.slice(20);
+    });
+  }
+  var buyPrices = null, buyBusy = false;
+  function sendPlan(jws) {
+    if (!share || !share.token || !jws) return Promise.resolve(null);
+    return post('/farm/plan', { farmId: share.code, token: share.token, jws: jws }).then(function (r) {
+      if (r && r.ok && share && share.farm) { share.farm.plan = r.plan; share.farm.planUntil = r.planUntil; share.farm.planProduct = r.planProduct || share.farm.planProduct; saveShare(); showShareState(); }
+      return r;
+    });
+  }
+  // This phone's own Farm plan purchases for this farm, sent to the service (on open, and after Restore)
+  function checkPlanPurchases(tell) {
+    var NP = buyPlugin();
+    if (!NP || !share || !share.token) return Promise.resolve(0);
+    return farmAccountToken(share.code).then(function (tok) {
+      return NP.getPurchases({ onlyCurrentEntitlements: true }).then(function (res) {
+        var mine = (res && res.purchases || []).filter(function (t) {
+          return (t.productIdentifier === FARM_PLAN.monthly.id || t.productIdentifier === FARM_PLAN.yearly.id) && t.jwsRepresentation;
+        });
+        var forFarm = mine.filter(function (t) { return !t.appAccountToken || String(t.appAccountToken).toLowerCase() === tok; });
+        return forFarm.reduce(function (p, t) { return p.then(function () { return sendPlan(t.jwsRepresentation); }); }, Promise.resolve()).then(function () {
+          if (tell) toast(forFarm.length ? 'Your Farm plan is restored.' : mine.length ? 'Your Farm plan belongs to another farm.' : 'No Farm plan found for this Apple Account.');
+          return forFarm.length;
+        });
+      });
+    }).catch(function () { if (tell) toast('Could not check your purchases. Try again when you have a signal.'); return 0; });
+  }
+  function showPlanBuy() {
+    var box = $('planBuy'), NP = buyPlugin(), f = share && share.farm;
+    if (!NP || !f || !share.token) { box.hidden = true; return; }
+    var paid = f.plan === 'farm' || f.plan === 'founder', owner = f.role === 'owner';
+    box.hidden = false;
+    $('buyMonthly').hidden = $('buyYearly').hidden = paid || !owner;
+    $('restoreBuy').hidden = f.plan === 'founder';
+    $('manageBuy').hidden = !(f.plan === 'farm' && f.planProduct);
+    $('buyTerms').hidden = paid || !owner;
+    $('buyNote').textContent = f.plan === 'farm' && f.planUntil ? 'Farm plan paid through ' + niceDate(toISO(new Date(f.planUntil))) + '. It renews by itself unless it is cancelled.'
+      : paid ? '' : owner ? '' : 'Ask the farm owner to get the Farm plan from their phone.';
+    if (!buyPrices && !paid && owner) {
+      NP.getProducts({ productIdentifiers: [FARM_PLAN.monthly.id, FARM_PLAN.yearly.id], productType: 'subs' }).then(function (res) {
+        buyPrices = {};
+        (res && res.products || []).forEach(function (p) { buyPrices[p.identifier] = p.priceString; });
+        showPlanBuy();
+      }).catch(function () { buyPrices = {}; });
+    }
+    var pm = buyPrices && buyPrices[FARM_PLAN.monthly.id], py = buyPrices && buyPrices[FARM_PLAN.yearly.id];
+    $('buyMonthly').textContent = 'Farm plan: ' + (pm ? pm + ' a month' : FARM_PLAN.monthly.price);
+    $('buyYearly').textContent = 'Farm plan: ' + (py ? py + ' a year' : FARM_PLAN.yearly.price);
+  }
+  function buyPlan(which) {
+    var NP = buyPlugin();
+    if (!NP || buyBusy || !share || !share.token) return;
+    buyBusy = true;
+    $('buyNote').textContent = 'Opening the App Store…';
+    farmAccountToken(share.code).then(function (tok) {
+      return NP.purchaseProduct({ productIdentifier: FARM_PLAN[which].id, productType: 'subs', appAccountToken: tok });
+    }).then(function (t) {
+      $('buyNote').textContent = 'Turning on the Farm plan…';
+      return sendPlan(t && t.jwsRepresentation).then(function (r) {
+        if (r && r.ok && r.plan === 'farm') toast('The Farm plan is on for your whole farm. Thank you!', 6000);
+        else $('buyNote').textContent = 'Your purchase went through, but the farm could not be updated yet. Tap Restore purchases when you have a signal.';
+      });
+    }).catch(function (e) {
+      var msg = String(e && (e.code || e.message) || '');
+      $('buyNote').textContent = /cancel/i.test(msg) ? '' : 'The purchase did not go through. Nothing was charged. Try again in a moment.';
+    }).then(function () { buyBusy = false; showPlanBuy(); });
+  }
+  $('buyMonthly').addEventListener('click', function () { buyPlan('monthly'); });
+  $('buyYearly').addEventListener('click', function () { buyPlan('yearly'); });
+  $('restoreBuy').addEventListener('click', function () {
+    var NP = buyPlugin();
+    if (!NP) return;
+    $('buyNote').textContent = 'Checking with the App Store…';
+    NP.restorePurchases().catch(function () {}).then(function () { return checkPlanPurchases(true); }).then(function () { showPlanBuy(); });
+  });
+  $('manageBuy').addEventListener('click', function () { var NP = buyPlugin(); if (NP) NP.manageSubscriptions().catch(function () {}); });
+  // Renewals that arrive while the app is open, and a check of this phone's purchases a few seconds after it opens
+  (function () {
+    var NP = buyPlugin();
+    if (!NP) return;
+    try {
+      NP.addListener('transactionUpdated', function (t) {
+        if (t && t.jwsRepresentation && (t.productIdentifier === FARM_PLAN.monthly.id || t.productIdentifier === FARM_PLAN.yearly.id)) sendPlan(t.jwsRepresentation).catch(function () {});
+      });
+    } catch (e) {}
+    setTimeout(function () { checkPlanPurchases(false); }, 5000);
+  })();
   var PLAN_TEXT = {
     founder: 'Founding farm: everything included, no charge.',
     farm: 'Farm plan: unlimited sows and phones for the whole crew.',
@@ -5632,6 +5899,7 @@ window.readLogo = function () {
     if (f && f.plan === 'free') plan += (f.enforce ? ' Covers ' + plural(f.limits.sows, 'sow') + ' and ' + plural(f.limits.phones, 'phone') + '.' : ' Unlimited sows and phones.')
       + planPitch('The Farm plan covers unlimited sows and every phone on the crew: ');
     $('farmPlan').textContent = plan;
+    showPlanBuy();
     $('shareNote').textContent = !share.token ? 'Moving your old shared records onto the farm account...'
       : share.last ? 'Records are kept in step on every phone. Last synced ' + agoShort(share.last) + '.'
       : 'Waiting for a connection to sync.';

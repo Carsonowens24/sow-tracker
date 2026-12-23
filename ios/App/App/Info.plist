@@ -26,6 +26,10 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Sow Tracker uses the microphone so you can log breedings and heats by voice.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Sow Tracker uses the camera only if you choose to take a photo for your farm logo.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Sow Tracker opens your photos only if you choose a picture for your farm logo.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Sow Tracker turns what you say into a breeding or heat record for you to check before saving.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
