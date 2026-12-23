@@ -166,6 +166,7 @@ Open it once while you have a signal. After that it opens in the barn with none.
 
 - Cloud build on GitHub's Macs, so no Mac with Xcode is needed.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
+- Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
 ## Version 37 changes
 
@@ -230,7 +231,7 @@ To send a build to **TestFlight** (and from there to the App Store): once the Ap
 ### What the iPhone version does differently
 
 - **Voice** uses the iPhone's own speech recognition (it stops after a short pause, a second tap, or 15 seconds) and shows the same confirm sheet.
-- **Reminders** are set up on the phone itself: one notification per day at your notification time, for the next 60 days, worked out again whenever the app opens or anything changes. New jobs and chat messages from the crew show when the app is opened (instant alerts for those need Apple's push service, still to come).
+- **Reminders** are set up on the phone itself: one notification per day at your notification time, for the next 60 days, worked out again whenever the app opens or anything changes. New jobs and chat messages from the crew come right away through Apple's push service, sent by the online service with the words in the alert (they turn on and off with reminders, and follow the Jobs and Chat choices in Notification settings). For this the online service needs an Apple push key: in the Apple Developer site, Certificates, Identifiers & Profiles, Keys, make a key with **Apple Push Notifications service (APNs)** turned on and download the .p8 file. Then in Cloudflare (Workers & Pages, sow-tracker, Settings, Variables and Secrets) add three **secrets**: `APNS_KEY` (the whole text of the .p8 file), `APNS_KEY_ID` (the key's ID) and `APNS_TEAM_ID` (your Team ID). Until then the service keeps the phones on file and sends nothing to Apple.
 - **Farm plan**: the owner buys it in Options, Farm account (monthly or yearly App Store subscription), with **Restore purchases** and **Manage subscription**. Each purchase carries a code made from the farm's id. The online service checks Apple's signature on the purchase itself (against Apple's root certificate, no Apple key needed) and turns the plan on for every phone on the farm. Apple's renewal, cancellation and refund notices go to `https://sow-tracker.carsonowens24.workers.dev/apple/notify` (set this as the App Store Server Notifications URL, version 2, for both Production and Sandbox in App Store Connect).
 - **Backups and the calendar file** go through the iPhone's Share sheet.
 

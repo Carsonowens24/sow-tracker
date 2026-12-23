@@ -31,7 +31,10 @@ function fromB64url(text) {
 async function hash(text) {
   return b64url(await crypto.subtle.digest('SHA-256', enc.encode(text))).slice(0, 32);
 }
+// The iPhone app's address with Apple's push service: "apns:" and the device token Apple gave the phone
+function isApns(url) { return typeof url === 'string' && /^apns:[0-9a-f]{64,200}$/.test(url); }
 function validEndpoint(url) {
+  if (isApns(url)) return true;
   try {
     const u = new URL(url);
     // Only the real push services: Apple, Google (Chrome), Mozilla (Firefox) and Microsoft (Edge)
@@ -176,8 +179,46 @@ export class Store extends DurableObject {
     }
   }
 
-  // Send one empty push. Returns the provider's HTTP status.
-  async push(endpoint) {
+  // The iPhone app: a notification straight from Apple's push service, with the words in it
+  // (the App Store app has no background page to fill them in). Needs the APNs key saved as secrets
+  // APNS_KEY (the .p8 file's text), APNS_KEY_ID and APNS_TEAM_ID; without them nothing is sent (status 'nokey').
+  async apnsToken() {
+    const env = this.env || {};
+    if (!env.APNS_KEY || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return '';
+    if (this.apnsJwt && Date.now() - this.apnsJwt.at < 45 * 60000) return this.apnsJwt.token;   // Apple wants it renewed under an hour
+    const pem = String(env.APNS_KEY).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+    const key = await crypto.subtle.importKey('pkcs8', Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    const head = b64url(enc.encode(JSON.stringify({ alg: 'ES256', kid: env.APNS_KEY_ID })));
+    const body = b64url(enc.encode(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) })));
+    const sig = b64url(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + body)));
+    this.apnsJwt = { token: head + '.' + body + '.' + sig, at: Date.now() };
+    return this.apnsJwt.token;
+  }
+  async pushApns(endpoint, msgs) {
+    const jwt = await this.apnsToken();
+    if (!jwt) return 'nokey';
+    const m = (msgs && msgs.length ? msgs[msgs.length - 1] : { kind: 'test' });
+    const more = msgs && msgs.length > 1 ? msgs.length - 1 : 0;
+    const clip = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '\u2026' : t; };
+    let title = 'Sow Tracker', text = 'Open the app to see what is new.';
+    if (m.kind === 'chat') { title = clip(m.by || 'Farm chat', 60); text = clip(m.text, 180); }
+    else if (m.kind === 'job') { title = 'New job' + (m.by ? ' from ' + clip(m.by, 40) : ''); text = clip(m.text, 160) + (m.who ? ' (for ' + clip(m.who, 40) + ')' : ''); }
+    else if (m.kind === 'test') { title = 'Sow Tracker test'; text = 'Alerts from your farm are working on this phone.'; }
+    if (more) text += ' (+' + more + ' more)';
+    const res = await fetch((this.env.APNS_HOST || 'https://api.push.apple.com') + '/3/device/' + endpoint.slice(5), {
+      method: 'POST',
+      headers: {
+        authorization: 'bearer ' + jwt, 'apns-topic': BUNDLE_ID, 'apns-push-type': 'alert', 'apns-priority': '10',
+        'apns-expiration': String(Math.floor(Date.now() / 1000) + 43200), 'content-type': 'application/json'
+      },
+      body: JSON.stringify({ aps: { alert: { title, body: text }, sound: 'default', 'thread-id': m.kind || 'farm' }, kind: m.kind || '' })
+    });
+    if (res.status === 403) this.apnsJwt = null;        // an expired or refused key: make a new one next time
+    return res.status;
+  }
+  // Send one empty push (web), or a full notification (iPhone app). Returns the provider's HTTP status.
+  async push(endpoint, msgs) {
+    if (isApns(endpoint)) return this.pushApns(endpoint, msgs);
     const k = await this.keys();
     const key = await crypto.subtle.importKey('pkcs8', fromB64url(k.privateKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
     const head = b64url(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
@@ -206,9 +247,10 @@ export class Store extends DurableObject {
     if (!sub) return false;
     if (msgs && msgs.length) { msgs.forEach((m) => this.addToInbox(sub, m)); await this.ctx.storage.put(id, sub); }
     let status = 0;
-    try { status = await this.push(sub.endpoint); } catch (e) { console.log('push failed:', e && e.message); }
+    try { status = await this.push(sub.endpoint, msgs && msgs.length ? msgs : sub.inbox); } catch (e) { console.log('push failed:', e && e.message); }
     sub = await this.ctx.storage.get(id);
     if (!sub) return false;                      // turned off while the push was on its way
+    if (status === 'nokey') return false;        // iPhone alerts not set up on the service yet: keep the phone, count nothing
     sub.lastStatus = status;
     const ok = status >= 200 && status < 300;
     if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
@@ -216,6 +258,7 @@ export class Store extends DurableObject {
       return false;
     }
     sub.fails = ok ? 0 : (sub.fails || 0) + 1;
+    if (ok && isApns(sub.endpoint)) sub.inbox = [];   // the words went in the notification itself
     if (ok && after) after(sub);
     await this.ctx.storage.put(id, sub);
     return ok;

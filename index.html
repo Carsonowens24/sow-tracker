@@ -5218,7 +5218,7 @@ window.readLogo = function () {
   var syncTimer;
   function syncPushSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 1200); }
   function syncPush() {
-    if (NATIVE) return nativeReminders();
+    if (NATIVE) return nativeReminders().then(nativePushSync);
     if (!pushReady()) return Promise.resolve();
     var list = reminderList();
     var keep = caches.open('sow-tracker-data').then(function (c) {
@@ -5374,7 +5374,8 @@ window.readLogo = function () {
       $('pushTestBtn').hidden = !on;
       $('pushTestBtn').textContent = 'Send a test reminder';
       if (on) {
-        $('pushNote').textContent = 'On. Reminders come at ' + hourLabel(S.hour) + ' on the day something is due, for what you picked in Notification settings. Changes made on other phones are picked up when you open the app.';
+        $('pushNote').textContent = 'On. Reminders come at ' + hourLabel(S.hour) + ' on the day something is due, for what you picked in Notification settings.'
+          + (share ? (S.jobsOn || S.chatOn ? ' New ' + (S.jobsOn && S.chatOn ? 'jobs and chat messages' : S.jobsOn ? 'jobs' : 'chat messages') + ' from your crew come right away.' : '') : '');
         LN.getPending().then(function (pend) {
           var n = pend && pend.notifications ? pend.notifications.length : 0;
           $('pushInfo').hidden = false;
@@ -5392,12 +5393,14 @@ window.readLogo = function () {
     if (!LN) return;
     if (localRemOn()) {
       setLocalRem(false);
+      nativePushOff();
       nativeReminders().then(function () { toast('Reminders turned off'); showNativeReminders(); });
       return;
     }
     LN.requestPermissions().then(function (p) {
       if (!p || p.display !== 'granted') { showNativeReminders(); return; }
       setLocalRem(true);
+      nativePushOn();
       return nativeReminders().then(function () { toast('Reminders turned on'); showNativeReminders(); });
     }).catch(function () { showNativeReminders(); });
   }
@@ -5408,6 +5411,54 @@ window.readLogo = function () {
       .then(function () { toast('A test reminder will show in 5 seconds. Lock the phone or leave the app to see it.'); })
       .catch(function () { toast('Could not set up the test reminder'); });
   }
+  // Crew alerts in the iPhone app (new jobs, farm chat): Apple's push service, sent by the online service.
+  // They go with reminders: on when reminders are on (one permission covers both).
+  function pushPlugin() { return nativePlugin('PushNotifications'); }
+  function nativePushOn() {
+    var PN = pushPlugin();
+    if (!PN || !localRemOn()) return;
+    PN.checkPermissions().then(function (p) {
+      return p && p.receive === 'granted' ? p : PN.requestPermissions();
+    }).then(function (p) { if (p && p.receive === 'granted') return PN.register(); }).catch(function () {});
+  }
+  function nativePushOff() {
+    var PN = pushPlugin();
+    if (!PN || myEndpoint.indexOf('apns:') !== 0) return;
+    var ep = myEndpoint;
+    myEndpoint = ''; try { localStorage.removeItem('sowtracker.v1.endpoint'); } catch (e) {}
+    sharePrefs();
+    post('/off', { endpoint: ep }).catch(function () {});
+    PN.unregister().catch(function () {});
+  }
+  // Tell the service which farm this phone is on and which crew alerts it wants (no reminder dates: those are on the phone)
+  function nativePushSync() {
+    if (!pushPlugin() || myEndpoint.indexOf('apns:') !== 0 || !localRemOn()) return Promise.resolve();
+    var tz = 'America/Chicago';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
+    return post('/sync', { endpoint: myEndpoint, dates: [], tz: tz, hour: S.hour, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '', jobs: S.jobsOn, chat: S.chatOn }).catch(function () {});
+  }
+  (function () {
+    var PN = pushPlugin();
+    if (!PN) return;
+    try {
+      PN.addListener('registration', function (t) {
+        var hex = String(t && t.value || '').toLowerCase();
+        if (!/^[0-9a-f]{64,200}$/.test(hex)) return;
+        var ep = 'apns:' + hex, changed = ep !== myEndpoint;
+        myEndpoint = ep;
+        try { localStorage.setItem('sowtracker.v1.endpoint', ep); } catch (e) {}
+        if (changed) sharePrefs();
+        nativePushSync();
+      });
+      PN.addListener('pushNotificationActionPerformed', function (a) {
+        var kind = a && a.notification && a.notification.data && a.notification.data.kind;
+        if (kind === 'chat' && typeof openChat === 'function') openChat();
+        else if (kind === 'job') { var b = document.querySelector('.nav [data-go="jobs"]'); if (b) b.click(); }
+      });
+    } catch (e) {}
+    // Apple can change a phone's address: ask for it again each time the app opens (when alerts are on)
+    setTimeout(nativePushOn, 2500);
+  })();
   (function () {
     var LN = nativePlugin('LocalNotifications');
     if (!LN) return;
