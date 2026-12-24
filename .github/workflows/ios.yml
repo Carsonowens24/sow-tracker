@@ -58,6 +58,12 @@ jobs:
             echo "::error::The App Store Connect key is not saved in this repository's secrets yet (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID)."
             exit 1
           fi
+          # Copying from a web page can leave spaces or blank lines around the values: remove them
+          trim() { printf '%s' "$1" | tr -d '[:space:]"'"'"; }
+          ASC_KEY_ID=$(trim "$ASC_KEY_ID"); ASC_ISSUER_ID=$(trim "$ASC_ISSUER_ID"); TEAM_ID=$(trim "$TEAM_ID")
+          ASC_KEY_P8=$(printf '%s' "$ASC_KEY_P8" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$')
+          echo "Team ID is ${#TEAM_ID} characters (should be 10); Key ID is ${#ASC_KEY_ID} characters (should be 10)."
+          case "$ASC_KEY_P8" in *"BEGIN PRIVATE KEY"*"END PRIVATE KEY"*) ;; *) echo "::error::ASC_KEY_P8 does not look like the whole .p8 file (it needs the BEGIN and END lines)."; exit 1;; esac
           KEY="$RUNNER_TEMP/AuthKey.p8"
           printf '%s' "$ASC_KEY_P8" > "$KEY"
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
