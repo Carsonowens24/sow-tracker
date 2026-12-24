@@ -7,6 +7,7 @@ name: iPhone app
 on:
   push:
     branches: [main]
+    paths-ignore: ['notify/**', 'README.md', 'wrangler.jsonc']
   workflow_dispatch:
     inputs:
       upload:
@@ -15,8 +16,9 @@ on:
         default: true
 
 concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push replaces an older test build, but never cancels a TestFlight upload started by hand
+  group: ios-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   build:

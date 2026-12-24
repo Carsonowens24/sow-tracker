@@ -214,6 +214,7 @@ export class Store extends DurableObject {
       body: JSON.stringify({ aps: { alert: { title, body: text }, sound: 'default', 'thread-id': m.kind || 'farm' }, kind: m.kind || '' })
     });
     if (res.status === 403) this.apnsJwt = null;        // an expired or refused key: make a new one next time
+    if (res.status >= 400) { try { this.apnsWhy = (await res.json()).reason || ''; } catch (e) { this.apnsWhy = ''; } }
     return res.status;
   }
   // Send one empty push (web), or a full notification (iPhone app). Returns the provider's HTTP status.
@@ -256,7 +257,7 @@ export class Store extends DurableObject {
     this.lastPushStatus = status;
     const ok = status >= 200 && status < 300;
     // Apple refusing the service's own push key (403) is not the phone's fault: keep the phone
-    if (isApns(sub.endpoint) && status === 403) { sub.lastError = 'apple refused the push key'; await this.ctx.storage.put(id, sub); return false; }
+    if (isApns(sub.endpoint) && status === 403) { sub.lastError = 'apple refused the push key: ' + (this.apnsWhy || '?'); await this.ctx.storage.put(id, sub); return false; }
     if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
       await this.dropSub(id, sub);
       return false;
