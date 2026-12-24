@@ -253,7 +253,10 @@ export class Store extends DurableObject {
     sub.lastError = why;
     if (status === 'nokey') { sub.lastError = 'nokey'; await this.ctx.storage.put(id, sub); return false; }   // iPhone alerts not set up on the service yet: keep the phone, count nothing
     sub.lastStatus = status;
+    this.lastPushStatus = status;
     const ok = status >= 200 && status < 300;
+    // Apple refusing the service's own push key (403) is not the phone's fault: keep the phone
+    if (isApns(sub.endpoint) && status === 403) { sub.lastError = 'apple refused the push key'; await this.ctx.storage.put(id, sub); return false; }
     if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
       await this.dropSub(id, sub);
       return false;
@@ -313,10 +316,11 @@ export class Store extends DurableObject {
     const id = 'sub:' + await hash(endpoint);
     const sub = await this.ctx.storage.get(id);
     if (!sub) return 404;
+    this.lastPushStatus = 0;
     await this.pushTo(id, [{ kind: 'test' }]);
     const after = await this.ctx.storage.get(id);
     this.lastTestError = after ? after.lastError || '' : '';
-    return after ? after.lastStatus : 410;
+    return after ? after.lastStatus : (this.lastPushStatus || 410);
   }
 
   // What the service has on file for one phone, so the app can show whether reminders are set up right.
