@@ -53,38 +53,84 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          set -o pipefail
+          set -eo pipefail
           if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$TEAM_ID" ]; then
             echo "::error::The App Store Connect key is not saved in this repository's secrets yet (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID)."
             exit 1
           fi
           # Copying from a web page can leave spaces or blank lines around the values: remove them
           trim() { printf '%s' "$1" | tr -d '[:space:]"'"'"; }
-          ASC_KEY_ID=$(trim "$ASC_KEY_ID"); ASC_ISSUER_ID=$(trim "$ASC_ISSUER_ID"); TEAM_ID=$(trim "$TEAM_ID")
-          ASC_KEY_P8=$(printf '%s' "$ASC_KEY_P8" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$')
+          export ASC_KEY_ID=$(trim "$ASC_KEY_ID") ASC_ISSUER_ID=$(trim "$ASC_ISSUER_ID")
+          TEAM_ID=$(trim "$TEAM_ID")
+          export ASC_KEY_P8="$(printf '%s' "$ASC_KEY_P8" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$')"
           echo "Team ID is ${#TEAM_ID} characters (should be 10); Key ID is ${#ASC_KEY_ID} characters (should be 10)."
           case "$ASC_KEY_P8" in *"BEGIN PRIVATE KEY"*"END PRIVATE KEY"*) ;; *) echo "::error::ASC_KEY_P8 does not look like the whole .p8 file (it needs the BEGIN and END lines)."; exit 1;; esac
-          KEY="$RUNNER_TEMP/AuthKey.p8"
-          printf '%s' "$ASC_KEY_P8" > "$KEY"
-          AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          W="$RUNNER_TEMP/sign"; mkdir -p "$W"
+          KEY="$W/AuthKey.p8"; printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+
+          # 1. An App Store certificate and profile, made through the App Store Connect key (removed again at the end)
+          node scripts/asc-signing.mjs setup "$W"
+          PROFILE_NAME=$(cat "$W/profile-name.txt"); PROFILE_UUID=$(cat "$W/profile-uuid.txt")
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$W/dist.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+
+          # 2. Put the certificate in a keychain of its own on this build machine
+          KC="$W/build.keychain-db"; KCPW=$(uuidgen)
+          /usr/bin/openssl x509 -inform DER -in "$W/dist.cer" -out "$W/dist-cert.pem"
+          /usr/bin/openssl pkcs12 -export -inkey "$W/dist-key.pem" -in "$W/dist-cert.pem" -out "$W/dist.p12" -passout pass:build
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$W/dist.p12" -k "$KC" -P build -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC"
+
+          # 3. The app's Release settings: sign by hand with that certificate and profile (this build machine only)
+          python3 - "$TEAM_ID" "$PROFILE_NAME" <<'PY'
+          import sys, re
+          team, prof = sys.argv[1], sys.argv[2]
+          p = 'ios/App/App.xcodeproj/project.pbxproj'; s = open(p).read()
+          i = s.index('504EC3181FED79650016851F /* Release */ = {')
+          j = s.index('CODE_SIGN_STYLE = Automatic;', i)
+          s = s[:j] + 'CODE_SIGN_STYLE = Manual;\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n\t\t\t\tDEVELOPMENT_TEAM = %s;\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "%s";' % (team, prof) + s[j + len('CODE_SIGN_STYLE = Automatic;'):]
+          open(p, 'w').write(s)
+          PY
+
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Distribution" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            $AUTH archive | tail -n 80
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+            -destination 'generic/platform=iOS' -archivePath "$W/App.xcarchive" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" OTHER_CODE_SIGN_FLAGS="--keychain $KC" \
+            archive | tail -n 80
+
+          cat > "$W/ExportOptions.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>upload</string>
             <key>teamID</key><string>$TEAM_ID</string>
-            <key>signingStyle</key><string>automatic</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict><key>com.sowtracker.app</key><string>$PROFILE_NAME</string></dict>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
-            $AUTH | tail -n 80
-          rm -f "$KEY"
+          xcodebuild -exportArchive -archivePath "$W/App.xcarchive" \
+            -exportOptionsPlist "$W/ExportOptions.plist" -exportPath "$W/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            | tail -n 80
           echo "Sent build ${{ github.run_number }} to App Store Connect. It shows up in TestFlight after Apple processes it (usually 10-30 minutes)."
+
+      - name: Remove the build certificate and keys
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          W="$RUNNER_TEMP/sign"
+          export ASC_KEY_ID=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]') ASC_ISSUER_ID=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
+          export ASC_KEY_P8="$(printf '%s' "$ASC_KEY_P8" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$')"
+          [ -d "$W" ] && node scripts/asc-signing.mjs cleanup "$W" || true
+          security delete-keychain "$W/build.keychain-db" 2>/dev/null || true
+          rm -rf "$W"
