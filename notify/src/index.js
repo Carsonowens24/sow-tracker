@@ -246,11 +246,12 @@ export class Store extends DurableObject {
     let sub = await this.ctx.storage.get(id);
     if (!sub) return false;
     if (msgs && msgs.length) { msgs.forEach((m) => this.addToInbox(sub, m)); await this.ctx.storage.put(id, sub); }
-    let status = 0;
-    try { status = await this.push(sub.endpoint, msgs && msgs.length ? msgs : sub.inbox); } catch (e) { console.log('push failed:', e && e.message); }
+    let status = 0, why = '';
+    try { status = await this.push(sub.endpoint, msgs && msgs.length ? msgs : sub.inbox); } catch (e) { why = String(e && e.message || e).slice(0, 200); console.log('push failed:', why); }
     sub = await this.ctx.storage.get(id);
     if (!sub) return false;                      // turned off while the push was on its way
-    if (status === 'nokey') return false;        // iPhone alerts not set up on the service yet: keep the phone, count nothing
+    sub.lastError = why;
+    if (status === 'nokey') { sub.lastError = 'nokey'; await this.ctx.storage.put(id, sub); return false; }   // iPhone alerts not set up on the service yet: keep the phone, count nothing
     sub.lastStatus = status;
     const ok = status >= 200 && status < 300;
     if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
@@ -307,12 +308,14 @@ export class Store extends DurableObject {
     }
     return sent;
   }
+  async lastTestWhy() { return this.lastTestError || ''; }
   async test(endpoint) {
     const id = 'sub:' + await hash(endpoint);
     const sub = await this.ctx.storage.get(id);
     if (!sub) return 404;
     await this.pushTo(id, [{ kind: 'test' }]);
     const after = await this.ctx.storage.get(id);
+    this.lastTestError = after ? after.lastError || '' : '';
     return after ? after.lastStatus : 410;
   }
 
@@ -1201,7 +1204,8 @@ export default {
       }
       if (url.pathname === '/test') {
         const status = await store.test(endpoint);
-        return reply(request, { ok: status >= 200 && status < 300, status });
+        const why = await store.lastTestWhy();
+        return reply(request, { ok: status >= 200 && status < 300, status, ...(why ? { why } : {}) });
       }
       if (url.pathname === '/inbox') return reply(request, { ok: true, messages: await store.takeInbox(endpoint) });
       if (url.pathname === '/status') return reply(request, { ok: true, ...(await store.info(endpoint)) });
