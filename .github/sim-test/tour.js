@@ -11,7 +11,13 @@
     var over = document.documentElement.scrollWidth - window.innerWidth;
     if (over > 1) log('TOO WIDE on ' + name + ' by ' + over);
     log('SHOT ' + name);
-    return wait(4000);
+    // wait until the script outside says the picture is taken
+    var t0 = Date.now();
+    return (function again() {
+      return wait(300).then(function () { return FS.readFile({ path: 'tour-ack.txt', directory: 'LIBRARY', encoding: 'utf8' }); })
+        .then(function (r) { return String(r.data).trim(); }, function () { return ''; })
+        .then(function (d) { if (d !== name && Date.now() - t0 < 25000) return again(); });
+    })();
   }
   function tap(sel) { var e = document.querySelector(sel); if (!e) { log('MISSING ' + sel); return wait(1); } e.click(); return wait(900); }
   function iso(days) { var d = new Date(); d.setDate(d.getDate() + days); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
@@ -36,6 +42,14 @@
     if (v) { o.data = v; return FS.writeFile(o); }
     return FS.readFile(o).then(function (r) { return r.data; }, function () { return '1'; });
   }
+  async function forms(n) {
+    var go = [['breeding', '#manualBtn', '#cancelBtn', 'add-breeding'], ['heat', '#manualHeatBtn', '#cancelBtn', 'add-heat'], ['litters', '#manualLitterBtn', '#lCancel', 'add-litter'], ['jobs', '#manualJobBtn', '#jCancel', 'add-job']];
+    for (var i = 0; i < go.length; i++) { await tap('.nav [data-go="' + go[i][0] + '"]'); await tap(go[i][1]); await shot(n + i + '-' + go[i][3]); await tap(go[i][2]); await wait(500); }
+    await tap('.nav [data-go="breeding"]'); await tap('#swFarrow'); await shot(n + '4-farrowing');
+    await tap('.nav [data-go="heat"]'); await tap('#swDue'); await shot(n + '5-coming-in');
+    await tap('.nav [data-go="jobs"]'); await tap('#swVacc'); await shot(n + '6-vaccines');
+    await tap('.nav [data-go="home"]'); await tap('#chatBtn'); await shot(n + '7-chat'); await tap('#chatClose');
+  }
   async function part1() {
     var css = document.createElement('div'); css.style.cssText = 'position:fixed;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)'; document.body.appendChild(css);
     var c = getComputedStyle(css); log('SCREEN ' + innerWidth + 'x' + innerHeight + ' notch ' + c.paddingTop + ' home bar ' + c.paddingBottom); css.remove();
@@ -49,18 +63,19 @@
     }
     await tap('.nav [data-go="home"]'); await tap('#menuBtn'); await shot('20-menu');
     await tap('#drawerClose');
-    var panels = ['herd', 'archives', 'backup', 'logo', 'sharing', 'settings', 'reminders', 'about'];
+    var panels = ['herd', 'backup', 'logo', 'sharing', 'settings', 'reminders', 'about'];
     for (var j = 0; j < panels.length; j++) {
       await tap('#menuBtn'); await tap('.menuitem[data-panel="' + panels[j] + '"]'); await wait(700); await shot('2' + (j + 1) + '-' + panels[j]);
       await tap('#drawerClose'); await wait(500);
     }
+    await forms('3');
     var sp = Capacitor.Plugins.SpeechRecognition;
     await sp.available().then(function (r) { log('SPEECH available ' + JSON.stringify(r)); }, function (e) { log('SPEECH ' + e.message); });
     await Capacitor.Plugins.LocalNotifications.checkPermissions().then(function (r) { log('NOTIFY permission ' + JSON.stringify(r)); }, function (e) { log('NOTIFY ' + e.message); });
     log('SAVED ' + count()); await wait(1500); await mark('2'); log('NEXT');
   }
   async function part2() {
-    log('REOPENED ' + count()); await shot('40-reopened');
+    log('REOPENED ' + count()); await shot('40-dark-home'); await forms('6'); await tap('.nav [data-go="home"]'); await tap('#menuBtn'); await tap('.menuitem[data-panel="archives"]'); await shot('68-archives');
     // act out iOS clearing the web storage: only the app's own file is left
     await mark('3'); await wait(1000); localStorage.clear(); log('NEXT');
   }

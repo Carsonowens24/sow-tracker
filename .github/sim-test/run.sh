@@ -7,7 +7,9 @@ U=$(xcrun simctl create "tour-$$" "$NAME" "$RT") || { echo "TOUR no simulator fo
 xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b > /dev/null
 xcrun simctl status_bar "$U" override --time 9:41 --batteryLevel 100 --cellularBars 4
 xcrun simctl install "$U" "$APP"
+BOX=$(xcrun simctl get_app_container "$U" com.sowtracker.app data)
 for PART in 1 2 3 4; do
+  [ $PART = 2 ] && xcrun simctl ui "$U" appearance dark
   P="$OUT/console-$PART.log"; : > "$P"
   xcrun simctl launch --console-pty "$U" "$ID" > "$P" 2>&1 &
   SEEN=0; END=$((SECONDS + 600)); FIN=0
@@ -17,7 +19,8 @@ for PART in 1 2 3 4; do
     while [ $SEEN -lt $C ]; do
       SEEN=$((SEEN + 1)); L=$(printf '%s\n' "$T" | sed -n "${SEEN}p"); echo "$L" >> "$LOG"
       case "$L" in
-        "TOUR SHOT "*) sleep 1; xcrun simctl io "$U" screenshot --type=jpeg "$OUT/$(echo "${L#TOUR SHOT }" | tr -cd 'a-z0-9-').jpg" > /dev/null 2>&1 ;;
+        "TOUR SHOT "*) N=$(echo "${L#TOUR SHOT }" | tr -cd 'a-z0-9-'); sleep 0.7; xcrun simctl io "$U" screenshot --type=jpeg "$OUT/$N.jpg" > /dev/null 2>&1
+          printf '%s' "$N" > "$BOX/Library/tour-ack.txt" ;;
         "TOUR NEXT"*|"TOUR DONE"*) FIN=1 ;;
       esac
     done
