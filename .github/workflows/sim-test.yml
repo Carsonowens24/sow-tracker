@@ -1,0 +1,41 @@
+# Started by hand: runs a self-driving TEST COPY of the iPhone app on Apple's simulators and takes pictures of every screen.
+# Uses no Apple keys, sends nothing to Apple, and never talks to the real online service.
+name: iPhone screen test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build the test copy
+        run: |
+          set -eo pipefail
+          npm ci && npm run ios
+          python3 .github/sim-test/prepare.py ios/App/App/public
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -n 5
+          xcrun simctl list devicetypes | grep iPhone
+      - name: Run it on three iPhones
+        run: |
+          APP=build/sim/Build/Products/Debug-iphonesimulator/App.app
+          for D in "iPhone SE (3rd generation)" "iPhone 17" "iPhone 17 Pro Max"; do
+            .github/sim-test/run.sh "$D" "$APP" "$PWD/shots" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: shots
+          retention-days: 14
