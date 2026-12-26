@@ -168,6 +168,10 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 47 changes
+
+- **New colors: white, black and orange.** Ear tags are white on black, main buttons are orange and the bar at the bottom is black. The app keeps these colors day and night, whatever the phone is set to. Records, farm logo and app name are unchanged.
+
 ## Version 46 changes
 
 - **Pick what to bring back from a backup.** Options, Backup and Farm account now show everything in the chosen backup that is not here any more, one box per sow with the newest deletions first. Tick a whole sow, open her to tick single entries, or tick everything. What is left alone stays deleted.
