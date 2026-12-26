@@ -89,8 +89,8 @@ How to read the colors:
 - **Edit from the list.** Tap any breeding or heat record in the main list, then choose **Edit** or **See her history**.
 - **Export spreadsheet (CSV).** In the **Options** side bar on Home. Makes a file with every breeding and heat record that opens in Excel, Numbers or Google Sheets. On an iPhone the Share sheet opens: choose **Save to Files** or **Mail** to send it to yourself.
 - **Restore from a spreadsheet.** Pick a file you exported earlier and the app adds back any entries that are missing. It never deletes anything, so it is safe to run twice.
-- **Automatic backups on each phone.** Once you save something each day, the phone keeps a copy of everything; the last 14 days are kept. Today's copy collects everything saved during the day, so something deleted by mistake can be brought back the same day. In Options, **Backup**, pick a day and tap **Bring back anything missing since then**. Nothing you have now is removed or changed. These work with no internet.
-- **Farm backups (owner).** The online service also keeps a copy of the farm's records each day for 30 days. In Options, **Farm account**, the owner can pick a day and bring back anything deleted on any phone since then; it then reaches every phone on the farm.
+- **Automatic backups on each phone.** Once you save something each day, the phone keeps a copy of everything; the last 14 days are kept. Today's copy collects everything saved during the day, so something deleted by mistake can be brought back the same day. In Options, **Backup**, pick a day and tap **Pick what to bring back**, then tick the sows or entries you want. Nothing you have now is removed or changed. These work with no internet.
+- **Farm backups (owner).** The online service also keeps a copy of the farm's records each day for 30 days. In Options, **Farm account**, the owner can pick a day and tick what to bring back of anything deleted on any phone since then; it then reaches every phone on the farm.
 - **Protecting the records.** If the records saved on a phone cannot be read, the app keeps a copy aside and saves nothing over it; bring them back from **Backup** or the farm account. A farm too big for Safari's storage (about 5 MB) moves to the browser's database by itself. If a phone is out of space, the app says "Not saved" instead of pretending. A quick double tap no longer lands on the record under a closing screen, and a double tap on a "Tap again to delete" button counts as one tap.
 - **Working offline.** Every phone keeps its own full copy of the records and works with no signal. Changes sync when a connection comes back. In the iPhone app, records are also saved in the app's own file (included in the phone's iCloud or computer backup), so they survive if iOS clears the app's web storage to free up space.
 - **Calendar reminders.** Makes a calendar file with each sow's expected return to heat and farrowing date, with an alert at 8 AM that day. Once the events are in your iPhone Calendar, the phone reminds you even when the app is closed. Making the file again after a change (a sow renamed, a note changed) updates the same events when you add it again, instead of adding a second copy. If a reminder is no longer needed, the old event stays until you delete it in Calendar.
@@ -167,6 +167,10 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - Cloud build on GitHub's Macs, so no Mac with Xcode is needed.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
+
+## Version 46 changes
+
+- **Pick what to bring back from a backup.** Options, Backup and Farm account now show everything in the chosen backup that is not here any more, one box per sow with the newest deletions first. Tick a whole sow, open her to tick single entries, or tick everything. What is left alone stays deleted.
 
 ## Version 45 changes
 

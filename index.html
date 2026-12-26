@@ -309,6 +309,22 @@ select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var
 .tools .hint { margin: 0 0 6px; }
 .tools-group { display: flex; flex-direction: column; gap: 10px; }
 .farmname { margin: 0; font-size: 26px; font-weight: 800; }
+/* Pick what to bring back from a backup */
+.pickgroup { background: var(--surface); border: 2px solid var(--line); border-radius: 14px; overflow: hidden; }
+.pickgroup.on { border-color: var(--go); }
+.pickhead { display: flex; align-items: stretch; }
+.pickrow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 10px 14px; cursor: pointer; }
+.pickrow input { flex: none; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 0; accent-color: var(--go); }
+.pickrow span { min-width: 0; overflow-wrap: anywhere; }
+.pickrow b { display: block; font-size: 19px; }
+.pickrow small { color: var(--muted); font-size: 15px; }
+.pickmore { flex: none; padding: 0 14px; border: 0; border-left: 2px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 16px; font-weight: 700; }
+.pickitems { border-top: 2px solid var(--line); }
+.pickitems .pickrow { min-height: 56px; padding-left: 26px; }
+.pickitems .pickrow + .pickrow { border-top: 1px solid var(--line); }
+.pickitems .pickrow b { font-size: 17px; }
+#pickGo:disabled { opacity: 0.5; }
+#pickBar { position: sticky; z-index: 3; bottom: calc(-24px - env(safe-area-inset-bottom, 0px)); background: var(--bg); margin: 0 -16px calc(-24px - env(safe-area-inset-bottom, 0px)); padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); border-top: 2px solid var(--line); }
 .recbox { padding: 14px; border: 2px solid var(--go); border-radius: 14px; }
 .recbox .code { font-size: 19px; letter-spacing: 0.02em; white-space: nowrap; }
 .code { margin: 0; padding: 14px; text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; background: var(--surface); border: 2px dashed var(--line); border-radius: 14px; user-select: all; -webkit-user-select: all; }
@@ -661,8 +677,8 @@ window.readLogo = function () {
           <label for="autoBackupDay">Backup from</label>
           <select id="autoBackupDay"></select>
         </div>
-        <button type="button" class="btn wide" id="autoBackupBtn">Bring back anything missing since then</button>
-        <p class="hint">Brings back entries that were deleted or lost since that day. Nothing you have now is removed or changed.</p>
+        <button type="button" class="btn wide" id="autoBackupBtn">Pick what to bring back</button>
+        <p class="hint">Shows everything that was deleted or lost since that day, and you tick what you want back. Nothing you have now is removed or changed.</p>
       </div>
       <p class="hint" id="autoBackupNone">The first automatic backup is made the first time you save something today.</p>
     </div>
@@ -762,8 +778,8 @@ window.readLogo = function () {
             <label for="farmBackupDay">Backup from</label>
             <select id="farmBackupDay"></select>
           </div>
-          <button type="button" class="btn wide" id="farmBackupBtn">Bring back anything deleted since then</button>
-          <p class="hint">Brings back entries deleted on any phone since that day, for the whole farm. Nothing that is there now is removed or changed.</p>
+          <button type="button" class="btn wide" id="farmBackupBtn">Pick what to bring back</button>
+          <p class="hint">Shows everything deleted on any phone since that day, and you tick what the farm wants back. Nothing that is there now is removed or changed.</p>
         </div>
         <div class="tools-group" id="joinOtherBox" hidden>
           <h3>Join someone else's farm</h3>
@@ -860,7 +876,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 45</p>
+  <p class="version" id="version">Version 46</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1168,6 +1184,22 @@ window.readLogo = function () {
     <button type="button" class="btn wide" id="msgHide">Hide messages from this person</button>
     <p class="hint">Only on this phone. The farm owner can also remove someone in Options, Farm account.</p>
     <button type="button" class="btn wide" id="msgCancel">Cancel</button>
+  </div>
+</div>
+
+<div class="sheet" id="pickSheet" hidden>
+  <div class="sheetbody">
+    <h2>Pick what to bring back</h2>
+    <p class="heard" id="pickInfo"></p>
+    <input type="search" id="pickFind" placeholder="Find a sow, litter or job" aria-label="Find" autocomplete="off">
+    <button type="button" class="btn wide" id="pickAll">Tick everything</button>
+    <div class="tools-group" id="pickList"></div>
+    <p class="hint" id="pickNone" hidden>Nothing here matches that.</p>
+    <button type="button" class="btn wide" id="pickMore" hidden>Show more</button>
+    <div class="tools-group" id="pickBar">
+      <button type="button" class="btn wide go" id="pickGo">Bring back</button>
+      <button type="button" class="btn wide" id="pickCancel">Cancel</button>
+    </div>
   </div>
 </div>
 
@@ -4698,7 +4730,7 @@ window.readLogo = function () {
   $('drawerClose').addEventListener('click', closeDrawer);
   $('scrim').addEventListener('click', closeDrawer);
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || !$('drawer').classList.contains('open') || !$('archSheet').hidden) return;
+    if (e.key !== 'Escape' || !$('drawer').classList.contains('open') || !$('archSheet').hidden || !$('pickSheet').hidden) return;
     if (!$('drawerBack').hidden) showPanel(''); else closeDrawer();
   });
   $('dueAlert').addEventListener('click', function () { setTab($('dueAlert').getAttribute('data-to') || 'due'); });
@@ -6179,7 +6211,7 @@ window.readLogo = function () {
   }
   var shareTimer;
   function shareSoon() { clearTimeout(shareTimer); shareTimer = setTimeout(syncShare, 1500); }
-  function busyEditing() { return !$('sheet').hidden || !$('heatWarn').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden || !$('saleSheet').hidden || !$('sowNewSheet').hidden || !$('memberSheet').hidden || !$('settleSheet').hidden || !$('svSheet').hidden; }
+  function busyEditing() { return !$('sheet').hidden || !$('heatWarn').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden || !$('saleSheet').hidden || !$('sowNewSheet').hidden || !$('memberSheet').hidden || !$('settleSheet').hidden || !$('pickSheet').hidden || !$('svSheet').hidden; }
   function isOwner() { return !!(share && share.farm && share.farm.role === 'owner'); }
   function farmName() { return share && share.farm ? share.farm.name : 'your farm'; }
 
@@ -7484,6 +7516,149 @@ window.readLogo = function () {
     render(); showLastBackup();
     return back.length;
   }
+  /* Pick what to bring back: everything in the backup that is not here now, one box per sow (open it to pick single entries) */
+  var pick = null;         // { groups, on: ticked ids, shown: how many boxes are drawn, done }
+  function pickLabel(r) {
+    var on = r.date ? shortDate(r.date) : '';
+    if (r.kind === 'sow') return ['Her page in My herd', [r.breed, r.born ? 'born ' + shortDate(r.born) : ''].filter(Boolean).join(', ')];
+    if (r.kind === 'litter') return ['Litter ' + (r.num || '') + ': ' + pedigree(r), on ? 'Farrowed ' + on : ''];
+    if (r.kind === 'sale') return [money(r.amount), [r.note, on].filter(Boolean).join(', ')];
+    if (r.kind === 'svacc') return ['Vaccine: ' + (r.what || ''), on];
+    if (r.kind === 'job') return [r.text || 'Job', r.done ? 'Done ' + shortDate(r.done) : r.due ? 'Due ' + shortDate(r.due) : 'No date'];
+    if (r.kind === 'lsched') return [r.wean ? 'Weaning' : r.name || 'Vaccine', 'At ' + r.age + ' days old'];
+    return [isHeat(r) ? STAGES[r.type] || 'Heat' : 'Bred to ' + r.boar, on];
+  }
+  function pickGroups(records) {
+    var have = Object.create(null), goneAt = Object.create(null), arch = Object.create(null), list = [], names = Object.create(null), by = Object.create(null), out = [];
+    allRecords().forEach(function (r) { have[r.id] = true; });
+    (data.gone || []).forEach(function (g) { goneAt[g.id] = g.updated; });
+    records.forEach(function (r) {
+      if (!r || !r.id || r.deleted || r.kind === 'prefs') return;
+      try { r = cleanIn(JSON.parse(JSON.stringify(r))); } catch (e) { r = null; }
+      if (!r) return;
+      if (r.kind === 'archive') { arch[r.id] = r; return; }            // comes along with its entries
+      if (!have[r.id]) { have[r.id] = true; list.push(r); }
+    });
+    data.archives.forEach(function (a) { arch[a.id] = a; });
+    herdNames().forEach(function (n) { names[key(n)] = n; });
+    list.forEach(function (r) { var n = r.kind === 'sow' ? r.name : r.sow; if (n && !names[key(n)]) names[key(n)] = n; });
+    list.forEach(function (r) {
+      var sow = r.kind === 'sow' ? r.name : r.kind === 'litter' ? ownerOf(r.dam, names) || r.dam : r.kind === 'job' || r.kind === 'lsched' ? '' : r.sow;
+      var id = r.arch ? 'a:' + r.arch : r.kind === 'job' ? 'j' : r.kind === 'lsched' ? 'l' : sow ? 's:' + key(sow) : 'v';
+      var g = by[id];
+      if (!g) {
+        g = by[id] = { title: r.arch ? 'Archive: ' + (arch[r.arch] ? arch[r.arch].name : 'no name') : id === 'j' ? 'Jobs' : id === 'l' ? 'Litter vaccination schedule' : id === 'v' ? 'Herd vaccinations' : names[key(sow)] || sow, items: [], at: 0, open: false };
+        out.push(g);
+      }
+      var t = pickLabel(r), who = r.arch && sow ? sow + ': ' : '';
+      g.items.push({ id: r.id, rec: r, title: who + t[0], sub: t[1], at: goneAt[r.id] || 0 });
+      g.at = Math.max(g.at, goneAt[r.id] || 0);
+    });
+    out.forEach(function (g) {
+      g.items.sort(function (a, b) { return (a.rec.kind === 'sow' ? 0 : 1) - (b.rec.kind === 'sow' ? 0 : 1) || (b.rec.date || b.rec.due || '').localeCompare(a.rec.date || a.rec.due || ''); });
+      g.find = key(g.title + ' ' + g.items.map(function (i) { return i.title + ' ' + i.sub; }).join(' '));
+    });
+    out.sort(function (a, b) { return b.at - a.at || a.title.localeCompare(b.title, undefined, { numeric: true }); });   // what was deleted last comes first
+    return { groups: out, count: list.length, arch: arch };
+  }
+  function pickCount() { return Object.keys(pick.on).length; }
+  function pickButtons() {
+    var n = pickCount();
+    $('pickGo').textContent = n ? 'Bring back ' + plural(n, 'entry').replace('entrys', 'entries') : 'Tick what you want back';
+    $('pickGo').disabled = !n;
+    $('pickAll').textContent = n === pick.count ? 'Untick everything' : 'Tick everything';
+  }
+  function pickRow(title, sub, box) {
+    var l = el('label', 'pickrow'), s = el('span');
+    box.type = 'checkbox';
+    s.appendChild(el('b', '', title));
+    if (sub) s.appendChild(el('small', '', sub));
+    l.appendChild(box); l.appendChild(s);
+    return l;
+  }
+  function drawPickGroup(g) {
+    var card = el('div', 'pickgroup'), head = el('div', 'pickhead'), all = document.createElement('input'), one = g.items.length === 1, items = null;
+    function state() {
+      var n = g.items.filter(function (i) { return pick.on[i.id]; }).length;
+      all.checked = n === g.items.length; all.indeterminate = n > 0 && n < g.items.length;
+      card.classList.toggle('on', n > 0);
+    }
+    var when = g.at ? 'deleted ' + shortDate(toISO(new Date(g.at))) : 'missing';
+    var only = g.items[0];
+    head.appendChild(pickRow(g.title, one ? only.title + (only.sub ? ', ' + only.sub : '') + ', ' + when : plural(g.items.length, 'entry').replace('entrys', 'entries') + ', ' + when, all));
+    all.addEventListener('change', function () {
+      g.items.forEach(function (i) { if (all.checked) pick.on[i.id] = i.rec; else delete pick.on[i.id]; });
+      if (items) Array.prototype.forEach.call(items.querySelectorAll('input'), function (b) { b.checked = all.checked; });
+      state(); pickButtons();
+    });
+    card.appendChild(head);
+    if (!one) {
+      var more = el('button', 'pickmore', 'See all');
+      more.type = 'button';
+      more.setAttribute('aria-expanded', 'false');
+      more.setAttribute('aria-label', 'See all entries for ' + g.title);
+      var toggle = function () {
+        g.open = !g.open;
+        more.textContent = g.open ? 'Hide' : 'See all'; more.setAttribute('aria-expanded', g.open ? 'true' : 'false');
+        if (!g.open) { if (items) { items.remove(); items = null; } return; }
+        items = el('div', 'pickitems');
+        var from = 0, next = null;
+        (function some() {                                             // a long list is drawn 100 at a time
+          g.items.slice(from, from + 100).forEach(function (i) {
+            var b = document.createElement('input');
+            b.checked = !!pick.on[i.id];
+            b.addEventListener('change', function () { if (b.checked) pick.on[i.id] = i.rec; else delete pick.on[i.id]; state(); pickButtons(); });
+            items.insertBefore(pickRow(i.title, i.sub, b), next);
+          });
+          from += 100;
+          if (from < g.items.length && !next) { next = el('button', 'btn wide', 'Show more'); next.type = 'button'; next.addEventListener('click', some); items.appendChild(next); }
+          else if (from >= g.items.length && next) next.remove();
+        })();
+        card.appendChild(items);
+      };
+      more.addEventListener('click', toggle);
+      head.appendChild(more);
+      if (g.open) { g.open = false; toggle(); }
+    }
+    state();
+    return card;
+  }
+  function drawPick() {
+    var q = key($('pickFind').value), list = pick.groups.filter(function (g) { return !q || g.find.indexOf(q) !== -1; });
+    $('pickList').textContent = '';
+    list.slice(0, pick.shown).forEach(function (g) { $('pickList').appendChild(drawPickGroup(g)); });
+    $('pickNone').hidden = !!list.length;
+    $('pickMore').hidden = list.length <= pick.shown;
+    pickButtons();
+  }
+  function openPick(records, day, done) {
+    var p = pickGroups(records);
+    if (!p.count) { toast('Nothing was missing. Everything in that backup is still here.'); return; }
+    pick = { groups: p.groups, count: p.count, arch: p.arch, on: Object.create(null), shown: 60, done: done };
+    $('pickInfo').textContent = 'These were in the backup from ' + niceDate(day) + ' and are not here now. Tick what you want. Anything you leave alone stays deleted.';
+    $('pickFind').value = ''; $('pickFind').hidden = p.groups.length < 6;
+    $('toast').hidden = true;                                          // an old message would sit on top of the button
+    drawPick();
+    $('pickSheet').hidden = false; $('pickSheet').scrollTop = 0;
+  }
+  function closePick() { $('pickSheet').hidden = true; pick = null; $('pickList').textContent = ''; }
+  $('pickFind').addEventListener('input', function () { if (pick) { pick.shown = 60; drawPick(); } });
+  $('pickMore').addEventListener('click', function () { pick.shown += 60; drawPick(); });
+  $('pickCancel').addEventListener('click', closePick);
+  $('pickAll').addEventListener('click', function () {
+    var on = pickCount() !== pick.count;
+    pick.on = Object.create(null);
+    if (on) pick.groups.forEach(function (g) { g.items.forEach(function (i) { pick.on[i.id] = i.rec; }); });
+    drawPick();
+  });
+  $('pickGo').addEventListener('click', function () {
+    if (!pick || !pickCount()) return;
+    var want = Object.keys(pick.on).map(function (id) { return pick.on[id]; }), n = want.length, done = pick.done, arch = pick.arch, added = Object.create(null);
+    // An entry that was put away in an archive brings that archive back with it
+    want.slice().forEach(function (r) { [r.arch, r.farArch].forEach(function (a) { if (a && arch[a] && !added[a]) { added[a] = true; want.push(arch[a]); } }); });
+    closePick();
+    done(want, n);
+  });
   function showAutoBackups() {
     backups.list().then(function (days) {
       fillSelect('autoBackupDay', days.map(function (d) { return [d, niceDate(d)]; }), days[0] || '');
@@ -7492,18 +7667,19 @@ window.readLogo = function () {
     });
   }
 
-  armButton($('autoBackupBtn'), 'Bring back anything missing since then', 'Tap again to bring it back', function () {
+  $('autoBackupBtn').addEventListener('click', function () {
     var day = $('autoBackupDay').value;
     if (!day) return;
     backups.read(day).then(function (text) {
       var d = null;
       try { d = JSON.parse(text); } catch (e) {}
       if (!d) { toast('That backup could not be read'); return; }
-      if (unreadable && !bigFailed) holdSaves = false;   // bringing records back: the damaged copy may be saved over
-      var n = bringBack(recordsIn(d));
-      if (n) flashSaved();
-      toast(n ? 'Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + ' from ' + niceDate(day) : 'Nothing was missing. Everything in that backup is still here.');
-    });
+      openPick(recordsIn(d), day, function (want, n) {
+        if (unreadable && !bigFailed) holdSaves = false;   // bringing records back: the damaged copy may be saved over
+        if (bringBack(want)) flashSaved();
+        toast('Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + ' from ' + niceDate(day));
+      });
+    }).catch(function () { toast('That backup could not be read'); });
   });
   // Farm backups kept by the online service (owner only)
   function showFarmBackups() {
@@ -7514,15 +7690,20 @@ window.readLogo = function () {
       fillSelect('farmBackupDay', days.map(function (d) { return [d.date, niceDate(d.date) + ' (' + plural(d.count, 'entry').replace('entrys', 'entries') + ')']; }), days.length ? days[0].date : '');
     }).catch(function () { $('farmBackupBox').hidden = true; });
   }
-  armButton($('farmBackupBtn'), 'Bring back anything deleted since then', 'Tap again to bring it back', function () {
-    var day = $('farmBackupDay').value;
-    if (!day || !share) return;
-    post('/farm/backup', { farmId: share.code, token: share.token, date: day }).then(function (r) {
+  $('farmBackupBtn').addEventListener('click', function () {
+    var day = $('farmBackupDay').value, btn = $('farmBackupBtn'), code = share && share.code;
+    if (!day || !share || btn.disabled) return;
+    btn.disabled = true; btn.textContent = 'Getting the backup\u2026';
+    function ready() { btn.disabled = false; btn.textContent = 'Pick what to bring back'; }
+    post('/farm/backup', { farmId: share.code, token: share.token, date: day }, 60000).then(function (r) {
+      ready();
+      if (!share || share.code !== code || !$('drawer').classList.contains('open')) return;
       if (!r || !r.ok) { toast('That backup could not be fetched. Check your connection.'); return; }
-      var n = bringBack(r.records || []);
-      if (n) flashSaved();
-      toast(n ? 'Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + '. Every phone on the farm will get them.' : 'Nothing was missing. Everything in that backup is still here.');
-    }).catch(function () { toast(OFFLINE); });
+      openPick(r.records || [], day, function (want, n) {
+        if (bringBack(want)) flashSaved();
+        toast('Brought back ' + plural(n, 'entry').replace('entrys', 'entries') + '. Every phone on the farm will get them.');
+      });
+    }).catch(function () { ready(); toast(OFFLINE); });
   });
 
   /* ---------- Farm chat ---------- */
