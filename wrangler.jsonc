@@ -7,6 +7,6 @@
   "triggers": { "crons": ["0 * * * *"] },
   // Free plan limits (3 sows, 1 phone). "off" until the App Store version can take payments.
   "vars": { "LIMITS": "off" },
-  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }, { "name": "FARM", "class_name": "Farm" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }, { "tag": "v2", "new_sqlite_classes": ["Farm"] }]
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }, { "name": "FARM", "class_name": "Farm" }, { "name": "VAULT", "class_name": "Vault" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }, { "tag": "v2", "new_sqlite_classes": ["Farm"] }, { "tag": "v3", "new_sqlite_classes": ["Vault"] }]
 }

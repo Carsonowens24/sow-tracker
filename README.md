@@ -100,7 +100,7 @@ How to read the colors:
   - **Crew:** the owner taps **Send invite code**; each person enters it under **Join your farm** with their name. No email or password.
   - The owner sees everyone on the farm and can tap a person to **remove** them (their phone loses the farm and its records) or **make them the owner**. Removing someone also makes a new invite code, so they cannot join again with the old one; send the new code to anyone else who still needs to join. Anything the removed phone had not shared yet stays on that phone. **Make a new invite code** stops the old one from working.
   - A crew can all join from the farm's Wi-Fi. Only wrong codes count against a connection: after 20 wrong invite or recovery codes in 10 minutes it has to wait 10 minutes.
-  - **Leave this farm** (crew) first sends any changes that phone has not shared yet, then takes the farm's records off that phone. **Delete farm account** (owner) removes the farm's records, chat and backups from the online service for everyone; records on phones stay. If the last person on a farm leaves, the farm is deleted the same way, and its old invite code stops working.
+  - **Leave this farm** (crew) first sends any changes that phone has not shared yet, then takes the farm's records off that phone. **Delete farm account** (owner) closes the farm for everyone and erases it from the online service 30 days later; until then the owner can bring it back. Records on phones stay. If the last person on a farm leaves, the farm is deleted the same way, and its old invite code stops working.
   - Someone who leaves or is removed stops getting the farm's chat and job notifications straight away.
   - Each phone keeps its own full copy, so the app works with no signal and catches up later. If the same entry is changed on two phones, the most recent change wins.
   - Syncing sends only what changed since the last sync, in pieces, so even a farm with decades of records syncs quickly. A new phone gets the whole farm in pieces of about 3 MB. **Sync now** sends everything this phone has, as a safety check.
@@ -167,6 +167,13 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - Cloud build on GitHub's Macs, so no Mac with Xcode is needed.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
+
+## Version 44 changes
+
+- **30 days to undo a deleted farm.** Deleting a farm account closes it right away, but it is kept for 30 days. The phone that deleted it shows **Bring back**; on any other phone the recovery code brings it back. After 30 days it is erased for good, backups included.
+- **A second copy of every farm backup.** The online service copies each day's farm backup to separate storage of its own. A damaged or missing backup is read from the second copy, and a farm whose storage is lost is rebuilt from it when the owner enters the recovery code.
+- **Everyone gets a farm account.** A phone that is on no farm opens to a first screen: **Set up my farm**, **I have a code from a farm**, or **I had a farm on another phone**. Records already on the phone go along. With no signal, or with records already on the phone, **Not now** skips it, and the app asks again later.
+- **Join someone else's farm with their code** (Options, Farm account), even with a farm of your own. Your own farm is saved online first and put aside, nothing is mixed, and leaving takes you back to it. Phone backups are kept apart for each farm.
 
 ## Version 43 changes
 

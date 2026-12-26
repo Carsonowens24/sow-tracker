@@ -515,14 +515,145 @@ async function freePays(store, farmId, pays) {
 const FREE_PHONES = 1;
 const BACKUP_DAYS = 30;     // daily farm backups kept
 const BACKUP_PART = 50;     // records per stored piece
+const HOLD_MS = 30 * 86400000;   // a deleted farm is locked and kept this long, so the owner can undo it; then it is erased
+const VAULT_BATCH = 10;     // stored pieces sent to the second copy at a time
 const GONE_DAYS = 365;      // a deleted record's marker is kept this long, then cleared out
 const CHAT_KEEP = 500;      // farm chat messages kept (oldest drop off)
 const FREE_SOWS = 3;
 
+// A deleted farm that was brought back: its codes work again, and its payments count again unless the payer
+// has moved them to another farm in the meantime.
+async function wakeFarm(store, farm, farmId, out) {
+  const mine = await farmAccountToken(farmId);
+  await store.setIndex('inv:' + out.invite, farmId);
+  await store.setIndex('tok:' + mine, farmId);
+  for (const p of out.pays || []) {
+    const mv = 'mv:' + p.otid + '|' + p.tok;
+    const now = (await store.getIndex(mv)) || (await store.getIndex('sub:' + p.otid));
+    if (now && now !== farmId) { await farm.dropApple(p.otid); continue; }
+    await store.setIndex('sub:' + p.otid, farmId);
+    if (p.tok !== mine) await store.setIndex(mv, farmId);
+  }
+}
+
+// The second copy of a farm's daily backups, kept in storage of its own. If a farm's own storage is ever
+// damaged or lost, its backups can still be read here and the farm can be rebuilt with the recovery code.
+export class Vault extends DurableObject {
+  // parts: the day's records in pieces, starting at piece number from
+  async keep(day, from, parts) {
+    for (let i = 0; i < parts.length; i++) await this.ctx.storage.put('bk:' + day + ':' + (from + i), parts[i]);
+  }
+  // Every piece has arrived: only now does the day count as a backup
+  async finish(day, count, parts, farm) {
+    let n = 0;
+    for (let i = 0; i < parts; i++) { const p = await this.ctx.storage.get('bk:' + day + ':' + i); if (!p) throw new Error('piece missing'); n += p.length; }
+    if (n !== count) throw new Error('count is off');
+    await this.ctx.storage.put('bkday:' + day, { count, parts });
+    await this.ctx.storage.put('farm', farm);
+    const days = [...(await this.ctx.storage.list({ prefix: 'bkday:' })).keys()].map((k) => k.slice(6)).sort();
+    const old = days.slice(0, Math.max(0, days.length - BACKUP_DAYS)), first = days[old.length];
+    for (;;) {                                     // older days, and pieces of a copy that never finished
+      const page = await this.ctx.storage.list({ prefix: 'bk:', end: 'bk:' + first, limit: 20 });
+      if (!page.size) break;
+      await this.ctx.storage.delete([...page.keys()]);
+    }
+    for (const d of old) await this.ctx.storage.delete('bkday:' + d);
+  }
+  async days() { return [...(await this.ctx.storage.list({ prefix: 'bkday:' })).entries()].map(([k, v]) => ({ date: k.slice(6), count: v.count, parts: v.parts })); }
+  async read(day, from) {
+    const out = [];
+    for (let i = from; i < from + VAULT_BATCH; i++) { const p = await this.ctx.storage.get('bk:' + day + ':' + i); if (!p) break; out.push(p); }
+    return out;
+  }
+  async farm() { return (await this.ctx.storage.get('farm')) || null; }
+  async erase() { await this.ctx.storage.deleteAll(); }
+}
+
 // One of these per farm. It holds the farm's records, its members, and who may get in.
 // Each phone that joins gets its own secret token; removing a member makes their token useless.
 export class Farm extends DurableObject {
-  async meta() { return this.ctx.storage.get('meta'); }
+  // A farm in its 30 days after being deleted counts as gone everywhere, except for bringing it back
+  async meta() { const m = await this.rawMeta(); return m && m.deletedAt ? undefined : m; }
+  async rawMeta() { return this.ctx.storage.get('meta'); }
+  vault(farmId) { return this.env.VAULT.get(this.env.VAULT.idFromName('vault:' + farmId)); }
+  async schedule(t) { const at = await this.ctx.storage.getAlarm(); if (!at || t < at) await this.ctx.storage.setAlarm(t); }
+  // Runs by itself: copies the day's backup to the second place, and erases a deleted farm when its 30 days are up
+  async alarm() {
+    const meta = await this.rawMeta();
+    if (!meta) return;
+    if (meta.deletedAt && Date.now() >= meta.eraseAt) return this.eraseNow(meta);
+    if (meta.farmId && meta.backupDay && meta.vaultDay !== meta.backupDay) {
+      try { await this.copyOut(meta); } catch (e) { console.log('second copy failed', String(e)); await this.schedule(Date.now() + 3600000); }
+    }
+    if (meta.deletedAt) await this.schedule(meta.eraseAt);
+  }
+  async copyOut(meta) {
+    const day = meta.backupDay, info = await this.ctx.storage.get('bkday:' + day), v = this.vault(meta.farmId);
+    if (!info) return;
+    for (let i = 0; i < info.parts; i += VAULT_BATCH) {
+      const parts = [];
+      for (let j = i; j < Math.min(info.parts, i + VAULT_BATCH); j++) parts.push(await this.ctx.storage.get('bk:' + day + ':' + j));
+      await v.keep(day, i, parts);
+    }
+    const { pendingRecovery, usedRecovery, deletedAt, eraseAt, ...keep } = meta;
+    await v.finish(day, info.count, info.parts, { meta: keep, logo: (await this.ctx.storage.get('logo')) || '' });
+    const now = await this.rawMeta();              // the farm may have changed while the copy was made
+    if (now) { now.vaultDay = day; await this.ctx.storage.put('meta', now); }
+  }
+  async eraseNow(meta) {
+    meta.erasing = true;                           // from here on it cannot be brought back
+    await this.ctx.storage.put('meta', meta);
+    await this.ctx.storage.setAlarm(Date.now() + 86400000);   // if anything below fails, it is tried again
+    if (meta.farmId) await this.vault(meta.farmId).erase();
+    const store = this.env.STORE.get(this.env.STORE.idFromName('main'));
+    if (meta.recoveryHash) await store.delIndex('rec:' + meta.recoveryHash);
+    if (meta.usedRecovery) await store.delIndex('rec:' + meta.usedRecovery.hash);
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+  // Deleting a farm locks it at once; it is erased 30 days later
+  async holdFarm(meta) {
+    meta.deletedAt = Date.now(); meta.eraseAt = meta.deletedAt + HOLD_MS;
+    await this.ctx.storage.put('meta', meta);
+    await this.schedule(meta.eraseAt);
+    return { invite: meta.invite, until: meta.eraseAt, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+  }
+  canWake(meta) { return !!meta && !!meta.deletedAt && !meta.erasing && Date.now() < meta.eraseAt; }
+  async wake(meta) {
+    delete meta.deletedAt; delete meta.eraseAt;
+    await this.ctx.storage.put('meta', meta);
+    return { invite: meta.invite, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+  }
+  // The owner changed their mind, on the phone that deleted the farm
+  async undelete(token) {
+    const meta = await this.rawMeta();
+    if (!meta) return { error: 'no farm' };
+    const h = await hash('tok:' + token), me = (await this.members()).find((m) => m.tokenHash === h);
+    if (!me || me.role !== 'owner') return { error: 'owner only' };
+    if (!meta.deletedAt) return { memberId: me.id };          // already back (the answer got lost the first time)
+    if (!this.canWake(meta)) return { error: 'no farm' };
+    return { memberId: me.id, woke: await this.wake(meta) };
+  }
+  // The farm's own storage is empty but the second copy is there: put it back from the newest copy.
+  // Everyone but the owner joins again with the new invite code.
+  async rebuild(farmId, recoveryHash) {
+    const v = this.vault(farmId), snap = await v.farm();
+    if (!snap) return null;
+    const day = (await v.days()).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    if (!day) return null;
+    const meta = { ...snap.meta, farmId, recoveryHash, invite: randomCode(8), legacyOpen: false, ver: (snap.meta.ver || 1) + 1000000, live: day.count, total: day.count };
+    meta.logFrom = meta.ver;
+    delete meta.backupDay; delete meta.vaultDay; delete meta.purgeSv; delete meta.purgedTo;
+    for (let i = 0; i < day.parts; i += VAULT_BATCH) {
+      const parts = await v.read(day.date, i), puts = {};
+      parts.forEach((p) => p.forEach((r) => { puts['r:' + r.id] = r; }));
+      await this.putMany(puts);
+    }
+    if (snap.logo) await this.ctx.storage.put('logo', snap.logo);
+    await this.putMembers([]);
+    await this.ctx.storage.put('meta', meta);
+    return meta;
+  }
   async members() { return (await this.ctx.storage.get('members')) || []; }
   async putMembers(list) { await this.ctx.storage.put('members', list); }
   async addMember(list, name, role, device) {
@@ -535,6 +666,7 @@ export class Farm extends DurableObject {
   }
   async auth(token) {
     if (typeof token !== 'string' || token.length < 20) return null;
+    if (!(await this.meta())) return null;         // deleted
     const h = await hash('tok:' + token);
     const list = await this.members();
     const m = list.find((x) => x.tokenHash === h);
@@ -605,7 +737,7 @@ export class Farm extends DurableObject {
     };
   }
   async setup(farmId, farmName, ownerName, plan, invite, recoveryHash) {
-    if (await this.meta()) return { error: 'exists' };
+    if (await this.rawMeta()) return { error: 'exists' };
     await this.ctx.storage.put('meta', { farmId, created: Date.now(), ver: 1, name: cleanName(farmName, 60) || 'My farm', plan, invite, recoveryHash, legacyOpen: false });
     const { member, token } = await this.addMember([], ownerName, 'owner');
     return { token, memberId: member.id };
@@ -647,13 +779,16 @@ export class Farm extends DurableObject {
     meta.recoveryHash = await hash('rec:' + code);
     return { recovery: code, oldRecoveryHash: old, recoveryHash: meta.recoveryHash };
   }
-  async recover(recoveryHash, name) {
-    const meta = await this.meta();
+  async recover(recoveryHash, name, farmId) {
+    const had = await this.rawMeta();
+    const meta = had || await this.rebuild(farmId, recoveryHash);
     // The code just used keeps working for a day, until the new owner phone first syncs: if the answer never
     // reached that phone (lost signal), the owner can enter the same code again instead of being locked out.
     const used = meta && meta.usedRecovery;
     const again = !!used && used.hash === recoveryHash && Date.now() < used.until;
     if (!meta || (meta.recoveryHash !== recoveryHash && !again)) return { error: 'bad recovery' };
+    if (meta.deletedAt && !this.canWake(meta)) return { error: 'bad recovery' };
+    const woke = meta.deletedAt ? await this.wake(meta) : had ? null : { invite: meta.invite, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
     // The recovery code is the owner's: the old owner phone is replaced (it is usually the lost phone)
     const list = (await this.members()).filter((m) => m.role !== 'owner');
     const { member, token } = await this.addMember(list, name, 'owner');
@@ -663,7 +798,7 @@ export class Farm extends DurableObject {
     meta.usedRecovery = { hash: recoveryHash, until: again ? used.until : Date.now() + 86400000 };
     await this.ctx.storage.put('meta', meta);
     // Only a code nobody ever received is dropped now; the used one goes at the new owner's first sync
-    return { token, memberId: member.id, recovery: rec.recovery, recoveryHash: rec.recoveryHash, oldRecoveryHash: again ? rec.oldRecoveryHash : '' };
+    return { token, memberId: member.id, recovery: rec.recovery, recoveryHash: rec.recoveryHash, oldRecoveryHash: again ? rec.oldRecoveryHash : '', ...(woke ? { woke } : {}) };
   }
   // Owner-only changes. Returns what the Worker needs to update its lookups.
   async admin(token, action, target, value) {
@@ -706,11 +841,7 @@ export class Farm extends DurableObject {
     } else if (action === 'rename') {
       meta.name = cleanName(value, 60) || meta.name;
     } else if (action === 'delete') {
-      out.invite = meta.invite; out.recoveryHash = meta.recoveryHash; out.deleted = true;
-      out.legacy = meta.legacyOpen !== false;
-      out.pays = Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok }));
-      await this.ctx.storage.deleteAll();
-      return out;
+      return { ok: true, deleted: true, ...(await this.holdFarm(meta)) };
     } else return { error: 'bad action' };
     await this.ctx.storage.put('meta', meta);
     return out;
@@ -769,10 +900,8 @@ export class Farm extends DurableObject {
     if (me.role === 'owner' && list.length > 1) return { error: 'owner must hand over' };
     list = list.filter((m) => m.id !== me.id);
     if (!list.length) {
-      // The last person left: nobody can get back in, so the farm's records, chat and backups are deleted.
-      const meta = await this.meta();
-      await this.ctx.storage.deleteAll();
-      return { ok: true, empty: true, invite: meta.invite, recoveryHash: meta.recoveryHash, memberId: me.id, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+      // The last person left: the same as deleting the farm (the recovery code brings it back for 30 days)
+      return { ok: true, empty: true, memberId: me.id, ...(await this.holdFarm(await this.meta())) };
     }
     await this.putMembers(list);
     await this.ctx.storage.delete('rem:' + me.id);
@@ -1052,7 +1181,7 @@ export class Farm extends DurableObject {
   // Once a day, keep a copy of the farm's records, in pieces small enough to store; keep 30 days.
   async dailyBackup(meta) {
     const day = new Date().toISOString().slice(0, 10);
-    if (meta.backupDay === day) return;
+    if (meta.backupDay === day) { if (meta.vaultDay !== day) await this.schedule(Date.now() + 5000); return; }
     let part = [], parts = 0, count = 0;
     const cutoff = Date.now() - GONE_DAYS * 86400000, purge = [];
     let purgeSv = meta.purgeSv || 0;
@@ -1079,6 +1208,7 @@ export class Farm extends DurableObject {
     await this.ctx.storage.put('bkday:' + day, { count, parts });
     meta.backupDay = day;
     await this.ctx.storage.put('meta', meta);
+    await this.schedule(Date.now() + 5000);        // the second copy is made right after, without slowing this sync
     const days = [...(await this.ctx.storage.list({ prefix: 'bkday:' })).keys()].map((k) => k.slice(6)).sort();
     for (const old of days.slice(0, Math.max(0, days.length - BACKUP_DAYS))) {
       const info = await this.ctx.storage.get('bkday:' + old);
@@ -1093,21 +1223,33 @@ export class Farm extends DurableObject {
     if (!me) return { error: 'not member' };
     if (me.role !== 'owner') return { error: 'owner only' };
     const list = await this.ctx.storage.list({ prefix: 'bkday:' });
-    return { days: [...list.entries()].map(([k, v]) => ({ date: k.slice(6), count: v.count })).sort((a, b) => (a.date < b.date ? 1 : -1)) };
+    const days = new Map([...list.entries()].map(([k, v]) => [k.slice(6), v.count]));
+    // Days that are only in the second copy count too
+    try { for (const d of await this.vault((await this.meta()).farmId).days()) if (!days.has(d.date)) days.set(d.date, d.count); } catch (e) {}
+    return { days: [...days].map(([date, count]) => ({ date, count })).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, BACKUP_DAYS) };
   }
   async backupGet(token, day) {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
     if (me.role !== 'owner') return { error: 'owner only' };
     const info = await this.ctx.storage.get('bkday:' + day);
-    if (!info) return { error: 'no backup' };
-    let records = [];
-    for (let i = 0; i < info.parts; i++) records = records.concat((await this.ctx.storage.get('bk:' + day + ':' + i)) || []);
-    return { records };
+    let records = [], whole = !!info;
+    for (let i = 0; info && i < info.parts; i++) { const p = await this.ctx.storage.get('bk:' + day + ':' + i); if (p) records = records.concat(p); else whole = false; }
+    if (whole) return { records };
+    // Missing or damaged here: read the second copy
+    try {
+      const v = this.vault((await this.meta()).farmId), d = (await v.days()).find((x) => x.date === day);
+      if (d) {
+        records = [];
+        for (let i = 0; i < d.parts; i += VAULT_BATCH) (await v.read(day, i)).forEach((p) => { records = records.concat(p); });
+        return { records };
+      }
+    } catch (e) {}
+    return info ? { records } : { error: 'no backup' };
   }
   // Before farm accounts: create an empty shared space for a share code
   async create() {
-    if (!(await this.meta())) await this.ctx.storage.put('meta', { created: Date.now(), ver: 1 });
+    if (!(await this.rawMeta())) await this.ctx.storage.put('meta', { created: Date.now(), ver: 1 });
     return true;
   }
 }
@@ -1231,10 +1373,11 @@ export default {
           const rh = code ? await hash('rec:' + code) : '';
           const farmId = rh ? await store.getIndex('rec:' + rh) : null;
           if (!farmId) { noteTry(request); return reply(request, { error: 'bad recovery' }, 404); }
-          const out = await farmOf(farmId).recover(rh, name);
+          const out = await farmOf(farmId).recover(rh, name, farmId);
           if (out.error) { noteTry(request); return reply(request, out, 404); }
           if (out.oldRecoveryHash) await store.delIndex('rec:' + out.oldRecoveryHash);
           await store.setIndex('rec:' + out.recoveryHash, farmId);
+          if (out.woke) await wakeFarm(store, farmOf(farmId), farmId, out.woke);
           return reply(request, { ok: true, farmId, token: out.token, memberId: out.memberId, recovery: out.recovery });
         }
         if (action === 'upgrade') {
@@ -1249,6 +1392,12 @@ export default {
         const farmId = shareCode(body.farmId);
         if (!farmId) return reply(request, { error: 'bad farm' }, 400);
         const farm = farmOf(farmId);
+        if (action === 'undelete') {
+          const out = await farm.undelete(String(body.token || ''));
+          if (out.error) return reply(request, out, out.error === 'no farm' ? 404 : 403);
+          if (out.woke) await wakeFarm(store, farm, farmId, out.woke);
+          return reply(request, { ok: true, memberId: out.memberId });
+        }
         if (action === 'sync') {
           const records = Array.isArray(body.records) ? body.records.slice(0, body.v === 2 ? MAX_UPLOAD : MAX_RECORDS) : null;
           const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records, upMore: body.upMore === true, rec: body.rec === 1, recGot: body.recGot === true }, enforce);
@@ -1307,12 +1456,11 @@ export default {
           const fp = await hash('farm:' + farmId);
           if (out.removed) await store.clearFarm(fp, out.removed);
           if (out.deleted) {
-            await store.delIndex('inv:' + out.invite);
-            if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash);
+            await store.delIndex('inv:' + out.invite);   // nobody joins it; the recovery code still brings it back
             await freePays(store, farmId, out.pays);
             await store.clearFarm(fp, null);
           }
-          return reply(request, { ok: true, deleted: !!out.deleted, invite: out.deleted ? undefined : out.invite, recovery: out.recovery });
+          return reply(request, { ok: true, deleted: !!out.deleted, until: out.until, invite: out.deleted ? undefined : out.invite, recovery: out.recovery });
         }
         if (action === 'logo') {
           const out = body.image !== undefined
@@ -1350,7 +1498,6 @@ export default {
           const fp = await hash('farm:' + farmId);
           if (out.empty) {
             if (out.invite) await store.delIndex('inv:' + out.invite);
-            if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash);
             await freePays(store, farmId, out.pays);
             await store.clearFarm(fp, null);
           } else await store.clearFarm(fp, [out.memberId]);

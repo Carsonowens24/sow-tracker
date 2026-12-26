@@ -662,7 +662,9 @@ window.readLogo = function () {
     <div class="panel" id="panel-sharing" hidden>
     <div class="tools-group" id="shareBox" hidden>
       <div class="tools-group" id="farmOff">
-        <p class="hint">A farm account keeps your records online and the same on every phone on your farm. One account covers the whole crew.</p>
+        <div class="tools-group" id="undoBox" hidden></div>
+        <p class="hint" id="farmOffHint">A farm account keeps your records online and the same on every phone on your farm. One account covers the whole crew.</p>
+        <div class="tools-group" id="foStart">
         <h3>Start a farm account</h3>
         <form class="tools-group" id="farmCreateForm" novalidate>
           <div class="field">
@@ -675,6 +677,8 @@ window.readLogo = function () {
           </div>
           <button type="submit" class="btn wide go">Create farm account</button>
         </form>
+        </div>
+        <div class="tools-group" id="foJoin">
         <h3>Join your farm</h3>
         <form class="tools-group" id="farmJoinForm" novalidate>
           <div class="field">
@@ -687,6 +691,8 @@ window.readLogo = function () {
           </div>
           <button type="submit" class="btn wide go">Join farm</button>
         </form>
+        </div>
+        <div class="tools-group" id="foBack">
         <h3>Owner on a new phone?</h3>
         <form class="tools-group" id="farmRecoverForm" novalidate>
           <div class="field">
@@ -699,6 +705,7 @@ window.readLogo = function () {
           </div>
           <button type="submit" class="btn wide">Get back into my farm</button>
         </form>
+        </div>
         <p class="hint" id="shareMsg" role="status"></p>
       </div>
       <div class="tools-group" id="farmOn" hidden>
@@ -724,7 +731,7 @@ window.readLogo = function () {
           <h3>Invite your crew</h3>
           <p class="code" id="shareCode"></p>
           <button type="button" class="btn wide go" id="shareSendBtn">Send invite code</button>
-          <p class="hint">Each person enters this code under Join your farm, with their name. Anyone with the code can join, so only send it to your crew. If it gets passed around, make a new one.</p>
+          <p class="hint">Each person opens the app, taps I have a code from a farm, and enters this code. They do not pay anything; your farm's plan covers them. Anyone with the code can join, so only send it to your crew. If it gets passed around, make a new one.</p>
           <button type="button" class="btn wide" id="newInviteBtn">Make a new invite code</button>
         </div>
         <h3>People on this farm</h3>
@@ -750,6 +757,15 @@ window.readLogo = function () {
           </div>
           <button type="button" class="btn wide" id="farmBackupBtn">Bring back anything deleted since then</button>
           <p class="hint">Brings back entries deleted on any phone since that day, for the whole farm. Nothing that is there now is removed or changed.</p>
+        </div>
+        <div class="tools-group" id="joinOtherBox" hidden>
+          <h3>Join someone else's farm</h3>
+          <p class="hint">Did another farmer send you a code? Your own farm is kept safe online while this phone is on theirs, and nothing gets mixed together. When you leave their farm, you go back to yours.</p>
+          <form class="typed" id="joinOtherForm" novalidate>
+            <input type="text" id="joinOtherCode" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="ABCD-EFGH" aria-label="Invite code">
+            <button type="submit" class="btn">Join</button>
+          </form>
+          <p class="hint" id="joinOtherMsg" role="status"></p>
         </div>
         <h3>Leave or delete</h3>
         <button type="button" class="btn wide danger" id="shareStopBtn">Leave this farm</button>
@@ -837,7 +853,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 43</p>
+  <p class="version" id="version">Version 44</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1031,6 +1047,25 @@ window.readLogo = function () {
       <button type="button" class="btn" id="snCancel">Cancel</button>
     </div>
   </form>
+</div>
+
+<div class="sheet" id="gate" hidden style="z-index: 21">
+  <div class="sheetbody">
+    <h2 id="gateTitle">Welcome to Sow Tracker</h2>
+    <p class="heard" id="gateText"></p>
+    <div class="tools-group" id="gatePick">
+      <button type="button" class="btn wide go" id="gateStart">Set up my farm</button>
+      <button type="button" class="btn wide" id="gateJoin">I have a code from a farm</button>
+      <button type="button" class="btn wide" id="gateBack">I had a farm on another phone</button>
+    </div>
+    <div class="tools-group" id="gateForm"></div>
+    <div class="tools-group recbox" id="gateCode" hidden>
+      <p class="code" id="gateRecovery"></p>
+      <button type="button" class="btn wide go" id="gateDone">I wrote it down</button>
+    </div>
+    <button type="button" class="btn wide" id="gateReturn" hidden>Back</button>
+    <button type="button" class="btn wide" id="gateLater" hidden>Not now</button>
+  </div>
 </div>
 
 <div class="sheet" id="memberSheet" hidden>
@@ -2002,6 +2037,13 @@ window.readLogo = function () {
     var top = overlays[overlays.length - 1];
     if (!top) return;
     function again() { try { history.pushState({ sowOverlay: overlays.length }, ''); } catch (e) {} }
+    if (top.id === 'gate') {                                             // first screen: back one step, or Not now when it is offered
+      var gb = ['gateReturn', 'gateLater'].map(function (id) { return document.getElementById(id); }).filter(function (b) { return !b.hidden; })[0];
+      skipBack++;
+      if (gb) gb.click();
+      if (!top.hidden) { skipBack--; again(); }
+      return;
+    }
     var sub = top.id === 'drawer' ? document.getElementById('drawerBack') : top.id === 'herdSheet' ? document.getElementById('herdBack') : null;
     if (sub && !sub.hidden) { sub.click(); again(); return; }          // a page inside: go back one page
     var close = top.id === 'drawer' ? document.getElementById('drawerClose')
@@ -6233,12 +6275,31 @@ window.readLogo = function () {
     save(true);
     return kept.length;
   }
+  /* A person's own farm, put aside while this phone is on someone else's farm (joined with their code).
+     Its records are on the online service; this keeps the way back in. */
+  var HOME_KEY = KEY + '.home', UNDO_KEY = KEY + '.undo';
+  function readKey(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function writeKey(k, v) { try { if (v) localStorage.setItem(k, JSON.stringify(v)); else localStorage.removeItem(k); } catch (e) {} savePhoneSoon(); }
+  function homeFarm() { var h = readKey(HOME_KEY); return h && h.code && h.token ? h : null; }
+  // Off this farm: back to the person's own farm when they have one, else on no farm
+  function dropFarm() {
+    var h = homeFarm();
+    clearTimeout(backupTimer); todayBackup = null;
+    share = h ? { code: h.code, token: h.token, memberId: h.memberId, ver: 0, last: 0, dirty: true, farm: null, recovery: h.recovery || '' } : null;
+    if (h) { writeKey(HOME_KEY, null); LOGO = { kind: 'none', img: '', at: 0 }; saveLogo(); showLogo(); setTimeout(syncShare, 50); }
+    saveShare();
+  }
   function lostFarm(why) {
     var name = farmName();
     if (typeof clearChat === 'function') clearChat();
+    var own = homeFarm();
     var kept = why === 'removed' ? clearFarmRecords(true) : 0;
-    share = null; saveShare(); syncPushSoon();
-    if (why === 'removed') {
+    if (own && why === 'deleted') clearFarmRecords();      // that farm's records never mix with this person's own farm
+    dropFarm(); syncPushSoon();
+    if (own) {
+      render(); showLastBackup();
+      toast((why === 'deleted' ? name + ' was deleted.' : 'You are no longer on ' + name + '.') + ' You are back on your own farm, ' + (own.name || 'your farm') + '.', 9000);
+    } else if (why === 'removed') {
       render(); showLastBackup();
       toast('You are no longer on ' + name + '. Its records were taken off this phone.' + (kept ? ' ' + plural(kept, 'entry').replace('entrys', 'entries') + ' you had not shared yet stayed on this phone.' : ''), 9000);
     } else if (why === 'deleted') {
@@ -6436,6 +6497,9 @@ window.readLogo = function () {
   $('farmOff').addEventListener('submit', function (e) { e.target.appendChild($('shareMsg')); }, true);
   var OFFLINE = 'Could not reach the farm account service. Check your connection and try again.';
   var TOO_MANY = 'Too many wrong codes were tried from this connection. Wait 10 minutes and try again.';
+  // No signal on the first screen: the person can carry on and is asked again later
+  function gateNoSignal() { busyMsg(OFFLINE); gateLetBy(); }
+  function gateLetBy() { if (!$('gate').hidden && !share) { gateOffline = true; $('gateLater').hidden = false; } }
   $('farmCreateForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var farm = tidy($('fcFarm').value).slice(0, 60), name = nameFrom('fcName');
@@ -6443,10 +6507,10 @@ window.readLogo = function () {
     if (!farm || !name) { busyMsg('Fill in the farm name and your name.'); return; }
     busyMsg('Setting up your farm account...');
     post('/farm/create', { farmName: farm, name: name }).then(function (r) {
-      if (r && r.error === 'too many tries') { busyMsg('Too many farm accounts were made from this connection. Wait 10 minutes and try again.'); return; }
+      if (r && r.error === 'too many tries') { busyMsg('Too many farm accounts were made from this connection. Wait 10 minutes and try again.'); gateLetBy(); return; }
       if (!r || !r.ok) throw new Error('failed');
       return joined(r, 'Farm account created', r.recovery);
-    }).catch(function () { busyMsg(OFFLINE); });
+    }).catch(gateNoSignal);
   });
   // A random id for this phone (kept when leaving a farm), so joining again replaces the phone's old entry
   function deviceId() {
@@ -6468,13 +6532,13 @@ window.readLogo = function () {
     if (!name) { busyMsg('Add your name so the farm knows who you are.'); return; }
     busyMsg('Joining...');
     post('/farm/join', { invite: code, name: name, device: deviceId() }).then(function (r) {
-      if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); return; }
+      if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); gateLetBy(); return; }
       if (r && r.error === 'bad invite') { busyMsg('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return; }
       if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone.' + planPitch('The owner can upgrade to the Farm plan to add the whole crew: ')); return; }
       if (!r || !r.ok) throw new Error('failed');
       $('fjInvite').value = '';
       return joined(r, 'You joined the farm');
-    }).catch(function () { busyMsg(OFFLINE); });
+    }).catch(gateNoSignal);
   });
   $('farmRecoverForm').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -6484,12 +6548,12 @@ window.readLogo = function () {
     if (!name) { busyMsg('Add your name.'); return; }
     busyMsg('Checking...');
     post('/farm/recover', { recovery: code, name: name }).then(function (r) {
-      if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); return; }
+      if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); gateLetBy(); return; }
       if (r && r.error === 'bad recovery') { busyMsg('That recovery code did not work. Check each letter and number. A recovery code works once: if it was already used, use the new code that phone showed.'); return; }
       if (!r || !r.ok) throw new Error('failed');
       $('frCode').value = '';
       return joined(r, 'You are back in as the owner. Write down your new recovery code.', r.recovery);
-    }).catch(function () { busyMsg(OFFLINE); });
+    }).catch(gateNoSignal);
   });
   // The Farm plan, sold through the App Store: same plan, paid monthly or yearly.
   // Product IDs to create in App Store Connect when the subscription is set up.
@@ -6694,6 +6758,8 @@ window.readLogo = function () {
     box.hidden = false;
     $('farmOff').hidden = !!share;
     $('farmOn').hidden = !share;
+    gateCheck(); showUndo();
+    if ($('gate').hidden === false && gateStep !== 'pick') $('undoBox').hidden = true;
     if (!share) {
       if (!$('fcName').value) $('fcName').value = S.name;
       if (!$('fjName').value) $('fjName').value = S.name;
@@ -6743,9 +6809,12 @@ window.readLogo = function () {
     var alone = f && f.members && f.members.length <= 1;
     $('shareStopBtn').hidden = owner;
     $('farmDeleteBtn').hidden = !owner;
-    $('leaveHint').textContent = owner
-      ? (alone ? 'Deleting the farm account removes its records from the online service. The records on this phone stay.' : 'Deleting the farm account removes its records from the online service and takes everyone off the farm. To leave without deleting it, make someone else the owner first.')
-      : 'Leaving takes this farm’s records off your phone. The farm keeps them.';
+    var own = homeFarm(), back = own ? ' You go back to your own farm, ' + (own.name || 'your farm') + '.' : '';
+    $('joinOtherBox').hidden = !!own;
+    $('leaveHint').textContent = (owner
+      ? (alone ? 'Deleting closes the farm account right away.' : 'Deleting closes the farm account and takes everyone off the farm. To leave without deleting it, make someone else the owner first.')
+        + ' You have 30 days to bring it back, on this phone or with your recovery code. After that it is erased for good.' + (own ? '' : ' The records on this phone stay.')
+      : 'Leaving takes this farm’s records off your phone. The farm keeps them.') + back;
     if (isPayer() && f && f.plan === 'farm') $('leaveHint').textContent += ' You pay for the Farm plan with your Apple Account. ' + (owner ? 'Deleting the farm' : 'Leaving') + ' does not stop the charges: cancel with Manage subscription first.';
   }
   $('recoveryDone').addEventListener('click', function () {
@@ -6755,7 +6824,7 @@ window.readLogo = function () {
   });
   $('shareSendBtn').addEventListener('click', function () {
     if (!share || !share.farm || !share.farm.invite) return;
-    var text = 'Join ' + share.farm.name + ' on Sow Tracker. Invite code: ' + prettyCode(share.farm.invite) + '\nOpen Sow Tracker, tap Options on the Home screen, tap Farm account, and enter the code under "Join your farm".';
+    var text = 'Join ' + share.farm.name + ' on Sow Tracker. Invite code: ' + prettyCode(share.farm.invite) + '\nOpen Sow Tracker and tap "I have a code from a farm". Already have your own farm on it? Tap Options, Farm account, and enter the code under "Join someone else\u2019s farm".';
     var sh = nativePlugin('Share');
     if (sh) { sh.share({ text: text }).catch(function () {}); return; }
     if (navigator.share) { navigator.share({ text: text }).catch(function () {}); return; }
@@ -6829,17 +6898,149 @@ window.readLogo = function () {
       if (!r || (!r.ok && r.error !== 'not member')) throw new Error('failed');
       var name = farmName();
       var kept = share.held && share.held.length ? clearFarmRecords(true) : clearFarmRecords();
-      share = null; saveShare(); syncPushSoon(); clearChat(); render(); showLastBackup(); showShareState(); updateMenuNotes();
-      toast('You left ' + name + '.' + (kept ? ' ' + plural(kept, 'entry').replace('entrys', 'entries') + ' the farm could not take stayed on this phone.' : ''), kept ? 9000 : 0);
+      var own = homeFarm();
+      dropFarm(); syncPushSoon(); clearChat(); render(); showLastBackup(); showShareState(); updateMenuNotes();
+      toast('You left ' + name + '.' + (own ? ' You are back on your own farm, ' + (own.name || 'your farm') + '.' : '') + (kept ? ' ' + plural(kept, 'entry').replace('entrys', 'entries') + ' the farm could not take stayed on this phone.' : ''), kept || own ? 9000 : 0);
     }).catch(function () { toast(OFFLINE); });
   });
   armButton($('farmDeleteBtn'), 'Delete farm account', 'Tap again to delete it for everyone', function () {
-    adminAction('delete', '', '', function () {
-      var name = farmName();
-      share = null; saveShare(); syncPushSoon(); clearChat(); showShareState(); updateMenuNotes();
-      toast(name + ' was deleted from the online service. Your records are still on this phone.');
+    adminAction('delete', '', '', function (r) {
+      var name = farmName(), own = homeFarm();
+      var list = undoList().filter(function (u) { return u.code !== share.code; });
+      list.push({ code: share.code, token: share.token, memberId: share.memberId, name: name, until: r.until || Date.now() + 30 * 86400000 });
+      writeKey(UNDO_KEY, list);
+      if (own) clearFarmRecords();
+      dropFarm(); syncPushSoon(); clearChat(); render(); showLastBackup(); showShareState(); updateMenuNotes();
+      toast(name + ' was deleted. You have 30 days to bring it back.' + (own ? ' You are back on your own farm.' : ' Your records are still on this phone.'), 9000);
+      if (!own && $('undoBox').scrollIntoView) $('undoBox').scrollIntoView({ block: 'center' });
     });
   });
+
+  // Farms deleted from this phone in the last 30 days: the owner can bring them back with one tap
+  function undoList() { return (readKey(UNDO_KEY) || []).filter(function (u) { return u && u.code && u.token && u.until > Date.now(); }); }
+  function showUndo() {
+    var box = $('undoBox'), list = undoList();
+    box.textContent = ''; box.hidden = !list.length;
+    list.forEach(function (u) {
+      box.appendChild(el('p', 'hint', u.name + ' was deleted. You can bring it back until ' + niceDate(toISO(new Date(u.until))) + '. After that it is erased for good.'));
+      var b = el('button', 'btn wide', 'Bring back ' + u.name);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        if (share) return;
+        b.disabled = true;
+        post('/farm/undelete', { farmId: u.code, token: u.token }).then(function (r) {
+          b.disabled = false;
+          if (r && (r.error === 'no farm' || r.error === 'owner only')) {
+            writeKey(UNDO_KEY, undoList().filter(function (x) { return x.code !== u.code; })); showUndo();
+            toast(r.error === 'no farm' ? 'The 30 days are over, so ' + u.name + ' was erased. The records on this phone are still here.' : 'This phone is no longer the owner of ' + u.name + '. Use the recovery code instead.', 9000);
+            return;
+          }
+          if (!r || !r.ok) throw new Error('failed');
+          writeKey(UNDO_KEY, undoList().filter(function (x) { return x.code !== u.code; }));
+          return joined({ farmId: u.code, token: u.token, memberId: r.memberId }, u.name + ' is back');
+        }).catch(function () { b.disabled = false; toast(OFFLINE); });
+      });
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------- Joining someone else's farm with their code ---------- */
+  // This person's own farm is brought fully up to date online first; only then does the phone switch over.
+  function allShared(tries) {
+    if (share && share.ver && !share.dirty && !shareBusy) return Promise.resolve(!(share.held && share.held.length) && !(share.refused && share.refused.bad));
+    if (!share || tries <= 0) return Promise.resolve(false);
+    return syncShare().then(function () { return new Promise(function (r) { setTimeout(r, 500); }); }).then(function () { return allShared(tries - 1); });
+  }
+  var joiningOther = false;
+  $('joinOtherForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var say = function (t) { $('joinOtherMsg').textContent = t; }, code = codeOf($('joinOtherCode').value, 8), mine = share && share.code;
+    if (joiningOther || !share || homeFarm()) return;
+    if (!code) { say('An invite code has 8 letters and numbers, like ABCD-EFGH.'); return; }
+    if (share.farm && share.farm.invite === code) { say('That is the code for the farm you are on now.'); return; }
+    if (share.recovery) { say('First write down your own farm\u2019s recovery code at the top of this page and tap I wrote it down.'); return; }
+    if (LOGO.pending) { say('Your farm logo is still being sent. Try again in a moment.'); farmLogoCheck(); return; }
+    var me = ((share.farm && share.farm.members) || []).filter(function (m) { return m.id === share.memberId; })[0];
+    joiningOther = true; say('Saving your own farm online first...');
+    share.dirty = true;
+    syncShare(true).then(function () { return allShared(12); }).then(function (safe) {
+      if (!safe) { say('Your own farm could not be fully saved online, so nothing was changed. Check your connection and try again.'); return; }
+      say('Joining...');
+      return post('/farm/join', { invite: code, name: S.name || (me && me.name) || 'Someone', device: deviceId() }).then(function (r) {
+        if (r && r.error === 'too many tries') { say(TOO_MANY); return; }
+        if (r && r.error === 'bad invite') { say('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return; }
+        if (r && r.error === 'upgrade') { say('That farm is on the free plan, which covers 1 phone. Its owner needs the Farm plan to add you.'); return; }
+        if (!r || !r.ok) throw new Error('failed');
+        clearTimeout(backupTimer);
+        return writeBackup().catch(function () {}).then(function () { return allShared(6); }).then(function (still) {
+          if (!still || !share || share.code !== mine) { say('Something changed on your farm just now. Nothing was moved. Try again.'); return; }
+          if (r.farmId === mine) { share.token = r.token; share.memberId = r.memberId; saveShare(); say('That is the farm you are already on.'); return; }
+          writeKey(HOME_KEY, { code: share.code, token: share.token, memberId: share.memberId, name: farmName() });
+          clearTimeout(backupTimer); todayBackup = null;
+          clearFarmRecords(); clearChat();
+          LOGO = { kind: 'none', img: '', at: 0 }; saveLogo(); showLogo();
+          $('joinOtherCode').value = ''; say('');
+          return joined(r, 'You joined the farm');
+        });
+      });
+    }).catch(function () { say(OFFLINE); }).then(function () { joiningOther = false; });
+  });
+
+  /* ---------- First screen: everyone gets a farm account ---------- */
+  // Shown when this phone is on no farm. The three forms are the ones from Options, Farm account, moved here while it is open.
+  var gateStep = 'pick', gateSkip = false, gateOffline = false, LATER_KEY = KEY + '.later';
+  function hasRecords() { return everyChange().some(function (r) { return !r.deleted && r.kind !== 'prefs'; }); }
+  function gateWanted() {
+    if (!PUSH_URL || share || gateSkip || unreadable || stillOpening() || (FS && !phoneChecked)) return false;
+    var later = ''; try { later = localStorage.getItem(LATER_KEY) || ''; } catch (e) {}
+    return later !== toISO(new Date());
+  }
+  function gateCheck() {
+    var g = $('gate');
+    if (share && gateStep !== 'code' && !g.hidden) {
+      if (share.recovery) gateStep = 'code'; else { closeGate(); return; }
+    }
+    if (g.hidden) { if (!gateWanted() || busyEditing() || $('drawer').classList.contains('open')) return; gateStep = 'pick'; }
+    showGate();
+  }
+  function closeGate() {
+    $('gate').hidden = true; gateStep = 'pick';
+    $('shareBox').insertBefore($('farmOff'), $('farmOn'));
+    ['foStart', 'foJoin', 'foBack', 'farmOffHint'].forEach(function (id) { $(id).hidden = false; });
+  }
+  function showGate() {
+    var st = gateStep, had = hasRecords();
+    if ($('farmOff').parentNode !== $('gateForm')) $('gateForm').appendChild($('farmOff'));
+    $('gate').hidden = false;
+    $('farmOff').hidden = st === 'code';
+    $('farmOffHint').hidden = true;
+    $('foStart').hidden = st !== 'start'; $('foJoin').hidden = st !== 'join'; $('foBack').hidden = st !== 'back';
+    showUndo(); if (st !== 'pick') $('undoBox').hidden = true;
+    $('gatePick').hidden = st !== 'pick';
+    $('gateCode').hidden = st !== 'code';
+    $('gateReturn').hidden = st === 'pick' || st === 'code';
+    $('gateLater').hidden = st === 'code' || !(had || gateOffline || navigator.onLine === false);
+    $('gateTitle').textContent = st === 'code' ? 'Write down your recovery code' : had ? 'Keep your records safe' : 'Welcome to Sow Tracker';
+    $('gateText').textContent = st === 'code' ? 'If you lose this phone or get a new one, this code gets you back in as the owner. It is shown only now. Keep it somewhere safe, not on this phone.'
+      : st !== 'pick' ? '' : had ? 'Your records are only on this phone right now. Set up a farm account and they are saved online too, so a lost phone does not mean lost records. Everything you have entered comes with you.'
+      : 'Your records are saved online as you go, so a lost phone does not mean lost records. No password needed.';
+    $('gateText').hidden = !$('gateText').textContent;
+    if (st === 'code') $('gateRecovery').textContent = share && share.recovery ? prettyCode(share.recovery) : '';
+  }
+  function gateGo(st) { return function () { gateStep = st; $('shareMsg').textContent = ''; showGate(); $('gate').scrollTop = 0; }; }
+  $('gateStart').addEventListener('click', gateGo('start'));
+  $('gateJoin').addEventListener('click', gateGo('join'));
+  $('gateBack').addEventListener('click', gateGo('back'));
+  $('gateReturn').addEventListener('click', gateGo('pick'));
+  $('gateDone').addEventListener('click', function () { $('recoveryDone').click(); closeGate(); });
+  $('gateLater').addEventListener('click', function () {
+    // With records on the phone it asks again tomorrow; with no signal it asks again as soon as there is one
+    if (navigator.onLine === false || gateOffline) gateSkip = true;
+    else try { localStorage.setItem(LATER_KEY, toISO(new Date())); } catch (e) {}
+    closeGate();
+  });
+  window.addEventListener('online', function () { gateSkip = false; gateOffline = false; setTimeout(gateCheck, 1500); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(gateCheck, 500); });
 
   // Owner: tap a person to remove them or hand over the farm
   var memberNow = null;
@@ -7180,24 +7381,33 @@ window.readLogo = function () {
       });
     });
   }
+  // While this phone is on someone else's farm, its daily backups are kept apart from the person's own farm
+  function bkTag() { return homeFarm() && share ? '@' + share.code : ''; }
+  function bkDays(names) {
+    var tag = bkTag();
+    return names.filter(function (n) { return /^\d{4}-\d{2}-\d{2}/.test(n) && n.slice(10) === tag; }).map(function (n) { return n.slice(0, 10); }).sort().reverse();
+  }
   var backups = {
     list: function () {
       if (FS) return FS.readdir({ path: FS_BACKUPS, directory: FS_DIR }).then(function (r) {
-        return (r.files || []).map(function (f) { return (f.name || f).replace(/\.json$/, ''); }).filter(function (n) { return /^\d{4}-\d{2}-\d{2}$/.test(n); }).sort().reverse();
+        return bkDays((r.files || []).map(function (f) { return (f.name || f).replace(/\.json$/, ''); }));
       }, function () { return []; });
       if (!window.indexedDB) return Promise.resolve([]);
-      return idbDo('readonly', function (st) { return st.getAllKeys(); }).then(function (k) { return (k || []).slice().sort().reverse(); }, function () { return []; });
+      return idbDo('readonly', function (st) { return st.getAllKeys(); }).then(function (k) { return bkDays(k || []); }, function () { return []; });
     },
     read: function (day) {
+      day += bkTag();
       if (FS) return fsRead(FS_BACKUPS + '/' + day + '.json');
       return idbDo('readonly', function (st) { return st.get(day); });
     },
     write: function (day, text) {
+      day += bkTag();
       if (FS) return fsWrite(FS_BACKUPS + '/' + day + '.json', text);
       if (!window.indexedDB) return Promise.resolve();
       return idbDo('readwrite', function (st) { st.put(text, day); });
     },
     remove: function (day) {
+      day += bkTag();
       if (FS) return FS.deleteFile({ path: FS_BACKUPS + '/' + day + '.json', directory: FS_DIR }).catch(function () {});
       return idbDo('readwrite', function (st) { st.delete(day); });
     }
@@ -7500,7 +7710,7 @@ window.readLogo = function () {
   (bigLoading ? loadBig() : Promise.resolve()).then(restorePhone).then(loadFromFile).then(function () {
     if (!stillOpening() && !holdSaves && seedSchedule()) save(true);
     syncPushSoon(); syncShare();
-    autoBackup();
+    autoBackup(); gateCheck();
   }).catch(function () { autoBackup(); });
   function reportFromLink() {
     if (location.hash === '#chat') { openChat(); try { history.replaceState(null, '', location.pathname); } catch (e) {} return; }
