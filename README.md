@@ -168,6 +168,16 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 42 changes
+
+- **Voice: corrections.** "118 bred to Hang Time, no wait, make that 119", "yesterday, I mean Monday", "December 3rd, I mean the 4th", "in heat, no, standing" use what was said last, with a red note to check. "Never mind" and "cancel that" open nothing.
+- **Voice: not yet, not sure.** "Not in heat", "wasn't bred", "might be in heat", "will be standing" and "gonna breed" are no longer filled in as if they happened. Southern "done come in heat" is a heat, not "went out".
+- **Voice: dates.** Bred and due dates in one sentence are both understood ("bred December 5th, due March 29th"), with a warning when they do not go together. A date about something else ("weaned last Friday", "vet comes Friday") is not used. New: "next Friday", "Tuesday of last week", "two Mondays ago", "two nights ago", "the day after Thanksgiving", "Christmas Eve", "12-3-26", "an hour ago". Vague days ("a few days ago", "over the weekend") ask for the date.
+- **Voice: a red note whenever something said was left out**, two sows or two dates were heard, or the words may not be about heat ("Rosie is out of feed").
+- **The phone's own first guess counts.** Another guess is used only to repair a boar name that is not on file, and the Check screen shows both.
+- **Microphone.** Going to another screen, opening a form or putting the phone away stops listening, so a spoken entry never replaces a form being filled in. A fast double tap no longer leaves the microphone on, and the last words are waited for.
+- **Saving** a date still to come, more than 2 years back, or an exact repeat asks for a second tap on Save.
+
 ## Version 41 changes
 
 - Fixes spoken and typed dates such as "December 3rd", "the 14th" and "12/3", which versions 38 to 40 wrongly called "not a real date" (a spreadsheet function had the same name as the voice one).

@@ -823,7 +823,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 41</p>
+  <p class="version" id="version">Version 42</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1402,9 +1402,44 @@ window.readLogo = function () {
   var BAD = 'bad';
   function strictDate(d) { return d || BAD; }
   function thanksgiving(y) { var d = new Date(y, 10, 1); d.setDate(1 + (11 - d.getDay()) % 7 + 21); return d; }
-  function extractDate(text, now) {
-    var m, d = null;
+  var WD_RE = '(sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
+  // What a date can be about when it is not the breeding or the heat ("weaned last Friday", "vet comes Friday")
+  var OTHER_DATE = /\b(?:wean(?:ed|ing)|farrow(?:ed|ing)|pigged|vet|last\s+(?:heat|bred|bred\s+on|cycled?|breeding|standing)|came\s+in(?!\s+heat)|ultrasound(?:ed)?|scan(?:ned)?|preg\s*check(?:ed)?|vaccinated|wormed|dewormed|shots?|moved|bought|born|sold|arrived)\b([^,.;]*)$/i;
+  var ANCHOR = /\b(?:bred|bread|breed|brad|heat|standing|stood|stand|signs|out|estrus|cycling)\b/gi;
+  // Every date said, in the order the rules list them (the first rule that fits a word gets it)
+  function findDates(text, now) {
+    var out = [], work = text;
+    function wdNum(w) { return WEEKDAYS.indexOf(w.toLowerCase()); }
+    function lastWeek(w) { return addDays(now, -now.getDay() + wdNum(w) - 7); }
+    function latest(w) { return addDays(now, -((now.getDay() - wdNum(w) + 7) % 7)); }
+    // A holiday that moves, or the day after / before one: this year's, or the last (next, for a due date) one
+    function near(side, of) {
+      var off = side ? (/after/i.test(side) ? 1 : -1) : 0, y = now.getFullYear(), d = addDays(of(y), off);
+      if (preferFuture ? d < addDays(now, -60) : d > addDays(now, 1)) d = addDays(of(y + (preferFuture ? 1 : -1)), off);
+      return d;
+    }
     var rules = [
+      [/\b(?:about\s+|around\s+)?(half\s+an|an?|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+(hour|minute|min|hr)s?\s+(?:ago|back)\b/i, function (m) {
+        return new Date(now.getTime() - (smallNum(m[1].replace(/half\s+an/i, 'one')) || 1) * (/^h/i.test(m[2]) ? 3600000 : 60000));
+      }, 'today'],
+      [/\b(?:just\s+)?a\s+(?:little\s+while|(?:little\s+)?bit)\s+ago\b/i, function () { return addDays(now, 0); }, 'today'],
+      [new RegExp('\\b(?:on\\s+)?the\\s+' + DAY_RE + '\\s+of\\s+last\\s+month\\b', 'i'), function (m) { return strictDate(realDate(now.getFullYear(), now.getMonth() - 1, dayNum(m[1]))); }],
+      [/\b(?:a\s+few|several|some)\s+(?:days|nights|weeks)\s+(?:ago|back)\b|\bthe\s+other\s+(?:day|night|morning|evening)\b|\b(?:(?:over|on|this|last)\s+)*(?:the\s+)?weekend\b|\b(?:a|an|one|two|three|four|a\s+couple(?:\s+of)?|\d+)\s+months?\s+(?:ago|back)\b|\blast\s+month\b|\b(?:a\s+)?while\s+(?:ago|back)\b|\bearlier\s+this\s+week\b/i,
+        function () { return BAD; }, 'vague'],
+      [new RegExp('\\b(?:on\\s+)?' + WD_RE + '\\s+(?:of\\s+)?last\\s+week\\b', 'i'), function (m) { return lastWeek(m[1]); }],
+      [new RegExp('\\blast\\s+week\\s+(?:on\\s+)?' + WD_RE + '\\b', 'i'), function (m) { return lastWeek(m[1]); }],
+      [new RegExp('\\ba\\s+week\\s+ago\\s+(?:on\\s+)?' + WD_RE + '\\b', 'i'), function (m) { return addDays(latest(m[1]), -7); }],
+      [new RegExp('\\b(?:on\\s+)?' + WD_RE + '\\s+a\\s+week\\s+ago\\b', 'i'), function (m) { return addDays(latest(m[1]), -7); }],
+      [new RegExp('\\b(?:the\\s+)?' + WD_RE + '\\s+before\\s+last\\b', 'i'), function (m) { return addDays(latest(m[1]), -7); }],
+      [new RegExp('\\b' + SMALL_RE + '\\s+' + WD_RE + 's\\s+(?:ago|back)\\b', 'i'), function (m) { return addDays(latest(m[2]), -7 * (smallNum(m[1]) - 1)); }],
+      [/\ba\s+week\s+ago\s+yesterday\b/i, function () { return addDays(now, -8); }],
+      [new RegExp('\\b(?:on\\s+)?next\\s+' + WD_RE + '\\b', 'i'), function (m) { return addDays(now, -now.getDay() + 7 + wdNum(m[1])); }],
+      [new RegExp('\\b(?:on\\s+)?the\\s+last\\s+day\\s+of\\s+' + MONTH_RE + '\\b', 'i'), function (m) {
+        var y = now.getFullYear(), d = new Date(y, monthNum(m[1]) + 1, 0);
+        return !preferFuture && d > addDays(now, 1) ? new Date(y - 1, monthNum(m[1]) + 1, 0) : d;
+      }],
+      [/\b(?:on\s+)?(\d{1,2})-(\d{1,2})-(\d{4}|\d{2})(?![\d-])/,
+        function (m) { return +m[1] >= 1 && +m[1] <= 12 ? strictDate(recent(+m[1] - 1, +m[2], +m[3], now)) : null; }],
       [/\b(?:on\s+)?(\d{4})-(\d{1,2})-(\d{1,2})\b/,
         function (m) { return strictDate(realDate(+m[1], +m[2] - 1, +m[3])); }],
       [new RegExp('\\b(?:on\\s+)?' + MONTH_RE + '\\.?\\s+(?:the\\s+)?' + DAY_RE + '\\b(?:,?\\s+(\\d{4}))?', 'i'),
@@ -1416,26 +1451,29 @@ window.readLogo = function () {
         }],
       [/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?!\d)/i,
         function (m) { return strictDate(+m[1] >= 1 && +m[1] <= 12 && recent(+m[1] - 1, +m[2], m[3] && +m[3], now)); }],
-      [/\b(?:a\s+)?couple(?:\s+of)?\s+days\s+(?:ago|back)\b/i, function () { return addDays(now, -2); }],
+      [/\b(?:a\s+)?couple(?:\s+of)?\s+(day|night|week)s\s+(?:ago|back)\b/i, function (m) { return addDays(now, /w/i.test(m[1]) ? -14 : -2); }],
       [/\b(?:the\s+)?night\s+before\s+last\b/i, function () { return addDays(now, -2); }],
-      [/\bthanksgiving(?:\s+day)?\b/i, function () {
-        var t = thanksgiving(now.getFullYear());
-        if (preferFuture ? t < addDays(now, -60) : t > addDays(now, 1)) t = thanksgiving(now.getFullYear() + (preferFuture ? 1 : -1));
-        return t;
-      }],
-      [new RegExp('\\b' + SMALL_RE + '\\s+(days?|weeks?)\\s+(?:ago|back)\\b', 'i'),
+      [/\b(?:the\s+)?(?:day\s+(after|before)\s+)?thanksgiving(?:\s+day)?\b/i, function (m) { return near(m[1], thanksgiving); }],
+      [/\b(?:the\s+)?(?:day\s+(after|before)\s+)?labor\s+day\b/i, function (m) { return near(m[1], function (y) { var d = new Date(y, 8, 1); d.setDate(1 + (8 - d.getDay()) % 7); return d; }); }],
+      [/\b(?:the\s+)?(?:day\s+(after|before)\s+)?memorial\s+day\b/i, function (m) { return near(m[1], function (y) { var d = new Date(y, 4, 31); d.setDate(31 - (d.getDay() + 6) % 7); return d; }); }],
+      [/\bnew\s+year'?s?'?\s+eve\b/i, function () { return recent(11, 31, 0, now); }],
+      [/\b(?:the\s+)?(?:day\s+(after|before)\s+)?new\s+year'?s?'?(?:\s+day)?\b/i, function (m) { return near(m[1], function (y) { return new Date(y, 0, 1); }); }],
+      [/\bchristmas\s+eve\b/i, function () { return recent(11, 24, 0, now); }],
+      [/\bhalloween\b/i, function () { return recent(9, 31, 0, now); }],
+      [/\bvalentine'?s?'?(?:\s+day)?\b/i, function () { return recent(1, 14, 0, now); }],
+      [new RegExp('\\b' + SMALL_RE + '\\s+(days?|nights?|weeks?)\\s+(?:ago|back)\\b', 'i'),
         function (m) { return addDays(now, -smallNum(m[1]) * (/^w/i.test(m[2]) ? 7 : 1)); }],
-      [/\blast\s+week\b/i, function () { return addDays(now, -7); }],
+      [/\blast\s+week\b/i, function () { return addDays(now, -7); }, 'lastweek'],
       [new RegExp('\\bin\\s+' + SMALL_RE + '\\s+(days?|weeks?)\\b', 'i'),
         function (m) { return addDays(now, smallNum(m[1]) * (/^w/i.test(m[2]) ? 7 : 1)); }],
       [/\bnext\s+week\b/i, function () { return addDays(now, 7); }],
-      [/\bchristmas(?:\s+day)?\b/i, function () { return recent(11, 25, 0, now); }],
+      [/\b(?:the\s+)?(?:day\s+(after|before)\s+)?christmas(?:\s+day)?\b/i, function (m) { return near(m[1], function (y) { return new Date(y, 11, 25); }); }, 'name'],
       [new RegExp('\\b(?:on\\s+)?(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday),?\\s+the\\s+' + DAY_RE + '\\b', 'i'),
         function (m) { return dayOfMonth(dayNum(m[1])); }],
       [/\b(?:the\s+)?day\s+before\s+yesterday\b/i, function () { return addDays(now, -2); }],
       [/\byesterday(?:\s+(?:morning|afternoon|evening))?\b|\blast\s+night\b/i, function () { return addDays(now, -1); }],
-      [/\btomorrow\b/i, function () { return addDays(now, 1); }],
-      [/\btoday\b|\btonight\b|\bthis\s+(?:morning|afternoon|evening)\b|\bjust\s+now\b/i, function () { return addDays(now, 0); }],
+      [/\btomorrow\b(?!')/i, function () { return addDays(now, 1); }],
+      [/\btoday\b|\btonight\b|\bthis\s+(?:morning|afternoon|evening)\b|\bjust\s+now\b/i, function () { return addDays(now, 0); }, 'today'],
       [/(?<!\b(?:sow|gilt|named|called)\s)\b(?:on\s+)?((?:this\s+)?past\s+|last\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday|tues?|weds?|thurs?|thu|fri|sat)\b\.?(?:\s+night\b)?/i,
         function (m) {
           var wd = WEEKDAYS.map(function (w) { return w.slice(0, 3); }).indexOf(m[2].toLowerCase().slice(0, 3));
@@ -1443,7 +1481,7 @@ window.readLogo = function () {
           var back = (now.getDay() - wd + 7) % 7;
           if (back === 0 && m[1] && /last/i.test(m[1])) back = 7;
           return addDays(now, -back);
-        }],
+        }, 'weekday'],
       // "the 30th" (but not "for the first time", "the second day", "the third man")
       [new RegExp('\\b(?:on\\s+)?the\\s+' + DAY_RE + '\\b(?!\\s+(?:litter|pig|sow|gilt|boar|time|times|day|days|heat|service|breeding|dose|round|cycle|try|one|man|week|month|year)\\b)', 'i'),
         function (m) { return strictDate(dayOfMonth(dayNum(m[1]))); }]
@@ -1459,20 +1497,58 @@ window.readLogo = function () {
       for (i = 0; i < 4; i++) { x = realDate(now.getFullYear(), now.getMonth() - i, n); if (x && x <= addDays(now, 1)) return x; }
       return null;
     }
-    for (var i = 0; i < rules.length; i++) {
-      m = rules[i][0].exec(text);
-      if (m) {
-        d = rules[i][1](m);
-        if (d === BAD || d === false || d === 0) return { date: '', said: true, bad: tidy(m[0]), rest: text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length) };
-        if (d && !isNaN(d)) {
-          text = text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length);
-          // drop a leftover "this morning" etc. once the day itself is known
-          text = text.replace(/\b(?:this|in the)\s+(?:morning|afternoon|evening)\b/i, ' ');
-          return { date: toISO(d), said: true, rest: text };
-        }
+    rules.forEach(function (r) {
+      var re = new RegExp(r[0].source, r[0].flags.replace('g', '') + 'g'), m, d;
+      while ((m = re.exec(work))) {
+        if (!m[0]) { re.lastIndex++; continue; }
+        d = r[1](m);
+        var bad = d === BAD || d === false || d === 0;
+        if (!bad && (!d || isNaN(d))) continue;
+        out.push({ at: m.index, end: m.index + m[0].length, words: tidy(m[0]), bad: bad, date: bad ? '' : toISO(d), kind: r[2] || '' });
+        work = work.slice(0, m.index) + new Array(m[0].length + 1).join('\u0001') + work.slice(m.index + m[0].length);
       }
+    });
+    return out;
+  }
+  function extractDate(text, now) {
+    var all = findDates(text, now);
+    if (!all.length) return { date: toISO(now), said: false, rest: text };
+    // Said about something else ("weaned last Friday"): not this record's date
+    var mine = all.filter(function (c) {
+      var m = OTHER_DATE.exec(text.slice(0, c.at));
+      return !m || /\b(?:bred|heat|standing|stood|signs|out|today|yesterday)\b/i.test(m[1]);
+    });
+    if (!mine.length) return { date: toISO(now), said: false, rest: text };
+    // Words next to each other are one date ("Friday, December 4th")
+    var pos = mine.slice().sort(function (x, y) { return x.at - y.at; }), groups = [];
+    pos.forEach(function (c) {
+      var g = groups[groups.length - 1];
+      if (g && /^[\s,]*(?:the|on|of)?[\s,]*$/i.test(text.slice(g.end, c.at))) { g.list.push(c); g.end = c.end; }
+      else groups.push({ at: c.at, end: c.end, list: [c] });
+    });
+    groups.forEach(function (g) {
+      g.main = mine.filter(function (c) { return g.list.indexOf(c) >= 0; })[0];
+      g.clash = !g.main.bad && g.list.some(function (c) { return c.kind === 'weekday' && c !== g.main && fromISO(c.date).getDay() !== fromISO(g.main.date).getDay(); });
+    });
+    // "today" said along with another day wins; otherwise the date nearest the words "bred", "heat", "standing"...
+    var pick = groups.filter(function (g) { return g.main.kind === 'today'; })[0], m;
+    if (!pick) {
+      var spots = []; ANCHOR.lastIndex = 0;
+      while ((m = ANCHOR.exec(text))) spots.push([m.index, m.index + m[0].length]);
+      groups.forEach(function (g) { g.far = spots.length ? Math.min.apply(null, spots.map(function (p) { return p[1] <= g.at ? g.at - p[1] : Math.max(0, p[0] - g.end); })) : 0; });
+      pick = groups.slice().sort(function (x, y) { return x.far - y.far || mine.indexOf(x.main) - mine.indexOf(y.main); })[0];
     }
-    return { date: toISO(now), said: false, rest: text };
+    var two = pick.clash || groups.some(function (g) { return g !== pick && g.main.date !== pick.main.date; });
+    // Take the date out of the words, and any other sure date; a day name that is left may be part of a name
+    var rest = text;
+    groups.slice().reverse().forEach(function (g) {
+      if (g === pick || !/^(?:weekday|name)$/.test(g.main.kind)) rest = rest.slice(0, g.at) + ' ' + rest.slice(g.end);
+    });
+    rest = rest.replace(/\b(?:this|in the)\s+(?:morning|afternoon|evening)\b/i, ' ');   // a leftover "this morning" once the day is known
+    if (groups.length > 1) rest = rest.replace(/^\s*(?:and|or)\s+|\s+(?:and|or)\s*$/gi, ' ');        // "yesterday and today"
+    var c = pick.main;
+    if (c.bad) return { date: '', said: true, bad: c.words, vague: c.kind === 'vague', rest: rest };
+    return { date: c.date, said: true, two: two, kind: c.kind, words: c.words, rest: rest };
   }
 
   function tidy(s) {
@@ -1484,7 +1560,7 @@ window.readLogo = function () {
     }).join(' ');
   }
   function cleanSow(s) {
-    s = tidy(s).replace(/^(?:the\s+)?(?:sow|gilt)\s+/i, '').replace(/^(?:number|no\.?|#)\s*/i, '');
+    s = tidy(s).replace(/^(?:the\s+)?(?:sow|gilt)\s+/i, '').replace(/^(?:number\s+|no\.?\s*(?=\d)|#\s*)/i, '');
     s = s.replace(/(\d)\s*(?:dash|-)\s*(\d)/gi, '$1-$2');   // ear notch: "12 dash 4" -> 12-4
     return titleCase(tidy(s));
   }
@@ -1502,13 +1578,18 @@ window.readLogo = function () {
     return /\d/.test(before) && !/\b(?:sow|gilt|number|no\.?|#)\s*$/i.test(before) && !/(?:\d(?:st|nd|rd|th)?|,)\s*$/i.test(before) ? x : null;
   }
   function extractTime(text) {
-    var time = '', part = '', m, h, min;
+    var time = '', part = '', m, h, min, guess = false;
     if (/\bmorning\b/i.test(text)) part = 'morning';
     else if (/\bafternoon\b/i.test(text)) part = 'afternoon';
     else if (/\b(?:evening|tonight|night)\b/i.test(text)) part = 'evening';
     var HOUR = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
     var HW = '(\\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)';
     function later(h) { return h < 12 && (part === 'afternoon' || part === 'evening') ? h + 12 : h; }
+    text = text.replace(/\btill\b(?=\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))/gi, 'til')
+      .replace(/\b(at|around|about)\s+(1[0-2]|[1-9])\s?([0-5]\d)(?=\s|$|[,.])(?!\s*(?:hours|hrs))/gi, '$1 $2:$3')       // "at 5 30", "at six thirty"
+      .replace(/(\S\s+)(1[0-2]|[1-9])\s?([0-5]\d)(?=\s*[ap]\.?m\b)/gi, function (all, pre, h, mi, off, str) {     // "6 30 a.m."
+        return /(?:sow|gilt|number|no\.?|#)\s+$/i.test(str.slice(0, off) + pre) ? all : pre + h + ':' + mi;
+      });
     m = /\b(?:(?:at|around|about)\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i.exec(text);
     if (m) {
       h = (+m[1] % 12) + (/p/i.test(m[3]) ? 12 : 0); min = +(m[2] || 0);
@@ -1518,6 +1599,7 @@ window.readLogo = function () {
       h = later(h);
     } else if ((m = /\b(?:(?:at|around|about)\s+)?(\d{1,2}):(\d{2})\b/i.exec(text))) {
       h = later(+m[1]); min = +m[2];
+      if (!part && h >= 1 && h < 6) { h += 12; guess = true; }
     } else if ((m = /\b(?:(?:at|around|about)\s+)?(noon|midday|midnight)\b/i.exec(text))) {
       h = /midnight/i.test(m[1]) ? 0 : 12; min = 0;
     } else if ((m = /\b(?:at|around|about)\s+([01]\d|2[0-3])([0-5]\d)\b(?:\s*(?:hours|hrs))?/i.exec(text)) ||
@@ -1525,14 +1607,18 @@ window.readLogo = function () {
       h = +m[1]; min = +m[2];
     } else if ((m = /\b(?:at|around|about)\s+(\d{1,2})(?:\s*o'?clock)?(?![\d:\/-])(?!\s*(?:days?|weeks?)\b)/i.exec(text)) && +m[1] >= 1 && +m[1] <= 12) {
       h = +m[1]; min = 0;
-      if (h < 12 && (part === 'afternoon' || part === 'evening' || (part !== 'morning' && h < 6))) h += 12;   // "at 3" on a farm is the afternoon
+      if (h < 12 && (part === 'afternoon' || part === 'evening' || (part !== 'morning' && h < 6))) { guess = !part; h += 12; }   // "at 3" on a farm is the afternoon
+    }
+    // "at 12 last night", "at midnight last night": which day that is cannot be told, so only "evening" is kept
+    if (m && part === 'evening' && (h === 0 || h === 12) && !/[ap]\.?m|noon|midday/i.test(m[0])) {
+      return { time: '', part: part, rest: text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length) };
     }
     if (m && h <= 23 && min <= 59) {
       time = pad(h) + ':' + pad(min);
       part = '';
       text = text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length);
     }
-    return { time: time, part: part, rest: text };
+    return { time: time, part: part, rest: text, guess: guess && !!time };
   }
 
   var STAGES = { signs: 'Heat signs noticed', standing: 'First standing', out: 'Went out' };
@@ -1543,17 +1629,22 @@ window.readLogo = function () {
       'came out of heat', 'off heat', 'finished her heat', 'finished heat', 'finished', 'is done', 'done']],
     ['standing', ['first standing heat', 'standing heat', 'first standing', 'first stood', 'started standing',
       'is standing', 'was standing', 'standing', 'stood', 'first stand', 'stands', 'locked up', 'locking up', 'lock up', 'locks up', 'locked']],
-    ['signs', ['heat signs first noticed', 'first heat signs', 'heat signs', 'signs of heat', 'showing signs',
+    ['signs', ['heat signs first noticed', 'heat signs noticed', 'signs of heat noticed', 'noticed heat signs', 'come into heat', 'come in heat', 'come into estrus', 'come in', 'first heat signs', 'heat signs', 'signs of heat', 'showing signs',
       'showing heat', 'coming into heat', 'coming into estrus', 'coming in heat', 'coming in', 'came into heat',
       'came in heat', 'came in', 'showed heat', 'showed signs', 'shows heat', 'in heat', 'into estrus', 'in estrus', 'first noticed', 'signs',
       'starting to come into heat', 'starting to come in', 'starting to cycle', 'back in heat', 'returned to heat', 'return to heat',
       'returning to heat', 'came back in heat', 'cycling', 'in season', 'red and swollen', 'swollen vulva', 'swollen', 'red vulva',
       'riding other sows', 'riding others', 'riding', 'mounting', 'ears up', 'ears are up', 'heat']]
   ];
-  function findPhrase(t, list) {
+  // Words that are about heat only when nothing else follows: "Rosie is out" but not "Rosie is out of feed"
+  var WEAK = /^(?:stopped|finished|(?:is\s+)?done|(?:(?:is|was|went)\s+)?out|swollen|locked|came\s+in|coming\s+in|come\s+in|stood|riding|(?:show(?:ing|ed)\s+)?signs|heat)$/i;
+  var WEAK_OK = /^\s*(?:$|[,.;!]|(?:and|but|then|already|now|again|since|at|on\s+(?:her|the)\s+own|for\s+(?:the\s+)?(?:boar|him|me|us)|early|late|really|pretty|hard|strong|good|well|she|of\s+(?:standing\s+)?heat)\b)/i;
+  function sureHit(t, m) { return !WEAK.test(m[0]) || WEAK_OK.test(t.slice(m.index + m[0].length)); }
+  function findPhrase(t, list, any) {
     var best = null;
     list.forEach(function (p) {
       var m = new RegExp('\\b' + p.replace(/ /g, '\\s+') + '\\b', 'i').exec(t);
+      if (m && !any && !sureHit(t, m)) return;
       if (m && (!best || m[0].length > best[0].length)) best = m;
     });
     return best;
@@ -1591,7 +1682,7 @@ window.readLogo = function () {
   // Take out what is not part of the entry: emoji, quotes, filler words, common typos and slips of the tongue
   function scrub(t) {
     var prev;
-    t = ' ' + String(t) + ' ';
+    t = ' ' + String(t).replace(/[\u2018\u2019]/g, "'") + ' ';
     t = t.replace(/<[^>]*>/g, ' ')                                                    // stray markup
       .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')                 // invisible characters
       .replace(/[\ud83c-\ud83e][\udc00-\udfff]|[\u2600-\u27bf\ufe0f\u200d]/g, ' ')     // emoji
@@ -1600,6 +1691,15 @@ window.readLogo = function () {
       .replace(/\s*(?:->|=>|→|⇒)\s*/g, ' to ').replace(/\s*×\s*/g, ' x ')
       .replace(/\b(?:um+|uh+|uhm+|erm*|hmm+|ah+)\b[,.]?/gi, ' ')
       .replace(/\b(?:so|sew|saw|sows)\s+(?=\d)/gi, 'sow ')                           // "so 118" is "sow 118"
+      .replace(/\bguilt\s+(?=\d)/gi, 'gilt ')
+      .replace(/(\d)\s*[–—]\s*(?=\d)/g, '$1-')                                       // "12 – 4", as an iPhone writes it
+      .replace(/\bin\s+(?:heed|eat|heats)\b/gi, 'in heat')
+      // Southern "done": "done come in heat", "done been bred"
+      .replace(/\bdone\s+(?=(?:come|came|went|gone|got|been|bred|started|quit|stopped|had|farrowed|stood)\b)/gi, '')
+      .replace(/^\s*(?:log|record|enter|add|put\s+down|write\s+down)\s+(?=(?:sow|gilt|\d|that\b))(?:that\s+)?/i, ' ')
+      .replace(/^\s*(?:i|we)\s+(?=(?:put|used|use)\b)/i, ' ')
+      .replace(/\bthe\s+(\d{1,4}(?:-\d{1,3})?)\s+(sow|gilt)\b/gi, '$2 $1')
+      .replace(/\b(?:has|have|had)\s+(?:just\s+)?been\s+(?=(?:bred|bread|in\s+heat|standing)\b)/gi, 'was ')
       .replace(/\ba\s+hundred\b/gi, 'one hundred');
     do {
       prev = t;
@@ -1618,8 +1718,8 @@ window.readLogo = function () {
       .replace(/\bin\s+(?:hear|heta|haet|het|hest|heaat)\b/gi, 'in heat')
       .replace(/\bwnet\b/gi, 'went').replace(/\bmornin\b/gi, 'morning')
       // farm details that are not part of the entry
-      .replace(/\b(?:in|to)\s+(?:pen|crate|stall|barn|lot)\s*#?\s*\d+\b/gi, ' ')
-      .replace(/\bin\s+the\s+(?:[a-z]+\s+)?(?:barn|pen|lot|crate|stall|pasture|field)\b/gi, ' ')
+      .replace(/(?<!\b(?:locked|out)\s+)\b(?:in|to)\s+(?:pen|crate|stall|barn|lot)\s*#?\s*\d+\b/gi, ' ')
+      .replace(/(?<!\b(?:locked|out)\s+)\bin\s+the\s+(?:[a-z]+\s+)?(?:barn|pen|lot|crate|stall|pasture|field)\b/gi, ' ')
       .replace(/\bwith\s+(?:\d+|two|three|one)\s+doses?\b/gi, ' ')
       .replace(/\b(?:good|nice|strong|great)\s+stand\b/gi, ' ')
       .replace(/\bfrom\s+the\s+(?:boar\s+)?stud\b/gi, ' ')
@@ -1635,13 +1735,14 @@ window.readLogo = function () {
     t = t.replace(/^\s*((?:bred|bread|breed)\s+)?(\d{1,3})\s*\/\s*(\d{1,3})(?=\s)(?!\s+(?:(?:bred|bread|breed)\s+)?(?:sow\s+|gilt\s+)?\d)/i, '$1$2-$3');    // "12/4 bred to ...": a sow said first is a notch
     t = t.replace(/\b(?:ear\s+notch(?:ed)?|notch(?:\s+number)?|tag(?:\s+number)?|ear\s+tag)\s+(?=\d)/gi, '');
     t = spokenNumbers(t);
-    t = t.replace(/\ba\.?\s?i\.?'?d\b/gi, 'bred')                                                       // "AI'd"
+    t = t.replace(/\ba\.?\s?i\.?['’]?d\b/gi, 'bred')                                                       // "AI'd"
       .replace(/\b(?:hand|live|double|single|pen)\s+(?=(?:bred|mated|covered|serviced)\b)/gi, '')
       .replace(/\b(?:first|second|third|1st|2nd|3rd)\s+(?:breeding|service)\b/gi, 'bred')
       .replace(/\bgot\s+(?:a\s+)?(?:(?:first|second|third|another)\s+)?dose\s+(?:of|from)\b/gi, 'bred to')
       .replace(/(^|\s)(?:a\.i\.?|ai)(?=\s)/gi, function (all, sp, off, str) {
         return /\b(?:bred|bread|breed|brad)\s+(?:(?:by|with)\s+)?$/i.test(str.slice(0, off) + sp) ? all : sp + 'bred';   // "AI 118 with Hang Time"
       })
+      .replace(/\b(?:finished|done|started|stopped|began)\s+farrowing\b/gi, 'farrowed')
       .replace(/\b(?:will\s+farrow|farrows|farrowing\s+date|farrowing|due\s+date|due\s+to\s+farrow(?:\s+on)?)\b/gi, 'due')
       .replace(/\b(?:she|she's|she\s+is|her)\s+(?=due\b)/gi, ' ')
       .replace(/\b(?:is|was)\s+due\b/gi, 'due')
@@ -1662,15 +1763,44 @@ window.readLogo = function () {
     // "Sow 118 is due November 16th": the date is her due date, so the breeding date is 114 days earlier
     var overdue = /\b(?:is\s+|she's\s+)?overdue\b/i.exec(tm.rest);
     if (overdue) tm.rest = tm.rest.replace(overdue[0], ' due ');
-    var dueSaid = /\bdue\b/i.test(tm.rest) && !/\b(?:to|with|by)\s+due\b/i.test(tm.rest);   // "bred to Due Process" is a boar
-    if (dueSaid) tm.rest = tm.rest.replace(/\b(?:(?:is|was)\s+)?due(?:\s+to\s+farrow)?\b/i, ' ');
-    preferFuture = dueSaid;
-    var got = extractDate(tm.rest, now || new Date());
-    preferFuture = false;
-    if (dueSaid && got.said && got.date) got.date = plusDays(got.date, -FARROW_DAYS);
+    var dueHeat = /\bdue\s+(?:back\s+)?(?:in(?:to)?\s+(?:\w+\s+)?heat|to\s+(?:come|cycle))\b/i.test(tm.rest);     // when she should come in, not a farrowing
+    var dueSaid = !dueHeat && /\bdue\b/i.test(tm.rest) && !/\b(?:to|with|by)\s+due\b/i.test(tm.rest);   // "bred to Due Process" is a boar
+    now = now || new Date();
+    var got, dueDate = '', dueClash = '';
+    if (dueSaid) {
+      var dm = /\b(?:(?:is|was)\s+)?due(?:\s+to\s+farrow)?\b/i.exec(tm.rest);
+      var pre = tm.rest.slice(0, dm.index), post = tm.rest.slice(dm.index + dm[0].length), hasBred = new RegExp('\\b' + BRED + '\\b', 'i').test(tm.rest);
+      preferFuture = true;
+      var ahead = findDates(post, now).filter(function (c) { return !c.bad; }).sort(function (x, y) { return x.at - y.at; })[0];
+      // "Friday the 4th", "Monday, March 29th": the surest of the words side by side
+      if (ahead) findDates(post, now).forEach(function (c) { if (!c.bad && ahead.kind === 'weekday' && c.at >= ahead.end && /^[\s,]*(?:the)?\s*$/.test(post.slice(ahead.end, c.at))) ahead = { at: ahead.at, end: c.end, date: c.date, kind: c.kind }; });
+      preferFuture = false;
+      if (ahead) {
+        // "bred December 5th, due March 29th": both dates were said
+        dueDate = ahead.date;
+        var others = pre + ' ' + post.slice(0, ahead.at) + ' ' + post.slice(ahead.end), bd = hasBred ? extractDate(others, now) : null;
+        if (bd && bd.said && bd.date) {
+          got = bd;
+          if (Math.abs(dayDiff(plusDays(bd.date, FARROW_DAYS), dueDate)) > 5) dueClash = dueDate;
+        } else got = { date: plusDays(dueDate, -FARROW_DAYS), said: true, rest: others };
+      } else {
+        var early = extractDate(pre, now);
+        // "bred December 5th, due in April": the exact day is when she was bred
+        if (hasBred && tidy(post) && early.said && early.date) { early.rest += ' ' + post.replace(new RegExp('^\\s*(?:in|around|about|sometime(?:\\s+in)?|early|late|mid)*\\s*' + MONTH_RE + '\\b', 'i'), ' '); got = early; }
+        else {
+          tm.rest = pre + ' ' + post;
+          preferFuture = true;
+          got = extractDate(tm.rest, now);
+          preferFuture = false;
+          if (got.said && got.date) got.date = plusDays(got.date, -FARROW_DAYS);
+        }
+      }
+    } else got = extractDate(tm.rest, now);
     var t = tidy(got.rest.replace(/\b(?:(?:in\s+the|this|that|at|last)\s+)?(?:morning|afternoon|evening|night)\b/gi, ' ')
       .replace(/\b(?:and|or)\s+(?:today|yesterday)\b/gi, ' '));
-    var base = { date: got.date, dateSaid: got.said, badDate: got.bad || '', time: tm.time, part: tm.part };
+    // "standing at 4:30" is taken as the afternoon, unless that is still to come today
+    if (tm.guess && got.date === toISO(now) && tm.time > pad(now.getHours()) + ':' + pad(now.getMinutes())) tm.time = pad(+tm.time.slice(0, 2) - 12) + tm.time.slice(2);
+    var base = { date: got.date, dateSaid: got.said, badDate: got.bad || '', time: tm.time, part: tm.part, vague: got.vague, twoDates: got.two, dateKind: got.kind || '', dateWords: got.words || '', dueSaid: dueSaid, dueClash: dueClash, left: '' };
     if (dueSaid && !got.said) { base.date = ''; base.noDue = true; }
 
     if (!new RegExp('\\b' + BRED + '\\b', 'i').test(t)) {
@@ -1680,23 +1810,46 @@ window.readLogo = function () {
         var m = findPhrase(t, PHRASES[i][1]);
         if (m && (!hit || m.index < hit.index || (m.index === hit.index && m[0].length > hit[0].length))) { hit = m; hitType = PHRASES[i][0]; }
       }
+      // Only words that may mean something else ("Rosie is out of feed"): no stage is picked
+      var unsure = false;
+      if (!hit) for (i = 0; i < PHRASES.length; i++) {
+        m = findPhrase(t, PHRASES[i][1], true);
+        if (m && (!hit || m.index < hit.index)) { hit = m; hitType = ''; unsure = true; }
+      }
       if (hit) {
         var before = tidy(t.slice(0, hit.index)), after = tidy(t.slice(hit.index + hit[0].length));
         var sow = before || after.replace(/^(?:(?:for|on|with|in)\s+)+/i, '');
         var prev;
         do {
           prev = sow;
-          sow = sow.replace(/\s+(?:is|was|has|had|been|just|now|first|started|starting|she|she's|in|into|went|came|come|back|still|getting|showing|looks|seems|like|a|the|and|her|may|might|be|maybe|probably|possibly)$/i, '')
+          sow = sow.replace(/\s+(?:is|was|has|had|been|just|now|first|started|starting|she|she's|in|into|went|came|come|back|still|getting|showing|looks|seems|like|a|the|and|her|may|might|be|maybe|probably|possibly|not|never|still|isn't|wasn't|ain't|hasn't|didn't|doesn't|don't|did|does|won't|will|would|wouldn't|cannot|can't|go|no)$/i, '')
             .replace(/^(?:heat\s+check(?:ed)?|checked|check)\s+/i, '');
         } while (sow !== prev);
         base.kind = 'heat'; base.type = hitType; base.sow = cleanSow(sow);
-        // "not in heat yet", "still not standing": nothing to record, so no stage is picked
-        if (/\b(?:not|isn't|wasn't|no)\b[^,.]*\byet\b|\bstill\s+not\b|\bnot\s+(?:in\s+heat|yet)\b/i.test(t)) {
+        base.left = before ? after : '';
+        var NOT = "(?:\\b(?:not|never|ain't|cannot|no)\\b|n't\\b)", gone = /\bany\s?more\b|\bno\s+longer\b/i.test(t);
+        if (unsure) base.warn = 'I am not sure that is about heat. Pick a stage only if it is.';
+        else if (dueHeat) { base.type = ''; base.warn = 'That sounds like when she should come in, not a heat you saw. The app works those dates out by itself.'; }
+        else if (new RegExp(NOT + '\\s+(?:\\w+\\s+){0,3}?(?:in\\s+(?:\\w+\\s+)?heat|heat|signs|standing|stand|stood|cycling|cycled|coming\\s+in|come\\s+in|came\\s+in|showing|showed)\\b', 'i').test(t)) {
+          // "not in heat", "wouldn't stand": nothing to record, unless it is over ("not in heat anymore")
+          if (gone) base.type = 'out';
+          else {
+            base.type = '';
+            base.warn = 'Sounds like she is not in heat yet. Pick a stage only if you want to save something.';
+          }
+        } else if (new RegExp(NOT + '\\s+(?:\\w+\\s+){0,2}?(?:go|gone|went|goes|going)?\\s*out\\b', 'i').test(t)) {
+          base.type = '';
+          base.warn = 'It sounds like she has not gone out. Pick a stage only if you want to save something.';
+        } else if (/\b(?:not|isn't|wasn't|no)\b[^,.]*\byet\b|\bstill\s+not\b/i.test(t)) {
           base.type = '';
           base.warn = 'Sounds like she is not in heat yet. Pick a stage only if you want to save something.';
-        }
+        } else if (/\b(?:will|should|supposed\s+to|ought\s+to|going\s+to|gonna)\s+(?:be\s+|come\s+|start\s+)?(?:\w+\s+)?(?:in|into|standing|stand|cycl\w+|heat|out)\b/i.test(raw)) {
+          base.type = ''; base.warn = 'That sounds like something still to come. Pick a stage only if it has happened.';
+        } else if (/\b(?:might|maybe|may\s+be|possibly|probably|could\s+be|looks\s+like|think)\b/i.test(raw)) base.warn = 'You were not sure about her. Check the stage.';
+        if (!base.type) base.left = '';
         // Another sow later on ("118 standing, 120 went out")
         if (before && /(?:^|[\s,])(?:sow\s+|gilt\s+)?\d{1,4}(?:-\d{1,3})?\b/.test(after) && findPhrase(after, PHRASES[0][1].concat(PHRASES[1][1], PHRASES[2][1]))) base.many = true;
+        if (before && /(?:^|\b(?:and|so\s+(?:is|was|did)|sow|gilt)\s+)\d{1,4}(?:-\d{1,3})?\b(?!\s*(?:days?|weeks?|hours?|minutes?|times|pounds|lbs?|pigs|%))/i.test(after)) base.many = true;                 // "... and so is 119"
         return base;
       }
     }
@@ -1803,6 +1956,7 @@ window.readLogo = function () {
   // (keeping what was typed in the app) instead of leaving the app.
   var overlays = [], skipBack = 0, ignorePop = 0, owedBacks = 0;
   function overlayChanged(el, how) {
+    if (how === 'open') quietVoice();                 // stop listening when a form or the side bar opens
     if (!how || !window.history || !history.pushState) return;
     var at = overlays.indexOf(el);
     if (how === 'open' && at < 0) {
@@ -2052,27 +2206,117 @@ window.readLogo = function () {
     }
     return hits.length === 1 ? hits[0].name : value;
   }
-  // What a typed or spoken entry means, ready for the sheet. Never saves anything.
+  // Words that take back what was just said ("118 bred to Hang Time, no wait, make that 119")
+  var MARK_WORDS = "(?:(?:no|oh|oops)[,.]?\\s+)?(?:no\\s+wait|wait\\s+no|wait(?!\\s+(?:on|for|till|until|to))|hold\\s+on|(?:i|we)\\s+mean(?:t)?(?:\\s+to\\s+say)?|make\\s+(?:that|it)|change\\s+(?:that|it)\\s+to|scratch\\s+that|strike\\s+that|correction|my\\s+mistake|sorry|oops|(?:it|that)\\s+was\\s+actually|actually|or\\s+rather)\\b[,.:;!]*\\s*";
+  var MARK = new RegExp("(?:^|[,.;!]\\s*|\\s+)(?:" + MARK_WORDS + ")+(?:no[,.]?\\s+(?=\\S))?"
+    + "|[,.;!]\\s*(?:no|nope)\\b(?:[,.]\\s+|\\s+(?!(?:signs?|heat|stand(?:ing)?|more|longer|good|luck|problems?|boar|semen)\\b))"
+    + "|\\s+no\\s+(?=\\d)(?<!\\b(?:sow|gilt|tag|litter|number)\\s+no\\s+)", 'i');
+  var NEVER = /\b(?:never\s*mind|cancel\s+(?:that|it|this)|forget\s+(?:it|that|about\s+it))\s*[.!]*\s*$|\bscratch\s+that\s*[.!]*\s*$/i;
+  // Words that add nothing to an entry, so leaving them out needs no note
+  var PLAIN = /^(?:for|the|boars?|with|to|her|his|she|she's|is|was|and|an?|really|good|well|nice|nicely|hard|strong|solid|now|again|already|still|very|pretty|great|me|us|him|he|it|this|that|first|time|thing|at|on|in|of|heat|day|early|earlier|late|later|about|around|since|back|firm|tight|just|also|but|like|crazy|rock|statue|full|all|right|by|so|did|took|today|when|i|we|checked|looked|been|will|be|have|has)$/i;
+  function leftWords(left) {
+    var l = ' ' + String(left || '') + ' ';
+    PHRASES.forEach(function (p) { p[1].forEach(function (w) { if (w.length > 4) l = l.replace(new RegExp('\\b' + w.replace(/ /g, '\\s+') + '\\b', 'gi'), ' '); }); });
+    return l.split(/[\s,.;:!-]+/).some(function (w) { return w && !PLAIN.test(w); });
+  }
+  function wholeEntry(p) { return !!(p.sow && (p.kind === 'heat' ? p.type : p.boar)); }
   function understand(text, now) {
+    now = now || new Date();
+    var asked = /\?\s*$/.test(String(text || ''));
     text = tidy(String(text || '')).slice(0, 300);
-    var names = knownNames();
+    var out = understood(text, now);
+    if (asked && out.kind !== 'none') { out.careful = true; out.warn = tidy('That sounded like a question. Save only if it happened. ' + out.warn) + '.'; }
+    return out;
+  }
+  function understood(text, now) {
+    if (NEVER.test(text)) return { kind: 'none', sow: '', boar: '', type: '', date: toISO(now), time: '', part: '', warn: '' };
+    var names = knownNames(), prot = protectNames(text.replace(/[\u2018\u2019]/g, "'"), names);
+    function back(s) { return tidy(s.replace(/zq(\d+)zq/gi, function (a, i) { return prot.found[+i].name; })); }
+    var bits = prot.text.split(MARK).map(back).filter(Boolean);
+    if (bits.length < 2) return bits.length && prot.text.search(MARK) >= 0 ? meaning(bits[0], now, names) : meaning(text, now, names);
+    var cur = meaning(bits[0], now, names);
+    if (!wholeEntry(cur)) {
+      var end = meaning(bits[bits.length - 1], now, names);
+      return wholeEntry(end) ? end : meaning(bits.join(' '), now, names);       // "118 is actually in heat"
+    }
+    var sure = true;
+    bits.slice(1).forEach(function (b) { sure = fixEntry(cur, b, now, names) && sure; });
+    cur.careful = true;
+    cur.warn = tidy((sure ? 'You changed what you said, so I used the last thing. Check every box.' : 'It sounds like you corrected yourself. Check every box.') + ' ' + cur.warn) + '.';
+    return cur;
+  }
+  // Puts one correction ("119", "the 4th", "standing", "Duke") into the entry. False when it is not clear what it changes.
+  function fixEntry(cur, said, now, names) {
+    var s = said, prev, k;
+    do { prev = s; s = tidy(s.replace(/^(?:it\s+was|it's|it\s+is|that\s+was|that's|that\s+is|she's|she\s+is|she\s+was|to|on|with|for|was|is|not\s+\S+\s+but)\s+(?!wait)/i, '')); } while (s !== prev);
+    var clock = cur.time && /^(?:at\s+)?\d{1,2}(?::\d\d)?\b(?!-)/.test(s) && parseInt(s.replace(/^at\s+/, ''), 10) <= 12;
+    if (clock) return false;                                       // "at 6, no 7": a time or a sow
+    var full = meaning(s, now, names);
+    if (wholeEntry(full) && !full.warn && !/^(?:s?he|it|they|that|this|her)$/i.test(full.sow)) {
+      if (!full.dateSaid) { full.date = cur.date; if (!full.time && !full.part) { full.time = cur.time; full.part = cur.part; } }
+      for (k in full) cur[k] = full[k];
+      return true;
+    }
+    var bare = /^(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)$/i.exec(s) || new RegExp('^the\\s+(' + ORD_RE + ')$', 'i').exec(s);
+    preferFuture = !!cur.dueSaid;
+    var d = extractDate(s, now);
+    preferFuture = false;
+    if (d.said && d.date && !d.two) {
+      var iso = d.date, from = cur.date && fromISO(cur.dueSaid ? plusDays(cur.date, FARROW_DAYS) : cur.date);
+      if (bare && from) { var same = realDate(from.getFullYear(), from.getMonth(), dayNum(bare[1])); if (same) iso = toISO(same); }   // "December 3rd, I mean the 4th"
+      cur.date = cur.dueSaid ? plusDays(iso, -FARROW_DAYS) : iso;
+      cur.time = ''; cur.part = extractTime(s).part;
+      cur.warn = cur.warn.replace(/(?:That (?:breeding )?date is|“[^”]*” is not a real)[^.]*\.(?: (?:Check it|Pick the date)\.)?\s*/g, '');
+      s = tidy(d.rest.replace(/\b(?:morning|afternoon|evening|night)\b/gi, ' '));
+      if (!s) return true;
+    } else if (d.said) return false;
+    var num = cleanSow(spokenNumbers(s));
+    if (/^\d{1,4}(?:-\d{1,3})?$/.test(num)) { cur.sow = closeKnown(num, 'sow', names); return true; }
+    var on = names.filter(function (n) { return nameKey(n.name) === nameKey(num); })[0];
+    if (on && on.sow && !on.boar) { cur.sow = on.name; return true; }
+    if (on && on.boar && !on.sow && cur.kind === 'breeding') { cur.boar = on.name; return true; }
+    if (cur.kind === 'heat') {
+      var st = meaning(cur.sow + ' ' + s, now, names);
+      if (st.kind === 'heat' && st.type && !st.warn && key(st.sow) === key(cur.sow)) { cur.type = st.type; return true; }
+    }
+    return false;
+  }
+  // What a typed or spoken entry means, ready for the sheet. Never saves anything.
+  function meaning(text, now, names) {
     var prot = protectNames(scrub(text), names.concat(guessNames(text, names))), found = prot.found;
-    var p = parseEntry(prot.text, now || new Date());
-    var warn = [];
+    var p = parseEntry(prot.text, now);
+    var warn = [], plain = text.replace(/[\u2018\u2019]/g, "'");
     function tokens(s) { var out = [], m, re = /zq(\d+)zq/gi; while ((m = re.exec(s || ''))) out.push(found[+m[1]]); return out; }
     function restore(s) { return tidy(String(s || '').replace(/zq(\d+)zq/gi, function (a, i) { return found[+i] ? found[+i].name : ''; })); }
     var st = tokens(p.sow), bt = tokens(p.boar);
     var sowName = st.filter(function (n) { return n.sow; }), boarName = bt.filter(function (n) { return n.boar; });
     p.sow = restore(p.sow);
+    // Another sow by name after the stage ("Rosie standing and Daisy in heat")
+    if (p.kind === 'heat' && tokens(p.left).some(function (n) { return n.sow && !n.boar && key(n.name) !== key(p.sow); })) p.many = true;
+    if (p.kind === 'heat' && !p.type && /\b(?:finished|done|started|stopped|is|was|began)\s+farrowing\b/i.test(plain)) p.warn = 'This sounds like a farrowing. Litters go on the Litters page.';
     if (p.kind === 'breeding') {
       if (boarName.length > 1) { p.many = true; p.boar = ''; warn.push('I heard more than one boar. Save one breeding at a time.'); }
       else p.boar = restore(p.boar);
       if (!p.many && tokens(p.rest).some(function (n) { return n.boar; })) { p.many = true; p.boar = ''; warn.push('I heard more than one boar. Save one breeding at a time.'); }
       if (/^(?:bred|bread|breed|brad|to|too)$/i.test(p.boar)) p.boar = '';
       // "118 farrowed today": a farrowing is not a breeding
-      if (/\b(?:farrowed|had\s+(?:her\s+)?(?:pigs|piglets|litter|babies)|gave\s+birth|pigged)\b/i.test(text)) {
+      if (/\b(?:farrowed|(?:finished|done|started|stopped|began)\s+farrowing|had\s+(?:her\s+)?(?:pigs|piglets|litter|babies)|gave\s+birth|pigged)\b/i.test(text)) {
         p.boar = ''; p.sow = p.sow.replace(/\s+(?:farrowed|had|pigged).*$/i, '');
         warn.push('This sounds like a farrowing. Litters go on the Litters page.');
+      }
+      // "118 wasn't bred to Hang Time": nothing to record
+      if (/(?:\b(?:not|never|ain't)|n't)\s+(?:\w+\s+){0,3}?(?:bred|breed|bread|settled?\s+to)\b/i.test(plain)) { p.boar = ''; bt = [];
+        p.sow = p.sow.replace(/(?:\s+(?:was|is|has|did|not|never|ain't|\w+n't|been|get|got))+$/i, '');
+        warn.push('It sounds like she was not bred. Pick a boar only if she was.');
+      }
+      else if (/\b(?:needs?\s+to|going\s+to|gonna|plan(?:ning)?\s+(?:to|on)|want\s+to|will|should|have\s+to|got\s*ta|supposed\s+to|remind\s+me\s+to)\s+(?:be\s+|get\s+)?(?:bred|breed|bread|breeding)\b/i.test(plain)) warn.push('This sounds like a plan. Save it once she has been bred.');
+      else if (/^\s*breed\b/i.test(plain) && p.dateKind === 'weekday' && !/last|past/i.test(p.dateWords)) warn.push('I used this past ' + titleCase(p.dateWords.replace(/^on\s+/i, '').split(' ')[0].toLowerCase()) + '. Check the date.');
+      // "118 died yesterday", "118 weaned 10 pigs": not something voice can log
+      if (!new RegExp('\\b(?:' + BRED + '|mated|covered|serviced|inseminated|ai)\\b', 'i').test(plain) && !/\ba\.?\s?i\.?'?d\b/i.test(plain)) {
+        var doing = /^(?:died|dead|sold|culled|weaned|moved|vaccinated|wormed|dewormed|treated|gave|given|gets?|got\s+(?:her|a|sick|hurt|loose|out)|is|was|has|had|needs?|lost|ate|eating|limping|lame|sick|bleeding|laid|killed|aborted|weighs?|weighed)\b/i;
+        var act = new RegExp('^(.+?)\\s+(' + doing.source.slice(1) + '.*)$', 'i');
+        if (!bt.length && doing.test(p.boar)) { p.boar = ''; warn.push('Voice can log breedings and heat only. Use the buttons below for anything else.'); }
+        else if (!p.boar && act.test(p.sow)) { p.sow = act.exec(p.sow)[1]; warn.push('Voice can log breedings and heat only. Use the buttons below for anything else.'); }
       }
       // "Hang Time bred to 118": the boar was said first
       var sowIsBoar = st.length === 1 ? st[0].boar && !st[0].sow : !st.length && knownBoarName(p.sow, names);
@@ -2089,12 +2333,21 @@ window.readLogo = function () {
       if (p.kind === 'heat' || /,|&|\band\b|\s\d/i.test(p.sow)) p.sow = '';
     }
     if (p.warn) warn.push(p.warn);
-    if (p.badDate) warn.push('“' + p.badDate + '” is not a real date. Pick the date.');
+    if (!p.many && !warn.length && leftWords(p.kind === 'heat' ? p.left : p.rest)) {
+      var shown = restore(p.kind === 'heat' ? p.left : p.rest);
+      warn.push('I left out “' + (shown.length > 60 ? shown.slice(0, 57) + '…' : shown) + '”. Check every box.');
+    }
+    if (p.dueClash) warn.push('Bred ' + niceDate(p.date) + ' makes her due ' + niceDate(plusDays(p.date, FARROW_DAYS)) + ', but I also heard ' + niceDate(p.dueClash) + '. Check the date.');
+    if (p.dateSaid && /\band\s+again\b.*(?:day|night|morning|evening|afternoon)\b/i.test(plain)) p.twoDates = true;
+    if (p.twoDates && !p.badDate) warn.push('I heard more than one date. Check the date.');
+    if (p.dateKind === 'lastweek') warn.push('For “last week” I used 7 days ago. Check the date.');
+    if (p.badDate && p.vague) warn.push('“' + p.badDate + '” could be more than one day. Pick the date.');
+    else if (p.badDate) warn.push('“' + p.badDate + '” is not a real date. Pick the date.');
     else if (p.noDue) warn.push('I did not catch the due date. Pick the date.');
-    else if (p.date && p.date > toISO(now || new Date())) warn.push(p.kind === 'heat' ? 'That date is in the future. Check it.' : 'That breeding date is in the future. Check it.');
-    else if (p.date && dayDiff(toISO(now || new Date()), p.date) > 150) warn.push('That date is ' + monthsAgo(p.date) + '. Check it.');
+    else if (p.date && p.date > toISO(now)) warn.push(p.kind === 'heat' ? 'That date is in the future. Check it.' : 'That breeding date is in the future. Check it.');
+    else if (p.date && dayDiff(toISO(now), p.date) > 150) warn.push('That date is ' + monthsAgo(p.date) + '. Check it.');
     p.sow = p.sow.slice(0, 60); if (p.boar) p.boar = p.boar.slice(0, 60);
-    return { kind: p.kind, sow: p.sow, boar: p.boar || '', type: p.type || '', date: p.date, time: p.time, part: p.part, warn: warn.join(' ') };
+    return { kind: p.kind, sow: p.sow, boar: p.boar || '', type: p.type || '', date: p.date, time: p.time, part: p.part, warn: warn.join(' '), careful: warn.length > 0, many: !!p.many, dateSaid: p.dateSaid, dueSaid: p.dueSaid };
   }
   // Names not on file yet that would otherwise be read as a date or a number, going by capital letters:
   // "Rosie bred to Twenty Two" (a boar called Twenty Two), "Sunday Girl bred to Hang Time" (a sow called Sunday Girl)
@@ -4066,6 +4319,7 @@ window.readLogo = function () {
   function setTab(t) {
     if (currentSow != null) closeSow();
     closeDrawer();
+    quietVoice();
     tab = t;
     Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) {
       var on = b.getAttribute('data-go') === (t === 'farrow' ? 'breeding' : t === 'due' ? 'heat' : t === 'vacc' ? 'jobs' : t);
@@ -4504,7 +4758,7 @@ window.readLogo = function () {
     var what = heat ? 'heat record' : 'breeding';
     $('sheetTitle').textContent = editing ? 'Edit ' + what : heardText ? 'Check this ' + what : 'New ' + what;
     $('heard').hidden = !heardText;
-    $('heard').textContent = heardText ? 'Heard: “' + heardText + '”' : '';
+    $('heard').textContent = heardText ? 'Heard: “' + heardText + (/\)$/.test(heardText) && heardText.indexOf('” (the phone') > 0 ? '' : '”') : '';
     $('heardWarn').hidden = !warn;
     $('heardWarn').textContent = warn || '';
     $('fSow').value = record ? record.sow : '';
@@ -4545,7 +4799,22 @@ window.readLogo = function () {
   }
   $('fSow').addEventListener('input', function () { $('sowNewHint').hidden = true; });
   $('fBoar').addEventListener('input', function () { $('boarNewHint').hidden = true; });
-  function closeSheet() { $('sheet').hidden = true; editing = null; }
+  // Changed to another name that is not on file either: the note comes back
+  function hintAgain(field, hint, known) {
+    $(field).addEventListener('change', function () { var v = tidy($(field).value); $(hint).hidden = !(v && !$('heard').hidden && data.breedings.length + data.heats.length + data.archived.length > 0 && !known(v)); });
+  }
+  hintAgain('fSow', 'sowNewHint', knownSow);
+  hintAgain('fBoar', 'boarNewHint', knownBoar);
+  // The date was picked by hand: warnings about the date are done with
+  function dateFixed() {
+    var w = $('heardWarn');
+    if (w.hidden) return;
+    w.textContent = w.textContent.replace(/(?:That (?:breeding )?date is |“[^”]*” is not a real date|“[^”]*” could be more than one day|I did not catch the due date|I heard more than one date|I used this past |For “last week” |Bred [^.]* makes her due )[^.]*\.(?: (?:Check it|Pick the date|Check the date)\.)?\s*/g, '').trim();
+    w.hidden = !w.textContent;
+  }
+  $('fDate').addEventListener('change', dateFixed);
+  $('fDue').addEventListener('change', dateFixed);
+  function closeSheet() { $('sheet').hidden = true; editing = null; oddSaid = ''; }
   // The date bred and the due date are always 114 days apart. Change either one and the other follows.
   function syncDue(changed) {
     if (changed === 'due') $('fDate').value = $('fDue').value ? plusDays($('fDue').value, -FARROW_DAYS) : '';
@@ -4559,7 +4828,7 @@ window.readLogo = function () {
   $('fDue').addEventListener('change', function () { syncDue('due'); });
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-day]'), function (c) {
-    c.addEventListener('click', function () { $('fDate').value = toISO(addDays(new Date(), +c.getAttribute('data-day'))); syncDue('bred'); });
+    c.addEventListener('click', function () { $('fDate').value = toISO(addDays(new Date(), +c.getAttribute('data-day'))); syncDue('bred'); dateFixed(); });
   });
   $('cancelBtn').addEventListener('click', closeSheet);
 
@@ -4585,6 +4854,7 @@ window.readLogo = function () {
   $('entryForm').addEventListener('submit', function (e) { e.preventDefault(); saveEntry(false); });
   $('heatWarnCancel').addEventListener('click', function () { $('heatWarn').hidden = true; });
   $('heatWarnOk').addEventListener('click', function () { $('heatWarn').hidden = true; saveEntry(true); });
+  var oddSaid = '';       // the odd date or repeat the person was just asked about
   // sure: the person was told that this heat takes out the sow's breeding, and wants it saved
   function saveEntry(sure) {
     var heat = sheetKind === 'heat';
@@ -4600,6 +4870,14 @@ window.readLogo = function () {
     }
     if (!date) { toast('Pick a date'); return; }
     if (!editing && sowLimitHit(sow)) return;
+    var odd = '', off = dayDiff(toISO(new Date()), date);
+    if (!editing || editing.date !== date) {
+      if (off < -1) odd = 'That date is still to come.';
+      else if (off > 730) odd = 'That date is more than 2 years ago.';
+    }
+    if (!odd && !editing && (heat ? data.heats : data.breedings).some(function (r) { return key(r.sow) === key(sow) && r.date === date && (heat ? r.type === stage && (r.time || r.part || '') === (time || part || '') : key(r.boar) === key(boar)); })) odd = 'That is already on file.';
+    var oddKey = odd + '|' + sow + '|' + date;
+    if (odd && oddSaid !== oddKey) { oddSaid = oddKey; toast(odd + ' Tap Save again if it is right.', 6000); return; }
     var lost = heat && !sure ? heatTakesOut(sow, date, stage, editing ? editing.id : '') : null;
     if (lost) {
       $('heatWarnSow').textContent = lost.sow;
@@ -4657,14 +4935,17 @@ window.readLogo = function () {
   var HINT = 'Say: “Sow 118 bred to Hang Time today” or “118 first standing this morning”';
   function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = 'status' + (cls ? ' ' + cls : ''); }
 
-  function handleText(text) {
-    text = tidy(text);
+  // first: the phone's own first guess, when another of its guesses was used
+  function handleText(said, first) {
+    var text = tidy(said);
     if (!text) return;
-    var p = understand(text, new Date());
+    var p = understand(said, new Date());
+    if (p.kind === 'none') { setStatus('OK, nothing was logged.'); return; }        // "never mind"
+    var shown = text.slice(0, 300) + (first && key(first) !== key(text) ? '” (the phone first wrote: “' + first.slice(0, 200) + '”)' : '');
     if (p.kind === 'heat') {
-      openSheet('heat', { sow: p.sow, type: p.type, date: p.date, time: p.time, part: p.part }, text.slice(0, 300), p.warn);
+      openSheet('heat', { sow: p.sow, type: p.type, date: p.date, time: p.time, part: p.part }, shown, p.warn);
     } else {
-      openSheet('breeding', { sow: p.sow, boar: p.boar, date: p.date }, text.slice(0, 300), p.warn);
+      openSheet('breeding', { sow: p.sow, boar: p.boar, date: p.date }, shown, p.warn);
     }
   }
 
@@ -4688,79 +4969,111 @@ window.readLogo = function () {
     $('micBtn').classList.remove('listening');
     $('micLabel').textContent = 'Tap to speak';
   }
-  // Of the phone's guesses, the first one that gives a sow and a boar (or a heat stage) with nothing to warn about,
-  // then the first that gives at least that much, otherwise the phone's own first guess
+  // Of the phone's guesses its own first one counts. Another is used only to repair it: the first gives no
+  // boar or stage, or a name that is not on file while the other guess has the same thing with a name that is.
+  // A first guess with anything to be careful about ("not in heat", two sows, "tomorrow") is always kept.
   function bestHeard(options) {
-    var best = '', bestScore = -1, names = knownNames();
-    function onFile(v, role) { var k = nameKey(v); return !!v && names.some(function (n) { return n[role] && nameKey(n.name) === k; }); }
-    options.forEach(function (o) {
-      var u;
-      try { u = understand(o, new Date()); } catch (e) { return; }
-      var whole = u.sow && (u.kind === 'heat' ? u.type : u.boar);
-      var score = (whole ? (u.warn ? 2 : 3) : u.sow ? 1 : 0) * 10;
-      if (onFile(u.sow, 'sow')) score += 3;
-      if (u.boar && onFile(u.boar, 'boar')) score += 3;
-      if (/^\d+(?:-\d+)?$/.test(u.sow)) score += 1;                      // a plain sow number beats One 20
-      if (u.boar && u.boar.split(' ').length > 1) score += 1;             // a two-word boar name beats a stray word
-      if (score > bestScore) { best = o; bestScore = score; }
+    var first = options[0], names = knownNames(), now = new Date(), u, best = '';
+    function onFile(v, role) { var k = nameKey(v); return !!v && (names.some(function (n) { return n[role] && nameKey(n.name) === k; }) || (role === 'sow' && knownSow(v))); }
+    try { u = understand(first, now); } catch (e) { return first; }
+    if (u.kind === 'none' || /(?:\b(?:not|never|no)\b|n['’]t\b)/i.test(first)) return first;
+    var whole = wholeEntry(u);
+    if (u.many || (u.careful && whole)) return first;
+    if (/\b(?:farrowed|weaned|died|sold|culled|moved|gave)\b/i.test(first)) return first;
+    if (whole && onFile(u.sow, 'sow') && (u.kind === 'heat' || onFile(u.boar, 'boar'))) return first;
+    options.slice(1).forEach(function (o) {
+      if (best) return;
+      var x;
+      try { x = understand(o, now); } catch (e) { return; }
+      if (!wholeEntry(x) || x.careful) return;
+      if (!whole) { if (!u.sow || key(x.sow) === key(u.sow) || !onFile(u.sow, 'sow')) best = o; return; }
+      if (x.kind !== u.kind || x.date !== u.date || x.type !== u.type) return;
+      var sameSow = key(x.sow) === key(u.sow), sameBoar = key(x.boar) === key(u.boar);
+      if (sameSow && !sameBoar && !onFile(u.boar, 'boar') && onFile(x.boar, 'boar')) best = o;
+      // "One 20" for 120; never one name for another
+      else if (sameBoar && !sameSow && !onFile(u.sow, 'sow') && /\d/.test(u.sow) && !/^\d+(?:-\d+)?$/.test(u.sow) && /^\d+(?:-\d+)?$/.test(x.sow)) best = o;
     });
-    return best;
+    return best || first;
   }
   // In the iPhone app: the iPhone's own speech recognition. It keeps listening until told to stop,
   // so it stops after a short pause once words have come in (or after 15 seconds, or on a second tap).
   var nativeVoice = null;
   function nativeListen(SRn) {
-    var alts = [], done = false, quietT = null, capT = null;
+    var alts = [], done = false, quietT = null, capT = null, endT = null, begun = Date.now(), on = false, stopping = false, wantStop = false;
     heardSoFar = '';
-    function clear() { clearTimeout(quietT); clearTimeout(capT); }
+    function clear() { clearTimeout(quietT); clearTimeout(capT); clearTimeout(endT); }
+    function micOff() { try { SRn.stop().catch(function () {}); } catch (e) {} }
+    function over() { done = true; clear(); nativeVoice = null; stopUI(); try { SRn.removeAllListeners(); } catch (e) {} }
     function finish() {
       if (done) return;
-      done = true; clear(); nativeVoice = null; stopUI();
-      try { SRn.removeAllListeners(); } catch (e) {}
+      over(); micOff();
       var s = alts.length > 1 ? bestHeard(alts) || heardSoFar : heardSoFar;
-      if (tidy(s)) { setStatus(HINT); handleText(s); }
+      if (tidy(s)) { setStatus(HINT); handleText(s, alts[0]); }
       else setStatus('Did not hear anything. Tap the microphone and try again.', 'err');
     }
     function stopNow() {
-      if (done) return;
-      clear();
-      SRn.stop().catch(function () {});
-      setTimeout(finish, 900);                                    // the last words arrive just after stopping
+      if (done || stopping) return;
+      if (!on) { wantStop = true; return; }                       // still starting: stops as soon as it is on
+      stopping = true; clear(); micOff();
+      endT = setTimeout(finish, 1500);                            // the last words arrive a moment after stopping
     }
-    nativeVoice = { stop: stopNow };
+    nativeVoice = {
+      // A second tap. A fast double tap is one tap.
+      stop: function () { if (Date.now() - begun > 600) stopNow(); },
+      // The person went on to something else: nothing opens
+      cancel: function () { if (done) return; over(); if (on) micOff(); setStatus(HINT); }
+    };
     SRn.checkPermissions().then(function (p) {
       return p && p.speechRecognition === 'granted' ? p : SRn.requestPermissions();
     }).then(function (p) {
+      if (done) return null;
       if (!p || p.speechRecognition !== 'granted') {
-        done = true; nativeVoice = null; stopUI();
-        setStatus('Microphone or speech is turned off for Sow Tracker. Turn them on in the iPhone Settings app, or type below.', 'err');
+        over();
+        setStatus(MIC_OFF, 'err');
         return null;
       }
       return SRn.removeAllListeners().then(function () {
+        if (done) return null;
         SRn.addListener('partialResults', function (d) {
           if (done) return;
-          alts = (d && d.matches ? d.matches : []).map(function (x) { return String(x || '').replace(/\s+/g, ' ').trim(); }).filter(Boolean).slice(0, 3);
-          if (!alts.length) return;
+          var got = (d && d.matches ? d.matches : []).map(function (x) { return String(x || '').replace(/\s+/g, ' ').trim(); }).filter(Boolean).slice(0, 3);
+          if (!got.length) return;
+          alts = got;
           heardSoFar = alts[0];
           setStatus(heardSoFar, 'live');
+          if (stopping) { clearTimeout(endT); endT = setTimeout(finish, 350); return; }
           clearTimeout(quietT); quietT = setTimeout(stopNow, 1800);
         });
-        SRn.addListener('listeningState', function (d) { if (d && d.status === 'stopped' && !done) setTimeout(finish, 500); });
+        // The iPhone stopped listening by itself. (After our own stop this comes at once, before the last words.)
+        SRn.addListener('listeningState', function (d) { if (d && d.status === 'stopped' && !done && !stopping && on) { stopping = true; clear(); endT = setTimeout(finish, 700); } });
         listening = true;
         $('micBtn').classList.add('listening');
         $('micLabel').textContent = 'Listening… tap to stop';
         setStatus('Listening…', 'live');
         quietT = setTimeout(stopNow, 7000);                       // nothing said at all
         capT = setTimeout(stopNow, 15000);
-        return SRn.start({ language: 'en-US', maxResults: 3, partialResults: true });
+        return SRn.start({ language: 'en-US', maxResults: 3, partialResults: true }).then(function () {
+          on = true;
+          if (done) micOff(); else if (wantStop) stopNow();
+        });
       });
-    }).catch(function () {
+    }).catch(function (e) {
       if (done) return;
-      done = true; clear(); nativeVoice = null; stopUI();
+      over();
       if (tidy(heardSoFar)) { setStatus(HINT); handleText(heardSoFar); }
+      else if (/microphone|denied|permission/i.test(String(e && e.message || e || ''))) setStatus(MIC_OFF, 'err');
       else setStatus('Voice is not working right now. Type it below instead.', 'err');
     });
   }
+  var MIC_OFF = 'Microphone or speech is turned off for Sow Tracker. Turn them on in the iPhone Settings app, or type below.';
+  // Leaving Home, opening a form or putting the phone away stops listening, so a spoken entry never lands
+  // on top of something being filled in by hand.
+  var webCancelled = false;
+  function quietVoice() {
+    if (nativeVoice) nativeVoice.cancel();
+    else if (listening && rec) { webCancelled = true; try { rec.abort(); } catch (e) {} stopUI(); setStatus(HINT); }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) quietVoice(); });
   $('micBtn').addEventListener('click', function () {
     var SRn = nativePlugin('SpeechRecognition');
     if (SRn) {
@@ -4770,8 +5083,8 @@ window.readLogo = function () {
     }
     if (listening) { try { rec.stop(); } catch (e) {} return; }
     if (!SR) { setStatus(NO_VOICE, 'err'); $('typedText').focus(); return; }
-    heardSoFar = '';
-    var failed = false;
+    heardSoFar = ''; webCancelled = false;
+    var failed = false, webFirst = '';
     try {
       rec = new SR();
       rec.lang = 'en-US';
@@ -4789,6 +5102,7 @@ window.readLogo = function () {
           for (var j = 0; j < ev.results.length - 1; j++) head += ' ' + ev.results[j][0].transcript;
           var options = [];
           for (var a = 0; a < Math.min(last.length, 3); a++) if (last[a] && last[a].transcript) options.push((head + ' ' + last[a].transcript).replace(/\s+/g, ' ').trim());
+          webFirst = s;
           s = bestHeard(options) || s;
         }
         heardSoFar = s;
@@ -4805,7 +5119,8 @@ window.readLogo = function () {
       };
       rec.onend = function () {
         stopUI();
-        if (tidy(heardSoFar)) { setStatus(HINT); handleText(heardSoFar); }
+        if (webCancelled) return;
+        if (tidy(heardSoFar)) { setStatus(HINT); handleText(heardSoFar, webFirst); }
         else if (!failed) setStatus('Did not hear anything. Tap the microphone and try again.', 'err');
       };
       rec.start();
