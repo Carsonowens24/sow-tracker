@@ -1,8 +1,9 @@
 // Sow Tracker online service: notifications, and farm accounts that keep a farm's records in step across its phones.
 //
 // What it stores for each phone: the phone's push address, its time zone, and a
-// list of DATES on which something is due. It never receives sow names, boars or
-// records. The phone itself fills in the details when the notification arrives.
+// list of DATES on which something is due. The phone itself fills in the details when the notification
+// arrives. An iPhone app sets its own reminders and says which days it has; only for days it does not have
+// yet (something the crew added while its app was closed) are the farm's reminder words sent to it.
 //
 // Once an hour it checks each phone: if today (in that phone's time zone) is on
 // its list and it is the reminder hour (8 AM) or later, it sends one silent "wake up" push. The app
@@ -28,6 +29,8 @@ function fromB64url(text) {
   const bin = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
+// Cut to a length without splitting an emoji in half
+function cutAt(t, n) { return String(t || '').slice(0, n).replace(/[\ud800-\udbff]$/, ''); }
 async function hash(text) {
   return b64url(await crypto.subtle.digest('SHA-256', enc.encode(text))).slice(0, 32);
 }
@@ -124,7 +127,7 @@ export class Store extends DurableObject {
 
   // farm: { fp, member } when the phone proved it is on a farm (its farm token was checked), else null.
   // jobs / chat: whether this phone wants a notification when someone adds a job / sends a chat message.
-  async saveSub(endpoint, dates, tz, hour, farm, jobs, chat, ip) {
+  async saveSub(endpoint, dates, tz, hour, farm, jobs, chat, ip, have) {
     const id = 'sub:' + await hash(endpoint);
     const existing = await this.ctx.storage.get(id);
     if (!existing) {
@@ -137,7 +140,10 @@ export class Store extends DurableObject {
     }
     const fp = farm ? farm.fp : '';
     if (!(await this.tagSub(id, existing ? existing.farm || '' : '', fp, farm ? farm.member : ''))) return false;
-    await this.ctx.storage.put(id, { endpoint, dates, tz, hour, farm: fp, member: farm ? farm.member : '', jobs: jobs !== false, chat: chat !== false, seen: Date.now(),
+    // The iPhone app: keep the days worked out for it by the farm, except those it has set itself
+    const words = isApns(endpoint) && have && existing && existing.farm === fp && existing.words ? existing.words : {};
+    if (isApns(endpoint)) { for (const d of have || []) delete words[d]; dates = have ? Object.keys(words).sort() : []; }
+    await this.ctx.storage.put(id, { ...(isApns(endpoint) ? { have: have || null, words } : {}), endpoint, dates, tz, hour, farm: fp, member: farm ? farm.member : '', jobs: jobs !== false, chat: chat !== false, seen: Date.now(),
       lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0, fails: 0,
       inbox: existing && existing.inbox ? existing.inbox : [] });
     return true;
@@ -169,12 +175,18 @@ export class Store extends DurableObject {
   }
   // Reminder dates worked out for each member of a farm (by any phone on the farm, with that member's own
   // notification settings), so a phone gets its reminders even when the app has not been opened lately.
-  async setFarmDates(fp, byMember) {
+  async setFarmDates(fp, byMember, wordsOf) {
     for (const id of await this.farmSubs(fp)) {
       const sub = await this.ctx.storage.get(id);
       if (!sub || !byMember[sub.member]) continue;
       const today = localNow(sub.tz).date;     // this phone's own today (the list may include yesterday for phones behind)
-      sub.dates = byMember[sub.member].filter((d) => d >= today);
+      if (isApns(sub.endpoint)) {
+        // An iPhone shows its own reminders. Only days it has not set are sent (app versions before 40 do not say which: none)
+        const words = {}, all = (wordsOf && wordsOf[sub.member]) || {};
+        if (sub.have) Object.keys(all).sort().filter((d) => d >= today && !sub.have.includes(d)).slice(0, 60).forEach((d) => { words[d] = all[d]; });
+        sub.words = words;
+        sub.dates = Object.keys(words).sort();
+      } else sub.dates = byMember[sub.member].filter((d) => d >= today);
       await this.ctx.storage.put(id, sub);
     }
   }
@@ -185,13 +197,22 @@ export class Store extends DurableObject {
   async apnsToken() {
     const env = this.env || {};
     if (!env.APNS_KEY || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return '';
-    if (this.apnsJwt && Date.now() - this.apnsJwt.at < 45 * 60000) return this.apnsJwt.token;   // Apple wants it renewed under an hour
+    // Apple wants the sign-in token renewed under an hour, but not more often than every 20 minutes. It is
+    // kept in storage too, because this object is unloaded from memory when nothing happens for a while.
+    const mark = env.APNS_KEY_ID + '|' + env.APNS_TEAM_ID + '|' + (await hash(String(env.APNS_KEY)));
+    if (!this.apnsJwt) this.apnsJwt = (await this.ctx.storage.get('apnsJwt')) || null;
+    if (this.apnsJwt && this.apnsJwt.mark === mark && Date.now() - this.apnsJwt.at < 45 * 60000) return this.apnsJwt.token;
+    if (!this.apnsMaking) this.apnsMaking = this.newApnsToken(env, mark).finally(() => { this.apnsMaking = null; });
+    return this.apnsMaking;
+  }
+  async newApnsToken(env, mark) {
     const pem = String(env.APNS_KEY).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
     const key = await crypto.subtle.importKey('pkcs8', Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
     const head = b64url(enc.encode(JSON.stringify({ alg: 'ES256', kid: env.APNS_KEY_ID })));
     const body = b64url(enc.encode(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) })));
     const sig = b64url(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(head + '.' + body)));
-    this.apnsJwt = { token: head + '.' + body + '.' + sig, at: Date.now() };
+    this.apnsJwt = { token: head + '.' + body + '.' + sig, at: Date.now(), mark };
+    await this.ctx.storage.put('apnsJwt', this.apnsJwt);
     return this.apnsJwt.token;
   }
   async pushApns(endpoint, msgs) {
@@ -199,23 +220,30 @@ export class Store extends DurableObject {
     if (!jwt) return 'nokey';
     const m = (msgs && msgs.length ? msgs[msgs.length - 1] : { kind: 'test' });
     const more = msgs && msgs.length > 1 ? msgs.length - 1 : 0;
-    const clip = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1) + '\u2026' : t; };
+    // Cut to a length without splitting an emoji in half
+    const clip = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '') + '\u2026' : t; };
     let title = 'Sow Tracker', text = 'Open the app to see what is new.';
     if (m.kind === 'chat') { title = clip(m.by || 'Farm chat', 60); text = clip(m.text, 180); }
     else if (m.kind === 'job') { title = 'New job' + (m.by ? ' from ' + clip(m.by, 40) : ''); text = clip(m.text, 160) + (m.who ? ' (for ' + clip(m.who, 40) + ')' : ''); }
     else if (m.kind === 'test') { title = 'Sow Tracker test'; text = 'Alerts from your farm are working on this phone.'; }
-    if (more) text += ' (+' + more + ' more)';
+    else if (m.kind === 'daily') { if (m.title) { title = clip(m.title, 100); text = clip(m.body, 600); } else text = 'You have reminders today. Open the app to see them.'; }
+    if (more && msgs.every((x) => x.kind === 'job')) { title = msgs.length + ' new jobs' + (msgs.every((x) => x.by === m.by) && m.by ? ' from ' + clip(m.by, 40) : ''); text = clip(msgs.map((x) => clip(x.text, 80)).join('\n'), 400); }
+    else if (more) text += ' (+' + more + ' more)';
     const res = await fetch((this.env.APNS_HOST || 'https://api.push.apple.com') + '/3/device/' + endpoint.slice(5), {
       method: 'POST',
       headers: {
         authorization: 'bearer ' + jwt, 'apns-topic': BUNDLE_ID, 'apns-push-type': 'alert', 'apns-priority': '10',
         'apns-expiration': String(Math.floor(Date.now() / 1000) + 43200), 'content-type': 'application/json'
       },
-      body: JSON.stringify({ aps: { alert: { title, body: text }, sound: 'default', 'thread-id': m.kind || 'farm' }, kind: m.kind || '' })
+      body: JSON.stringify({ aps: { alert: { title, body: text }, sound: 'default', 'thread-id': m.kind || 'farm' }, kind: m.kind || '', ...(m.open ? { open: m.open } : {}) })
     });
-    if (res.status === 403) this.apnsJwt = null;        // an expired or refused key: make a new one next time
-    if (res.status >= 400) { try { this.apnsWhy = (await res.json()).reason || ''; } catch (e) { this.apnsWhy = ''; } }
-    return res.status;
+    let why = '';
+    if (res.status >= 400) { try { why = (await res.json()).reason || ''; } catch (e) {} this.apnsWhy = why; }
+    // A refused sign-in token: make a new one for the next try (not more than once in 20 minutes)
+    if (res.status === 403 && this.apnsJwt && this.apnsJwt.token === jwt && Date.now() - this.apnsJwt.at > 20 * 60000) { this.apnsJwt = null; await this.ctx.storage.delete('apnsJwt'); }
+    // Only these mean the phone's address is no good. Anything else is about this one message or a passing problem.
+    if (res.status === 410 || (res.status === 400 && (why === 'BadDeviceToken' || why === 'DeviceTokenNotForTopic'))) return 410;
+    return res.status === 400 || res.status === 413 ? 'bad message' : res.status;
   }
   // Send one empty push (web), or a full notification (iPhone app). Returns the provider's HTTP status.
   async push(endpoint, msgs) {
@@ -246,13 +274,31 @@ export class Store extends DurableObject {
   async pushTo(id, msgs, after) {
     let sub = await this.ctx.storage.get(id);
     if (!sub) return false;
-    if (msgs && msgs.length) { msgs.forEach((m) => this.addToInbox(sub, m)); await this.ctx.storage.put(id, sub); }
+    const apns = isApns(sub.endpoint);
+    let send = msgs || [];
+    if (apns) {
+      // Messages Apple did not take earlier go along with this one
+      const late = (sub.inbox || []).filter((m) => m.wait && Date.now() - m.wait < 12 * 3600000);
+      sub.inbox = [];
+      send = late.map((m) => ({ ...m, wait: 0 })).concat(send);
+      if (!send.length) { await this.ctx.storage.put(id, sub); return false; }
+    }
+    send.forEach((m) => this.addToInbox(sub, m));
+    if (send.length) await this.ctx.storage.put(id, sub);
     let status = 0, why = '';
-    try { status = await this.push(sub.endpoint, msgs && msgs.length ? msgs : sub.inbox); } catch (e) { why = String(e && e.message || e).slice(0, 200); console.log('push failed:', why); }
+    for (let go = 0; go < 2; go++) {
+      why = '';
+      try { status = await this.push(sub.endpoint, apns ? send : msgs && msgs.length ? msgs : sub.inbox); } catch (e) { status = 0; why = String(e && e.message || e).slice(0, 200); console.log('push failed:', why); }
+      if (!apns || !(status === 0 || status === 403 || status === 429 || status >= 500)) break;
+      if (!go) await new Promise((r) => setTimeout(r, 2500));       // a passing problem at Apple: once more in a moment
+    }
     sub = await this.ctx.storage.get(id);
     if (!sub) return false;                      // turned off while the push was on its way
     sub.lastError = why;
     if (status === 'nokey') { sub.lastError = 'nokey'; await this.ctx.storage.put(id, sub); return false; }   // iPhone alerts not set up on the service yet: keep the phone, count nothing
+    if (status === 'bad message') { sub.lastError = 'apple refused the message: ' + (this.apnsWhy || '?'); sub.lastStatus = 400; sub.inbox = []; await this.ctx.storage.put(id, sub); return false; }
+    // Still not taken: kept, and sent with the next message or at the next hourly check
+    if (apns && !(status >= 200 && status < 300)) sub.inbox = send.filter((m) => m.kind !== 'test' && m.kind !== 'daily').map((m) => ({ ...m, wait: m.at || Date.now(), at: m.at || Date.now() })).slice(-20);
     sub.lastStatus = status;
     this.lastPushStatus = status;
     const ok = status >= 200 && status < 300;
@@ -346,20 +392,24 @@ export class Store extends DurableObject {
     for (;;) {
       const page = await this.ctx.storage.list(after ? { prefix: 'sub:', startAfter: after, limit: 1000 } : { prefix: 'sub:', limit: 1000 });
       if (!page.size) break;
-      const due = [];
+      const due = [], late = [];
       for (const [id, sub] of page) {
         after = id; total++;
         // Phones whose app has not checked in for a long time (or made-up ones) are dropped
         if (!sub.seen) { sub.seen = Date.now(); await this.ctx.storage.put(id, sub); }
         else if (Date.now() - sub.seen > SUB_EXPIRE) { await this.dropSub(id, sub); total--; continue; }
+        if (isApns(sub.endpoint) && (sub.inbox || []).some((m) => m.wait)) late.push(id);
         const now = localNow(sub.tz);
+        if (isApns(sub.endpoint) && !(sub.words && sub.words[now.date])) continue;     // an iPhone shows its own reminders
         if (now.hour < sub.hour || sub.lastSent === now.date || !sub.dates.includes(now.date)) continue;
-        due.push([id, now.date]);
+        due.push([id, now.date, sub.words && sub.words[now.date]]);
       }
+      for (let i = 0; i < late.length; i += PUSH_BATCH) await Promise.all(late.slice(i, i + PUSH_BATCH).map((id) => this.pushTo(id, [])));
       for (let i = 0; i < due.length; i += PUSH_BATCH) {
-        const res = await Promise.all(due.slice(i, i + PUSH_BATCH).map(([id, date]) => this.pushTo(id, [{ kind: 'daily', date }], (sub) => {
+        const res = await Promise.all(due.slice(i, i + PUSH_BATCH).map(([id, date, words]) => this.pushTo(id, [{ kind: 'daily', date, ...(words || {}) }], (sub) => {
           sub.lastSent = date;
           sub.dates = sub.dates.filter((d) => d >= date);
+          if (sub.words) delete sub.words[date];
         })));
         sent += res.filter(Boolean).length;
       }
@@ -802,7 +852,7 @@ export class Farm extends DurableObject {
       if (!old) meta.total++;
       // A job nobody has seen before, added in the last 3 days (not an old one from a phone that just joined)
       if (!old && r.kind === 'job' && !r.deleted && typeof r.text === 'string' && now - (Number(r.created) || 0) < 3 * 86400000) {
-        newJobs.push({ text: r.text.slice(0, 200), by: String(r.by || '').slice(0, 40), due: String(r.due || '').slice(0, 10), who: String(r.who || '').slice(0, 40) });
+        newJobs.push({ text: cutAt(r.text, 200), by: cutAt(r.by, 40), due: String(r.due || '').slice(0, 10), who: cutAt(r.who, 40) });
       }
       if (old && old.sv !== undefined) dels.push('x:' + pad15(old.sv) + ':' + r.id);
       r.sv = ver;
@@ -971,7 +1021,7 @@ export class Farm extends DurableObject {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
     const ids = await this.memberIds();
-    const dates = {};
+    const dates = {}, words = {};
     for (const id of ids) {
       const items = Array.isArray(lists && lists[id]) ? lists[id] : null;
       if (!items) continue;
@@ -980,8 +1030,17 @@ export class Farm extends DurableObject {
       }));
       await this.ctx.storage.put('rem:' + id, { at: Date.now(), items: clean });
       dates[id] = [...new Set(clean.map((x) => x.date))].sort().slice(0, MAX_DATES);
+      // One notification per day, in words, for iPhones that do not have that day yet
+      const day = {};
+      clean.forEach((x) => { (day[x.date] = day[x.date] || []).push(x); });
+      words[id] = {};
+      dates[id].slice(0, 130).forEach((d) => {
+        const l = day[d];
+        words[id][d] = l.length === 1 ? { title: l[0].title.slice(0, 100), body: l[0].body.slice(0, 200), open: l[0].open || '' }
+          : { title: l.length + ' reminders today', body: l.slice(0, 8).map((x) => x.title.slice(0, 60)).join('\n'), open: l.some((x) => x.open === 'report') ? 'report' : '' };
+      });
     }
-    return { dates };
+    return { dates, words };
   }
   // A member's reminders for some days (the phone asks when a daily reminder arrives)
   async remindersFor(token, days) {
@@ -1228,7 +1287,7 @@ export default {
         if (action === 'reminders') {
           const out = await farm.setReminders(String(body.token || ''), body.lists && typeof body.lists === 'object' ? body.lists : {});
           if (out.error) return reply(request, out, 403);
-          await later(store.setFarmDates(await hash('farm:' + farmId), out.dates));
+          await later(store.setFarmDates(await hash('farm:' + farmId), out.dates, out.words));
           return reply(request, { ok: true, members: Object.keys(out.dates).length });
         }
         if (action === 'today') {
@@ -1316,7 +1375,8 @@ export default {
           const who = await env.FARM.get(env.FARM.idFromName('farm:' + farmCode)).whoAmI(String(body.token));
           if (who.memberId) farmTag = { fp: await hash('farm:' + farmCode), member: who.memberId };
         }
-        const ok = await store.saveSub(endpoint, dates, tz, hour, farmTag, body.jobs !== false, body.chat !== false, request.headers.get('CF-Connecting-IP'));
+        const ok = await store.saveSub(endpoint, dates, tz, hour, farmTag, body.jobs !== false, body.chat !== false, request.headers.get('CF-Connecting-IP'),
+          Array.isArray(body.have) ? [...new Set(body.have.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0, 130) : null);
         if (ok === 'slow') return reply(request, { error: 'too many' }, 429);
         return ok ? reply(request, { ok: true, dates: dates.length }) : reply(request, { error: 'full' }, 429);
       }

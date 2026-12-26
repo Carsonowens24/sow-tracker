@@ -823,7 +823,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 39</p>
+  <p class="version" id="version">Version 40</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -4280,7 +4280,12 @@ window.readLogo = function () {
     setTimeout(function () { newDayCheck(); midnightTimer(); }, Math.min(next - n, 3600000));   // at most an hour (sleeping phones miss timers)
   }
   midnightTimer();
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) newDayCheck(); });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      newDayCheck();
+      if (NATIVE) syncPushSoon();        // notifications allowed again, another time zone, or a new day: set the reminders again
+    } else if (NATIVE && syncTimer) { clearTimeout(syncTimer); syncTimer = null; syncPush(); }   // closing right after a save: do not wait
+  });
   window.addEventListener('focus', newDayCheck);
   window.addEventListener('pageshow', newDayCheck);
   function render() {
@@ -5318,7 +5323,7 @@ window.readLogo = function () {
     return navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); });
   }
   var syncTimer;
-  function syncPushSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(syncPush, 1200); }
+  function syncPushSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(function () { syncTimer = null; syncPush(); }, 1200); }
   function syncPush() {
     if (NATIVE) return nativeReminders().then(nativePushSync);
     if (!pushReady()) return Promise.resolve();
@@ -5424,45 +5429,83 @@ window.readLogo = function () {
   });
 
   /* ---------- Reminders in the iPhone app: scheduled on the phone itself ---------- */
-  // The phone keeps the next 60 days of reminders, one notification per day at your notification time.
+  // The phone keeps the next 60 days that have something due, one notification per day at your notification time.
   // They are worked out again each time the app is opened or anything changes (including changes from the farm).
   var LOCAL_REM_KEY = KEY + '.localrem';
   function localRemOn() { try { return localStorage.getItem(LOCAL_REM_KEY) === '1'; } catch (e) { return false; } }
   function setLocalRem(on) { try { if (on) localStorage.setItem(LOCAL_REM_KEY, '1'); else localStorage.removeItem(LOCAL_REM_KEY); } catch (e) {} savePhoneSoon(); }
+  // What was already set for each of the next days, so something added after today's notification time still
+  // gets its reminder (a minute from now), once.
+  var SET_FOR_KEY = KEY + '.remset', remDays = null, remEnd = '', remFailed = false;   // remDays: the days this phone has set (null until worked out)
+  function remSet() { try { return JSON.parse(localStorage.getItem(SET_FOR_KEY) || 'null'); } catch (e) { return null; } }
   function nativeRemindersPlan() {
-    var byDay = Object.create(null), now = Date.now(), notes = [];
-    reminderList().forEach(function (x) { (byDay[x.date] = byDay[x.date] || []).push(x); });
+    var byDay = Object.create(null), now = Date.now(), notes = [], today = toISO(new Date()), more = false;
+    var was = remSet(), next = { through: plusDays(today, 14), days: {} };
+    // Farrowings first: a phone may cut a long list short
+    reminderList().map(function (x, i) { return [x, i]; }).sort(function (a, b) {
+      return (/^far\|/.test(b[0].uid || '') ? 1 : 0) - (/^far\|/.test(a[0].uid || '') ? 1 : 0) || a[1] - b[1];
+    }).forEach(function (p) { (byDay[p[0].date] = byDay[p[0].date] || []).push(p[0]); });
+    remDays = []; remEnd = '';
     Object.keys(byDay).sort().forEach(function (day) {
-      if (notes.length >= 60) return;
-      var at = fromISO(day); at.setHours(S.hour, 0, 0, 0);
-      if (at.getTime() <= now) return;
-      var items = byDay[day];
+      if (day < today) return;
+      if (notes.length >= 60) { more = true; return; }
+      var at = fromISO(day), items = byDay[day], id = Number(day.replace(/-/g, ''));
+      at.setHours(S.hour, 0, 0, 0);
+      var known = was && day <= was.through ? was.days[day] || {} : null, mark = {};
+      if (at.getTime() <= now) {
+        // Today's time has passed: only what was not set for today before is still shown
+        var soon = now + 60000;
+        items = items.filter(function (x) {
+          var u = x.uid || x.title, t = known ? known[u] : 1;
+          if (t && t <= now) { mark[u] = t; return false; }
+          if (t && t < soon) soon = Math.max(t, now + 5000);
+          return true;
+        });
+        items.forEach(function (x) { mark[x.uid || x.title] = soon; });
+        at = new Date(soon); id = id * 10 + 1;
+      } else items.forEach(function (x) { mark[x.uid || x.title] = at.getTime(); });
+      if (day <= next.through) next.days[day] = mark;
+      remDays.push(day); remEnd = day;
+      if (!items.length) return;
       notes.push({
-        id: Number(day.replace(/-/g, '')),
+        id: id,
         title: items.length === 1 ? items[0].title : plural(items.length, 'reminder') + ' today',
         body: items.length === 1 ? items[0].body || '' : items.map(function (x) { return x.title; }).join('\n'),
         schedule: { at: at, allowWhileIdle: true },
         extra: { open: items.some(function (x) { return x.open === 'report'; }) ? 'report' : '' }
       });
     });
+    if (more && notes.length) { var l = notes[notes.length - 1]; l.body = (l.body ? l.body + '\n' : '') + 'Open Sow Tracker to keep your reminders coming.'; }
+    notes.set = next;
     return notes;
   }
-  var nativeRemBusy = null;
+  var nativeRemBusy = null, remRetry = null;
   function nativeReminders() {
     var LN = nativePlugin('LocalNotifications');
-    if (!LN || stillOpening()) return Promise.resolve();
+    if (!LN || stillOpening() || holdSaves) return Promise.resolve();
     if (nativeRemBusy) return nativeRemBusy.then(nativeReminders);
+    var pending = [];
     nativeRemBusy = LN.getPending().then(function (pend) {
-      var old = (pend && pend.notifications || []).map(function (n) { return { id: n.id }; });
-      return old.length ? LN.cancel({ notifications: old }) : null;
-    }).then(function () {
-      if (!localRemOn()) return null;
-      return LN.checkPermissions().then(function (p) {
-        if (!p || p.display !== 'granted') return null;
-        var notes = nativeRemindersPlan();
+      pending = (pend && pend.notifications || []).filter(function (n) { return n.id !== 1; });
+      if (!localRemOn()) { remDays = []; return null; }
+      return LN.checkPermissions();
+    }).then(function (p) {
+      // Turned off in the iPhone's Settings: what is set stays, so it is right again when they are allowed
+      if (p && p.display !== 'granted') { remDays = []; return null; }
+      var notes = p ? nativeRemindersPlan() : [], ids = Object.create(null);
+      notes.forEach(function (n) { ids[n.id] = true; });
+      var old = pending.filter(function (n) { return !ids[n.id]; }).map(function (n) { return { id: n.id }; });
+      // A reminder with the same id is replaced, so the good ones are never all taken away first
+      return (old.length ? LN.cancel({ notifications: old }) : Promise.resolve()).then(function () {
         return notes.length ? LN.schedule({ notifications: notes }) : null;
+      }).then(function () {
+        if (p) { try { localStorage.setItem(SET_FOR_KEY, JSON.stringify(notes.set)); } catch (e) {} }
+        remFailed = false;
       });
-    }).catch(function () {}).then(function () { nativeRemBusy = null; });
+    }).catch(function () {
+      remFailed = true; remDays = [];
+      clearTimeout(remRetry); remRetry = setTimeout(syncPush, 30000);      // try again in a moment
+    }).then(function () { nativeRemBusy = null; });
     return nativeRemBusy;
   }
   function showNativeReminders() {
@@ -5478,10 +5521,11 @@ window.readLogo = function () {
       if (on) {
         $('pushNote').textContent = 'On. Reminders come at ' + hourLabel(S.hour) + ' on the day something is due, for what you picked in Notification settings.'
           + (share ? (S.jobsOn || S.chatOn ? ' New ' + (S.jobsOn && S.chatOn ? 'jobs and chat messages' : S.jobsOn ? 'jobs' : 'chat messages') + ' from your crew come right away.' : '') : '');
-        LN.getPending().then(function (pend) {
-          var n = pend && pend.notifications ? pend.notifications.length : 0;
+        nativeReminders().then(function () { return LN.getPending(); }).then(function (pend) {
+          var n = pend && pend.notifications ? pend.notifications.filter(function (x) { return x.id !== 1; }).length : 0;
           $('pushInfo').hidden = false;
-          $('pushInfo').textContent = n ? plural(n, 'reminder day') + ' set up on this phone for the next 60 days.' : 'Nothing is due in the next 60 days yet.';
+          $('pushInfo').textContent = remFailed ? 'The reminders could not be set just now. The app keeps trying.'
+            : n ? plural(n, 'reminder day') + ' set up on this phone' + (remEnd ? ', through ' + niceDate(remEnd) : '') + '.' : 'Nothing is coming due yet.';
         }).catch(function () {});
       } else if (p && p.display === 'denied') {
         $('pushNote').textContent = 'Notifications are turned off for Sow Tracker. Turn them on in the iPhone Settings app: Notifications, then Sow Tracker.';
@@ -5493,14 +5537,20 @@ window.readLogo = function () {
   function toggleNativeReminders() {
     var LN = nativePlugin('LocalNotifications');
     if (!LN) return;
-    if (localRemOn()) {
-      setLocalRem(false);
-      nativePushOff();
-      nativeReminders().then(function () { toast('Reminders turned off'); showNativeReminders(); });
-      return;
-    }
+    LN.checkPermissions().catch(function () { return null; }).then(function (p) {
+      // Off only when they are really on. When the iPhone's Settings block them, the button turns them on again.
+      if (localRemOn() && p && p.display === 'granted') {
+        setLocalRem(false);
+        nativePushOff();
+        nativeReminders().then(function () { toast('Reminders turned off'); showNativeReminders(); });
+      } else turnOnNativeReminders();
+    });
+  }
+  function turnOnNativeReminders() {
+    var LN = nativePlugin('LocalNotifications');
     LN.requestPermissions().then(function (p) {
       if (!p || p.display !== 'granted') { showNativeReminders(); return; }
+      if (!localRemOn()) { try { localStorage.setItem(SET_FOR_KEY, JSON.stringify({ through: plusDays(toISO(new Date()), 14), days: {} })); } catch (e) {} }   // today's still count
       setLocalRem(true);
       nativePushOn();
       return nativeReminders().then(function () { toast('Reminders turned on'); showNativeReminders(); });
@@ -5534,10 +5584,10 @@ window.readLogo = function () {
   }
   // Tell the service which farm this phone is on and which crew alerts it wants (no reminder dates: those are on the phone)
   function nativePushSync() {
-    if (!pushPlugin() || myEndpoint.indexOf('apns:') !== 0 || !localRemOn()) return Promise.resolve();
+    if (!pushPlugin() || myEndpoint.indexOf('apns:') !== 0 || !localRemOn() || !remDays) return Promise.resolve();
     var tz = 'America/Chicago';
     try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
-    return post('/sync', { endpoint: myEndpoint, dates: [], tz: tz, hour: S.hour, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '', jobs: S.jobsOn, chat: S.chatOn }).catch(function () {});
+    return post('/sync', { endpoint: myEndpoint, dates: [], have: remDays, tz: tz, hour: S.hour, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '', jobs: S.jobsOn, chat: S.chatOn }).catch(function () {});
   }
   (function () {
     var PN = pushPlugin();
@@ -5553,9 +5603,16 @@ window.readLogo = function () {
         nativePushSync();
       });
       PN.addListener('pushNotificationActionPerformed', function (a) {
+        setTimeout(function () {           // once the app has finished starting
         var kind = a && a.notification && a.notification.data && a.notification.data.kind;
+        var data = a && a.notification && a.notification.data || {};
         if (kind === 'chat' && typeof openChat === 'function') openChat();
-        else if (kind === 'job') { var b = document.querySelector('.nav [data-go="jobs"]'); if (b) b.click(); }
+        else if (kind === 'daily' && data.open === 'report') openReport();
+        else if (kind === 'job') {
+          if (chatOpen()) closeChat();
+          if (!$('herdSheet').hidden) $('herdClose').click();
+          closeDrawer(); var b = document.querySelector('.nav [data-go="jobs"]'); if (b) b.click(); }
+        }, 0);
       });
     } catch (e) {}
     // Apple can change a phone's address: ask for it again each time the app opens (when alerts are on)
@@ -5567,7 +5624,7 @@ window.readLogo = function () {
     try {
       LN.addListener('localNotificationActionPerformed', function (a) {
         var ex = a && a.notification && a.notification.extra;
-        if (ex && ex.open === 'report') openReport();
+        if (ex && ex.open === 'report') setTimeout(openReport, 0);
       });
     } catch (e) {}
   })();

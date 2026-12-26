@@ -168,6 +168,15 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 40 changes
+
+- **One daily reminder.** An iPhone on a farm account no longer gets a second "Open the app" alert. The iPhone tells the service which days it has set; only days it does not have yet (added by the crew while its app was closed, or past the 60 days it can hold) are sent, with the real reminder words.
+- **Big farms keep their reminders.** Nothing is planned or taken away until the records have finished opening. When a farm has more than 60 days with something due, the last reminder says to open the app to keep them coming.
+- **Added late.** Something due today that is added after the notification time is shown a minute later, once.
+- **Always up to date.** Reminders are set again each time the app comes to the front (new time zone, notifications allowed again, an earlier failure) and right away when the app is closed after a save. "Turn on reminders" never turns them off.
+- **Crew alerts are not lost.** An alert Apple does not take is tried again a moment later, with the next alert and at the hourly check. Apple's sign-in token is kept and reused. A phone is dropped only when Apple says its address is no good.
+- Several new jobs come as one alert that lists them, farrowings come first on a busy day, emoji are not cut in half, crew alerts also show while the app is open (iPhone app), and tapping a job alert closes whatever is open on top of Jobs.
+
 ## Version 39 changes
 
 - **Paying for the Farm plan** shares the sows the free plan had kept on the phone right away. A purchase made with a weak signal is kept and sent until the farm has it, without a restart. Messages stay on the screen and never say "nothing was charged" when a payment went through. Ask to Buy says it is waiting for approval.

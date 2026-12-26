@@ -2,6 +2,9 @@
   "appId": "com.sowtracker.app",
   "appName": "Sow Tracker",
   "webDir": "www",
+  "plugins": {
+    "PushNotifications": { "presentationOptions": ["banner", "list"] }
+  },
   "ios": {
     "contentInset": "never",
     "backgroundColor": "#121110"
