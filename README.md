@@ -168,6 +168,10 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 45 changes
+
+- **Dates stay on one line** in every list, on every phone size. A date in the next few months leaves the year off, and next to a wide ear tag the date sits under the words.
+
 ## Version 44 changes
 
 - **30 days to undo a deleted farm.** Deleting a farm account closes it right away, but it is kept for 30 days. The phone that deleted it shows **Bring back**; on any other phone the recovery code brings it back. After 30 days it is erased for good, backups included.

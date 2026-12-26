@@ -165,7 +165,7 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .who b { display: block; font-size: 19px; }
 .who small { color: var(--muted); font-size: 15px; }
 .when { text-align: right; font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.when b { display: block; color: var(--ink); font-size: 18px; }
+.when b { display: block; color: var(--ink); font-size: 18px; white-space: nowrap; }   /* a date never breaks in two */
 .sowhead { display: flex; align-items: center; gap: 14px; }
 .sowhead .tag { font-size: 30px; padding: 12px 16px; max-width: 55%; flex: none; }
 .sowhead p { flex: 1; }
@@ -173,6 +173,13 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 h2, h3 { overflow-wrap: anywhere; }
 .sowhead p b { display: block; color: var(--ink); font-size: 19px; }
 .row.plain { grid-template-columns: 1fr auto; }
+/* Smaller phones: a wide ear tag leaves no room beside the words, so that row's date goes under them */
+@media (max-width: 420px) {
+  .when b { font-size: 16.5px; }
+  .row:has(.tag.mid), .row:has(.tag.long) { grid-template-columns: auto minmax(0, 1fr); row-gap: 4px; }
+  .row > .tag.mid, .row > .tag.long { grid-row: span 2; }
+  .row:has(.tag.mid) .when, .row:has(.tag.long) .when { grid-column: 2; text-align: left; }
+}
 /* Small phones (iPhone SE first generation, 320px): put the date under the words */
 @media (max-width: 360px) {
   .row { grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
@@ -853,7 +860,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 44</p>
+  <p class="version" id="version">Version 45</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1401,6 +1408,11 @@ window.readLogo = function () {
     var s = WD[d.getDay()] + ', ' + MO[d.getMonth()] + ' ' + d.getDate();
     if (d.getFullYear() !== now.getFullYear()) s += ', ' + d.getFullYear();
     return s;
+  }
+  // A date in a list: the year only when it is not clear without it (more than half a year away)
+  function listDate(iso) {
+    var d = fromISO(iso), md = MO[d.getMonth()] + ' ' + d.getDate();
+    return Math.abs(dayDiff(toISO(new Date()), iso)) > 180 && d.getFullYear() !== new Date().getFullYear() ? md + ', ' + d.getFullYear() : WD[d.getDay()] + ', ' + md;
   }
   function agoText(iso) {
     var n = dayDiff(toISO(new Date()), iso);
@@ -2579,7 +2591,7 @@ window.readLogo = function () {
       when.appendChild(el('b', '', 'No heat yet'));
       when.appendChild(document.createTextNode('Day ' + -daysUntil(o.bred.date) + ' since bred'));
     } else {
-      var d = el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(o[field]));
+      var d = el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', listDate(o[field]));
       when.appendChild(d);
       when.appendChild(document.createTextNode(dueText(o[field])));
     }
@@ -2700,7 +2712,7 @@ window.readLogo = function () {
     }
     b.appendChild(who);
     var when = el('span', 'when');
-    when.appendChild(el('b', '', niceDate(r.date)));
+    when.appendChild(el('b', '', listDate(r.date)));
     when.appendChild(document.createTextNode(agoText(r.date)));
     b.appendChild(when);
     b.addEventListener('click', onTap);
@@ -3250,7 +3262,7 @@ window.readLogo = function () {
       when.appendChild(el('b', '', 'Done'));
       when.appendChild(document.createTextNode(shortDate(x.done) + (x.t.k === 'wean' && x.l.weanedCount !== '' && x.l.weanedCount != null ? ', ' + x.l.weanedCount + ' pigs' : '')));
     } else {
-      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(x.due)));
+      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', listDate(x.due)));
       when.appendChild(document.createTextNode(dueText(x.due)));
     }
     b.appendChild(when);
@@ -3676,7 +3688,7 @@ window.readLogo = function () {
     var when = el('span', 'when');
     if (j.done) { when.appendChild(el('b', '', 'Done')); when.appendChild(document.createTextNode(shortDate(j.done))); }
     else if (j.due) {
-      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(j.due)));
+      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', listDate(j.due)));
       when.appendChild(document.createTextNode(dueText(j.due)));
     } else when.appendChild(el('b', '', 'No date'));
     b.appendChild(when);
@@ -3699,7 +3711,7 @@ window.readLogo = function () {
       when.appendChild(el('b', '', 'Weaned'));
       when.appendChild(document.createTextNode(shortDate(x.done) + (x.l.weanedCount !== '' && x.l.weanedCount != null ? ', ' + x.l.weanedCount + ' pigs' : '')));
     } else {
-      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(x.due)));
+      when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', listDate(x.due)));
       when.appendChild(document.createTextNode(dueText(x.due)));
     }
     b.appendChild(when);
@@ -4347,7 +4359,7 @@ window.readLogo = function () {
     b.appendChild(who);
     var when = el('span', 'when');
     if (st.done) { when.appendChild(el('b', '', 'Given')); when.appendChild(document.createTextNode(st.done ? shortDate(st.done) : '')); }
-    else if (st.due) { when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', niceDate(st.due))); when.appendChild(document.createTextNode(dueText(st.due))); }
+    else if (st.due) { when.appendChild(el('b', left < 0 ? 'late' : left <= 1 ? 'soon' : '', listDate(st.due))); when.appendChild(document.createTextNode(dueText(st.due))); }
     else when.appendChild(el('b', '', 'Not bred'));
     b.appendChild(when);
     b.addEventListener('click', function () { openSv(v); });
