@@ -168,6 +168,13 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 48 changes
+
+- **Chat alerts fix themselves.** When an iPhone drops the website version's alert address, the app signs up again by itself. Before, alerts stopped without a word while Options still said they were on.
+- **Chat says when alerts are off.** A bar in the chat explains why this phone will not be told about new messages, with a Turn on alerts button.
+- **Who gets alerts.** Farm account shows "chat alerts off" next to anyone whose phone does not get them.
+- **Service:** a push that hits a passing problem is tried once more for the website version too.
+
 ## Version 47 changes
 
 - **New colors: white, black and orange.** Ear tags are white on black, main buttons are orange and the bar at the bottom is black. The app keeps these colors day and night, whatever the phone is set to. Records, farm logo and app name are unchanged.

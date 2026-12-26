@@ -245,6 +245,10 @@ h2, h3 { overflow-wrap: anywhere; }
 .linkish { border: 0; background: transparent; color: var(--ink); text-decoration: underline; font: inherit; min-height: 44px; }
 .chatempty { flex: 1; padding: 24px 16px; display: flex; flex-direction: column; gap: 14px; color: var(--muted); }
 .chatempty p { margin: 0; font-size: 17px; }
+.chatalerts { display: flex; flex-direction: column; gap: 8px; padding: 12px max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); border-bottom: 2px solid var(--line); }
+.chatalerts p { margin: 0; font-size: 17px; }
+.chatalerts div { display: flex; gap: 8px; }
+.chatalerts .btn { min-height: 52px; flex: 1 0 auto; padding: 0 12px; white-space: nowrap; }
 .chatbar { display: flex; gap: 8px; align-items: flex-end; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-top: 2px solid var(--line); background: var(--bg); }
 .chatbar textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 140px; resize: none; padding: 12px 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 18px; }
 .chatbar .btn { min-height: 52px; }
@@ -879,7 +883,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 47</p>
+  <p class="version" id="version">Version 48</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1166,6 +1170,10 @@ window.readLogo = function () {
   <div class="chathead">
     <button type="button" class="btn" id="chatClose">&lsaquo; Back</button>
     <div class="chattitle"><b id="chatTitle">Farm chat</b><small id="chatSub"></small></div>
+  </div>
+  <div class="chatalerts" id="chatAlerts" role="status" hidden>
+    <p id="chatAlertsText"></p>
+    <div><button type="button" class="btn go" id="chatAlertsOn">Turn on alerts</button><button type="button" class="btn" id="chatAlertsLater">Not now</button></div>
   </div>
   <div class="chatlist" id="chatList" role="log" aria-live="polite"></div>
   <div class="chatempty" id="chatNoFarm" hidden>
@@ -3226,12 +3234,12 @@ window.readLogo = function () {
   }
   // On a farm, this phone's notification settings are shared with the farm's other phones, so any of them can
   // work out this phone's reminders when something changes (even if this phone's app is not opened).
-  var PREF_FIELDS = ['name', 'hour', 'heatRem', 'farrowRem', 'lrem', 'sowVaccOn', 'reportEvery', 'jobsOn'];
+  var PREF_FIELDS = ['name', 'hour', 'heatRem', 'farrowRem', 'lrem', 'sowVaccOn', 'reportEvery', 'jobsOn', 'chatOn'];
   function sharePrefs() {
     if (!share || !share.token || !share.memberId) return;
     var id = 'pf' + String(share.memberId).toLowerCase();
     var p = data.prefs.filter(function (x) { return x.id === id; })[0];
-    var want = { member: share.memberId, notify: !!myEndpoint };
+    var want = { member: share.memberId, notify: !!myEndpoint && !pushLost };
     PREF_FIELDS.forEach(function (k) { want[k] = S[k]; });
     if (p && PREF_FIELDS.concat(['member', 'notify']).every(function (k) { return JSON.stringify(p[k]) === JSON.stringify(want[k]); })) return;
     if (!p) { p = { id: id, kind: 'prefs', created: Date.now() }; data.prefs.push(p); }
@@ -4700,7 +4708,7 @@ window.readLogo = function () {
     $('menuBackup').textContent = t ? 'Last exported ' + agoText(t).toLowerCase() + '.' : 'Not backed up yet.';
     $('menuSharing').textContent = share ? farmName() + (share.farm && share.farm.members ? ', ' + plural(share.farm.members.length, 'person').replace('persons', 'people') : '') + '.' : 'Not set up. One account for your whole crew.';
     var pushNote = NATIVE ? (localRemOn() ? 'Reminders on. Calendar.' : 'Reminders and calendar.') : 'Notifications and calendar.';
-    if (pushReady() && Notification.permission === 'granted') pushNote = 'Notifications on. Calendar.';
+    if (pushReady() && Notification.permission === 'granted' && myEndpoint) pushNote = pushLost ? 'Notifications stopped. Tap to turn them on again.' : 'Notifications on. Calendar.';
     $('menuReminders').textContent = pushNote;
     $('menuSettings').textContent = 'At ' + hourLabel(S.hour) + '. Choose what you are told about.';
     var inHerd = herdNames().filter(function (n) { return !sowOut(n); }).length;
@@ -4740,7 +4748,7 @@ window.readLogo = function () {
 
   // A new day while the app is open (or coming back to it in the morning): "Tomorrow" becomes "Today",
   // badges and reminders move on. Checked when the app comes back and at each local midnight.
-  var renderedDay = '';
+  var renderedDay = '', lastAlertCheck = Date.now();
   function newDayCheck() {
     if (renderedDay && renderedDay !== toISO(new Date())) {
       render();
@@ -4756,6 +4764,7 @@ window.readLogo = function () {
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) {
       newDayCheck();
+      if (!NATIVE && Date.now() - lastAlertCheck > 600000) { lastAlertCheck = Date.now(); syncPushSoon(); }   // the website version stays open for days: check its alerts still work
       if (NATIVE) syncPushSoon();        // notifications allowed again, another time zone, or a new day: set the reminders again
     } else if (NATIVE && syncTimer) { clearTimeout(syncTimer); syncTimer = null; syncPush(); }   // closing right after a save: do not wait
   });
@@ -5789,7 +5798,7 @@ window.readLogo = function () {
   // Address of the notification service. Left empty until the service is running.
   var PUSH_URL = 'https://sow-tracker.carsonowens24.workers.dev';
   // The time of day and how far ahead each reminder comes are in Notification settings (S).
-  var myEndpoint = '';
+  var myEndpoint = '', pushLost = false;   // pushLost: alerts were on, but this phone lost its alert address and could not get a new one
   try { myEndpoint = localStorage.getItem('sowtracker.v1.endpoint') || ''; } catch (e) {}   // known before the first farm sync
   // Running inside the App Store (iPhone) app rather than Safari. Notifications, voice and file sharing
   // there go through the phone's own systems, which are being added step by step.
@@ -5876,14 +5885,43 @@ window.readLogo = function () {
         c.put(new URL('config.json', location.href).href, new Response(JSON.stringify({ url: PUSH_URL, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '' }), json))
       ]);
     });
-    return keep.then(getSub).then(function (sub) {
+    return keep.then(getSub).then(repairSub).then(function (sub) {
       if (!sub) return;
       var dates = list.map(function (x) { return x.date; });
       var tz = 'America/Chicago';
       try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
       if (myEndpoint !== sub.endpoint) { myEndpoint = sub.endpoint; try { localStorage.setItem('sowtracker.v1.endpoint', myEndpoint); } catch (e) {} sharePrefs(); }
-      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '', jobs: S.jobsOn, chat: S.chatOn });
+      return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '', jobs: S.jobsOn, chat: S.chatOn }).then(function (r) {
+        // The push service will not take this address any more: get a new one (once each time the app is opened)
+        if (!r || !r.renew || renewed) return;
+        renewed = true;
+        return sub.unsubscribe().then(function () { return post('/off', { endpoint: sub.endpoint }).catch(function () {}); }).then(syncPush);
+      });
     }).catch(function () {});   // no signal: it will try again on the next save or open
+  }
+  // Notifications were on, but the phone has lost its alert address (an iPhone can drop it by itself): sign up again,
+  // without asking. Turning notifications off on purpose clears myEndpoint, so that is left alone.
+  var renewed = false;
+  function repairSub(sub) {
+    if (sub) { setPushLost(false); return sub; }
+    if (!myEndpoint || myEndpoint.indexOf('apns:') === 0) return null;
+    if (Notification.permission !== 'granted') { setPushLost(true); return null; }
+    return newSub().then(function (s) { setPushLost(false); return s; }, function (e) {
+      if (navigator.onLine !== false) setPushLost(true);
+      throw e;
+    });
+  }
+  function setPushLost(on) {
+    if (pushLost === on) return;
+    pushLost = on; sharePrefs(); updateMenuNotes();
+    if (chatOpen()) showChatAlerts();
+  }
+  function newSub() {
+    return fetch(PUSH_URL + '/key').then(function (r) { return r.json(); }).then(function (k) {
+      return navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(k.key) });
+      });
+    });
   }
   function keyBytes(b64) {
     var bin = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
@@ -5949,11 +5987,7 @@ window.readLogo = function () {
           $('pushNote').textContent = 'Notifications are blocked. Allow them in the iPhone Settings app: Notifications, then Sow Tracker.';
           return;
         }
-        return fetch(PUSH_URL + '/key').then(function (r) { return r.json(); }).then(function (k) {
-          return navigator.serviceWorker.ready.then(function (reg) {
-            return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(k.key) });
-          });
-        }).then(syncPush).then(function () { toast('Notifications turned on'); showPushState(); });
+        return newSub().then(syncPush).then(function () { toast('Notifications turned on'); showPushState(); });
       });
     }).catch(function () {
       $('pushNote').textContent = 'Could not turn on notifications. Check your connection and try again.';
@@ -6799,6 +6833,11 @@ window.readLogo = function () {
     farm: 'Farm plan: unlimited sows and phones for the whole crew.',
     free: 'Free plan.'
   };
+  // This person's phone has said it does not get chat alerts (unknown until their app has been opened: nothing is shown)
+  function noAlerts(id) {
+    var p = data.prefs.filter(function (x) { return x.member === id; })[0];
+    return !!p && (p.notify === false || p.chatOn === false);
+  }
   function showShareState() {
     var box = $('shareBox');
     if (!PUSH_URL) { box.hidden = true; return; }
@@ -6844,7 +6883,7 @@ window.readLogo = function () {
       b.type = 'button';
       var who = el('span', 'who');
       who.appendChild(el('b', '', m.name + (me ? ' (you)' : '')));
-      who.appendChild(el('small', '', (m.role === 'owner' ? 'Owner' : 'Crew') + (m.lastSeen && !me ? ' · last used ' + agoShort(m.lastSeen) : '')));
+      who.appendChild(el('small', '', (m.role === 'owner' ? 'Owner' : 'Crew') + (m.lastSeen && !me ? ' · last used ' + agoShort(m.lastSeen) : '') + (noAlerts(m.id) ? ' · chat alerts off' : '')));
       b.appendChild(who);
       b.appendChild(el('span', 'when', ''));
       if (owner && !me) b.addEventListener('click', function () { openMember(m); });
@@ -7854,6 +7893,7 @@ window.readLogo = function () {
     chat.lastRead = Math.max(chat.lastRead || 0, lastAt());
     saveChat(); showChatBadge();
     renderChat(true);
+    showChatAlerts();
     fetchChat();
     clearInterval(chatTimer);
     chatTimer = setInterval(function () { if (!document.hidden && chatOpen()) fetchChat(); }, 4000);
@@ -7864,6 +7904,56 @@ window.readLogo = function () {
     chat.lastRead = Math.max(chat.lastRead || 0, lastAt());
     saveChat(); showChatBadge();
   }
+  // A bar in the chat when this phone will not be told about new messages, with a button to put it right
+  var ALERTS_LATER = KEY + '.chatalerts';
+  function alertState() {
+    if (NATIVE) {
+      var LN = nativePlugin('LocalNotifications');
+      if (!LN || !pushPlugin()) return Promise.resolve('');
+      return LN.checkPermissions().then(function (p) {
+        return p && p.display === 'denied' ? 'blocked' : !localRemOn() || !p || p.display !== 'granted' ? 'off' : S.chatOn ? '' : 'muted';
+      });
+    }
+    if (!pushReady()) return Promise.resolve('home');
+    if (Notification.permission === 'denied') return Promise.resolve('blocked');
+    return getSub().then(function (sub) { return !sub || Notification.permission !== 'granted' ? 'off' : S.chatOn ? '' : 'muted'; });
+  }
+  function showChatAlerts() {
+    var later = 0; try { later = Number(localStorage.getItem(ALERTS_LATER)) || 0; } catch (e) {}
+    if (!share || !share.token || Date.now() < later) { $('chatAlerts').hidden = true; return; }
+    alertState().then(function (s) {
+      $('chatAlerts').hidden = !s;
+      if (!s) return;
+      $('chatAlertsText').textContent = s === 'blocked' ? 'Alerts are blocked on this phone, so it will not tell you about new messages. Open the Settings app, tap Notifications, then Sow Tracker, and allow them.'
+        : s === 'home' ? 'To get alerts for new messages, open Sow Tracker from its Home Screen icon.'
+        : s === 'muted' ? 'Chat alerts are switched off on this phone.'
+        : 'Alerts are off on this phone, so it will not tell you about new messages.';
+      $('chatAlertsOn').hidden = s === 'blocked' || s === 'home';
+    }).catch(function () { $('chatAlerts').hidden = true; });
+  }
+  $('chatAlertsLater').addEventListener('click', function () {
+    try { localStorage.setItem(ALERTS_LATER, String(Date.now() + 7 * 86400000)); } catch (e) {}
+    $('chatAlerts').hidden = true;
+  });
+  $('chatAlertsOn').addEventListener('click', function () {
+    var btn = $('chatAlertsOn');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    // The iPhone only shows its question right after a tap, so ask first
+    var LN = NATIVE ? nativePlugin('LocalNotifications') : null;
+    (NATIVE ? LN.requestPermissions().then(function (p) { return p && p.display === 'granted'; })
+      : Notification.requestPermission().then(function (p) { return p === 'granted'; })).then(function (ok) {
+      if (!ok) return;
+      if (!S.chatOn) { S.chatOn = true; saveSettings(); }
+      if (NATIVE) { if (!localRemOn() || myEndpoint.indexOf('apns:') !== 0) turnOnNativeReminders(); else syncPush(); return true; }
+      return getSub().then(function (sub) { return sub || newSub(); }).then(syncPush).then(function () { setPushLost(false); return true; });
+    }).then(function (ok) {
+      if (ok) toast('Alerts are on. This phone will tell you about new messages.');
+    }).catch(function () { toast('Could not turn on alerts. Check your connection and try again.'); }).then(function () {
+      btn.disabled = false;
+      setTimeout(showChatAlerts, 600);
+    });
+  });
   $('chatBtn').addEventListener('click', openChat);
   $('chatClose').addEventListener('click', closeChat);
   $('chatSetup').addEventListener('click', function () { closeChat(); openDrawer(); showPanel('sharing'); });

@@ -154,8 +154,10 @@ export class Store extends DurableObject {
     const count = (await this.ctx.storage.get('subCount')) || 1;
     await this.ctx.storage.put('subCount', Math.max(0, count - 1));
   }
+  async isDead(endpoint) { return !!(await this.ctx.storage.get('dead:' + await hash(endpoint))); }
   async removeSub(endpoint) {
     const id = 'sub:' + await hash(endpoint);
+    await this.ctx.storage.delete('dead:' + id.slice(4));
     const sub = await this.ctx.storage.get(id);
     if (sub) await this.dropSub(id, sub);
   }
@@ -289,8 +291,8 @@ export class Store extends DurableObject {
     for (let go = 0; go < 2; go++) {
       why = '';
       try { status = await this.push(sub.endpoint, apns ? send : msgs && msgs.length ? msgs : sub.inbox); } catch (e) { status = 0; why = String(e && e.message || e).slice(0, 200); console.log('push failed:', why); }
-      if (!apns || !(status === 0 || status === 403 || status === 429 || status >= 500)) break;
-      if (!go) await new Promise((r) => setTimeout(r, 2500));       // a passing problem at Apple: once more in a moment
+      if (!(status === 0 || (apns && status === 403) || status === 429 || status >= 500)) break;
+      if (!go) await new Promise((r) => setTimeout(r, 2500));       // a passing problem at the push service: once more in a moment
     }
     sub = await this.ctx.storage.get(id);
     if (!sub) return false;                      // turned off while the push was on its way
@@ -306,6 +308,8 @@ export class Store extends DurableObject {
     if (isApns(sub.endpoint) && status === 403) { sub.lastError = 'apple refused the push key: ' + (this.apnsWhy || '?'); await this.ctx.storage.put(id, sub); return false; }
     if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
       await this.dropSub(id, sub);
+      // The website version keeps handing in the address it has: remember that this one is dead, so the app is told to get a new one
+      if (!apns && [400, 404, 410].includes(status)) await this.ctx.storage.put('dead:' + id.slice(4), Date.now());
       return false;
     }
     sub.fails = ok ? 0 : (sub.fails || 0) + 1;
@@ -1525,7 +1529,7 @@ export default {
         const ok = await store.saveSub(endpoint, dates, tz, hour, farmTag, body.jobs !== false, body.chat !== false, request.headers.get('CF-Connecting-IP'),
           Array.isArray(body.have) ? [...new Set(body.have.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0, 130) : null);
         if (ok === 'slow') return reply(request, { error: 'too many' }, 429);
-        return ok ? reply(request, { ok: true, dates: dates.length }) : reply(request, { error: 'full' }, 429);
+        return ok ? reply(request, { ok: true, dates: dates.length, ...(!isApns(endpoint) && await store.isDead(endpoint) ? { renew: true } : {}) }) : reply(request, { error: 'full' }, 429);
       }
       if (url.pathname === '/test') {
         const status = await store.test(endpoint);
