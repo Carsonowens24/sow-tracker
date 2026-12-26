@@ -168,6 +168,18 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 38 changes
+
+- **Heat on a bred sow.** Logging a heat that would take a sow off Farrowing now asks first: it says the heat takes out her breeding, with **Go back** and **Log the heat anyway**. The breeding record stays, and deleting the heat puts her back.
+- **iPhone storage.** If iOS clears the app's browser storage, the app's own file is never written over before it has been read. Records, the farm login, settings and reminders all come back. This also works for very large farms.
+- **Wrong clock.** An entry made while a phone's clock was wrong no longer stays on that phone.
+- **Spreadsheets.** Entries restored from a spreadsheet stay after a later delete or restore. More ways of writing a date are read, and the app says when a date could not be read.
+- **Farrowing archives.** A sow no longer drops off Farrowing when an archive is brought back while another phone edits her.
+- **Recovery code.** If the signal is lost while a recovery code is used, the same code can be entered again (until the new phone first syncs, one day at most). A new owner's code is sent until their phone has it.
+- **Free plan.** Entries the farm account could not take are remembered one by one and shared as soon as the farm upgrades.
+- **Weak signal.** Large uploads and downloads carry on where they stopped, and one lost request no longer blocks syncing.
+- **Screens.** Bigger typing boxes; Females fits on New litter.
+
 ## Version 37 changes
 
 - **Old delete markers are cleared out.** When something is deleted, the app keeps a small marker so other phones delete it too. Markers more than a year old are now cleared from the phone and the farm account. A phone that has not synced for over a year catches up fully and drops records that were deleted elsewhere. Entries it has not shared yet stay.

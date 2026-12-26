@@ -513,9 +513,10 @@ export class Farm extends DurableObject {
     const { member, token } = await this.addMember([], ownerName, 'owner');
     return { token, memberId: member.id };
   }
-  async join(name, enforce, device) {
+  async join(name, enforce, device, invite) {
     const meta = await this.meta();
     if (!meta) return { error: 'no farm' };
+    if (invite !== meta.invite) return { error: 'bad invite' };   // an old code left in the lookup never lets anyone in
     let list = await this.members();
     // The same phone joining again (after the app lost its farm details) replaces its old entry instead of adding a second one
     if (device) list = list.filter((m) => !(m.role !== 'owner' && m.deviceHash === device));
@@ -550,15 +551,21 @@ export class Farm extends DurableObject {
   }
   async recover(recoveryHash, name) {
     const meta = await this.meta();
-    if (!meta || meta.recoveryHash !== recoveryHash) return { error: 'bad recovery' };
+    // The code just used keeps working for a day, until the new owner phone first syncs: if the answer never
+    // reached that phone (lost signal), the owner can enter the same code again instead of being locked out.
+    const used = meta && meta.usedRecovery;
+    const again = !!used && used.hash === recoveryHash && Date.now() < used.until;
+    if (!meta || (meta.recoveryHash !== recoveryHash && !again)) return { error: 'bad recovery' };
     // The recovery code is the owner's: the old owner phone is replaced (it is usually the lost phone)
     const list = (await this.members()).filter((m) => m.role !== 'owner');
     const { member, token } = await this.addMember(list, name, 'owner');
     // A recovery code works once: the new owner phone gets a new one to write down
     const rec = await this.newRecovery(meta);
     delete meta.pendingRecovery;
+    meta.usedRecovery = { hash: recoveryHash, until: again ? used.until : Date.now() + 86400000 };
     await this.ctx.storage.put('meta', meta);
-    return { token, memberId: member.id, ...rec };
+    // Only a code nobody ever received is dropped now; the used one goes at the new owner's first sync
+    return { token, memberId: member.id, recovery: rec.recovery, recoveryHash: rec.recoveryHash, oldRecoveryHash: again ? rec.oldRecoveryHash : '' };
   }
   // Owner-only changes. Returns what the Worker needs to update its lookups.
   async admin(token, action, target, value) {
@@ -587,6 +594,7 @@ export class Farm extends DurableObject {
       // The old owner's recovery code stops working; the new owner gets their own at their next sync
       const rec = await this.newRecovery(meta);
       meta.pendingRecovery = { member: target, code: rec.recovery };
+      delete meta.usedRecovery;
       out.oldRecoveryHash = rec.oldRecoveryHash; out.recoveryHash = rec.recoveryHash;
     } else if (action === 'newInvite') {
       out.oldInvite = meta.invite;
@@ -595,7 +603,7 @@ export class Farm extends DurableObject {
       meta.legacyOpen = false;
     } else if (action === 'newRecovery') {
       const rec = await this.newRecovery(meta);
-      delete meta.pendingRecovery;
+      delete meta.pendingRecovery; delete meta.usedRecovery;
       out.recovery = rec.recovery; out.oldRecoveryHash = rec.oldRecoveryHash; out.recoveryHash = rec.recoveryHash;
     } else if (action === 'rename') {
       meta.name = cleanName(value, 60) || meta.name;
@@ -714,7 +722,7 @@ export class Farm extends DurableObject {
   async takeRecords(meta, records, enforce, ver0) {
     const now = Date.now();
     const refused = { future: 0, bad: 0, full: 0, limited: 0, old: 0 };
-    const newJobs = [];
+    const newJobs = [], heldIds = [];     // heldIds: records not taken (free plan limit, farm full); the phone keeps and re-sends them
     const byId = new Map();
     for (const raw of records || []) {
       const r = cleanRecord(raw, now);
@@ -742,13 +750,13 @@ export class Farm extends DurableObject {
       if (limitSows) {
         const n = String(sowOf(r) || '').toLowerCase().trim();
         if (n && !names.has(n)) {
-          if (names.size >= FREE_SOWS) { refused.limited++; continue; }
+          if (names.size >= FREE_SOWS) { refused.limited++; heldIds.push(r.id); continue; }
           names.add(n);
         }
       }
       const liveUp = (r.deleted ? 0 : 1) - (old && !old.deleted ? 1 : 0);
-      if (!old && meta.total >= MAX_STORED) { refused.full++; continue; }
-      if (liveUp > 0 && meta.live >= MAX_LIVE) { refused.full++; continue; }
+      if (!old && meta.total >= MAX_STORED) { refused.full++; heldIds.push(r.id); continue; }
+      if (liveUp > 0 && meta.live >= MAX_LIVE) { refused.full++; heldIds.push(r.id); continue; }
       meta.live += liveUp;
       if (!old) meta.total++;
       // A job nobody has seen before, added in the last 3 days (not an old one from a phone that just joined)
@@ -767,7 +775,7 @@ export class Farm extends DurableObject {
       meta.ver = ver;
     }
     await this.ctx.storage.put('meta', meta);
-    return { taken, refused, newJobs };
+    return { taken, refused, newJobs, heldIds };
   }
   // What a phone is missing, one page at a time. cursor: where the last page stopped
   // ('X|<log key>' for changes since ver, 'F|<ver>|<record key>' for everything).
@@ -819,8 +827,15 @@ export class Farm extends DurableObject {
     await this.readyMeta(meta);
     const farm = await this.info(me, enforce);
     if (meta.pendingRecovery && meta.pendingRecovery.member === me.id && me.role === 'owner') {
-      farm.recovery = meta.pendingRecovery.code;            // shown once on the new owner's phone
-      delete meta.pendingRecovery;
+      // Shown on the new owner's phone: sent at each sync until that phone says it arrived (older app versions: once)
+      if (!body.recGot) farm.recovery = meta.pendingRecovery.code;
+      if (body.recGot || !body.rec) { delete meta.pendingRecovery; await this.ctx.storage.put('meta', meta); }
+    }
+    // The new owner phone is in: the recovery code it used is finished
+    let dropRec = '';
+    if (meta.usedRecovery && me.role === 'owner') {
+      dropRec = meta.usedRecovery.hash;
+      delete meta.usedRecovery;
       await this.ctx.storage.put('meta', meta);
     }
     const ver = Number(body.ver) || 0;
@@ -829,7 +844,7 @@ export class Farm extends DurableObject {
     const got = records ? await this.takeRecords(meta, records, enforce, ver) : { taken: 0, refused: { future: 0, bad: 0, full: 0, limited: 0, old: 0 }, newJobs: [] };
     // The day's backup is taken once the phone has sent all its pieces, not halfway through
     if (!body.upMore) await this.dailyBackup(meta);
-    const base = { now: Date.now(), farm, newJobs: got.newJobs, members: farm.members.map((m) => m.id), taken: got.taken, refused: got.refused,
+    const base = { ...(dropRec ? { dropRec } : {}), ...(got.heldIds && got.heldIds.length ? { heldIds: got.heldIds } : {}), now: Date.now(), farm, newJobs: got.newJobs, members: farm.members.map((m) => m.id), taken: got.taken, refused: got.refused,
       limited: got.refused.limited > 0, counts: { live: meta.live, max: MAX_LIVE } };
     if (body.v !== 2) {
       // Old app version: everything, in one reply
@@ -1065,7 +1080,7 @@ export default {
           const farmId = code ? await store.getIndex('inv:' + code) : null;
           if (!farmId) { noteTry(request); return reply(request, { error: 'bad invite' }, 404); }
           const device = typeof body.device === 'string' && /^[a-z0-9]{16,40}$/i.test(body.device) ? await hash('dev:' + farmId + ':' + body.device) : '';
-          const out = await farmOf(farmId).join(name, enforce, device);
+          const out = await farmOf(farmId).join(name, enforce, device, code);
           return out.error ? reply(request, out, out.error === 'upgrade' ? 402 : 404) : reply(request, { ok: true, farmId, ...out });
         }
         if (action === 'recover') {
@@ -1075,8 +1090,7 @@ export default {
           if (!farmId) { noteTry(request); return reply(request, { error: 'bad recovery' }, 404); }
           const out = await farmOf(farmId).recover(rh, name);
           if (out.error) { noteTry(request); return reply(request, out, 404); }
-          // The used code stops working; the new one leads to the farm
-          await store.delIndex('rec:' + out.oldRecoveryHash);
+          if (out.oldRecoveryHash) await store.delIndex('rec:' + out.oldRecoveryHash);
           await store.setIndex('rec:' + out.recoveryHash, farmId);
           return reply(request, { ok: true, farmId, token: out.token, memberId: out.memberId, recovery: out.recovery });
         }
@@ -1094,8 +1108,9 @@ export default {
         const farm = farmOf(farmId);
         if (action === 'sync') {
           const records = Array.isArray(body.records) ? body.records.slice(0, body.v === 2 ? MAX_UPLOAD : MAX_RECORDS) : null;
-          const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records, upMore: body.upMore === true }, enforce);
+          const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records, upMore: body.upMore === true, rec: body.rec === 1, recGot: body.recGot === true }, enforce);
           if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
+          if (out.dropRec) { await store.delIndex('rec:' + out.dropRec); delete out.dropRec; }
           await jobNotices(out, farmId, body);
           return reply(request, { ok: true, ...out });
         }
