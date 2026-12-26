@@ -168,6 +168,14 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 39 changes
+
+- **Paying for the Farm plan** shares the sows the free plan had kept on the phone right away. A purchase made with a weak signal is kept and sent until the farm has it, without a restart. Messages stay on the screen and never say "nothing was charged" when a payment went through. Ask to Buy says it is waiting for approval.
+- **Refunds and old payments.** Each payment is kept on its own line, so a refund of an old month, an old subscription ending or a test purchase never switches off a plan that is paid up. Apple's extra days while a payment is retried are honored.
+- **Starting a new farm.** Deleting a farm lets go of its subscription, and the person who pays can move the plan to another farm (Restore purchases, then Move my plan to this farm). One payment covers one farm at a time. Deleting, leaving or handing over a farm warns that the charges go on until cancelled.
+- **Free plan** counts sows the same way on the phone and the service: sows still in the herd. Selling, deleting or renaming a sow makes room for another. A crew phone that was on the farm before can come back.
+- **Prices** always come from the App Store in the buyer's own money.
+
 ## Version 38 changes
 
 - **Heat on a bred sow.** Logging a heat that would take a sow off Farrowing now asks first: it says the heat takes out her breeding, with **Go back** and **Log the heat anyway**. The breeding record stays, and deleting the heat puts her back.

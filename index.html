@@ -694,6 +694,7 @@ window.readLogo = function () {
           <button type="button" class="btn wide go" id="buyMonthly">Farm plan: monthly</button>
           <button type="button" class="btn wide go" id="buyYearly">Farm plan: yearly</button>
           <button type="button" class="btn wide" id="restoreBuy">Restore purchases</button>
+          <button type="button" class="btn wide" id="moveBuy" hidden>Move my plan to this farm</button>
           <button type="button" class="btn wide" id="manageBuy" hidden>Manage subscription</button>
           <p class="hint" id="buyNote"></p>
           <p class="hint" id="buyTerms">The Farm plan is an auto-renewing subscription for your whole farm: unlimited sows and phones. Payment is charged to your Apple Account. It renews automatically unless you turn it off at least 24 hours before the end of the current period. Manage or cancel it anytime in your Apple Account settings. <a href="https://carsonowens24.github.io/sow-tracker/terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="https://carsonowens24.github.io/sow-tracker/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
@@ -822,7 +823,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 38</p>
+  <p class="version" id="version">Version 39</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -5849,6 +5850,11 @@ window.readLogo = function () {
           share.recGot = true;
           delete last.farm.recovery;
         } else share.recGot = false;
+        // The plan ran out or was refunded: say so once, and keep a note on the Farm account page
+        if (share.farm && share.farm.plan === 'farm' && last.farm.plan === 'free') {
+          share.planEnded = Date.now(); buyMsg = '';
+          toast('The Farm plan has ended. All your records are kept.' + (last.farm.enforce ? ' New sows and phones need the Farm plan.' : ''), 9000);
+        } else if (last.farm.plan !== 'free') share.planEnded = 0;
         share.farm = last.farm; farmLogoCheck();
       }
       var sentOk = !!res && !chunks.length;
@@ -5977,7 +5983,7 @@ window.readLogo = function () {
   };
   var FARM_PLAN_PRICE = FARM_PLAN.monthly.price + ' or ' + FARM_PLAN.yearly.price + ' (two months free)';
   // In the iPhone app the plan is bought through the App Store (Apple does not allow pointing to another way to pay)
-  function planPitch(lead) { return NATIVE ? (buyPlugin() ? ' The owner can get the Farm plan in Options, Farm account.' : '') : ' ' + lead + FARM_PLAN_PRICE + '.'; }
+  function planPitch(lead) { return NATIVE ? (buyPlugin() && !isOwner() ? ' The owner can get the Farm plan in Options, Farm account.' : '') : ' ' + lead + FARM_PLAN_PRICE + '.'; }
 
   /* ---------- Buying the Farm plan in the iPhone app (App Store subscription) ---------- */
   // The purchase carries a code made from the farm's id, so it counts for this farm only. The online service
@@ -5991,87 +5997,172 @@ window.readLogo = function () {
       return x.slice(0, 8) + '-' + x.slice(8, 12) + '-' + x.slice(12, 16) + '-' + x.slice(16, 20) + '-' + x.slice(20);
     });
   }
-  var buyPrices = null, buyBusy = false;
-  function sendPlan(jws) {
+  var buyPrices = null, buyPriceAt = 0, buyBusy = false;
+  var buyMsg = '';         // what happened with the last purchase: stays on the screen until the next tap
+  var moveJws = '';        // a plan on another farm that this person can move here
+  function sayBuy(t) { buyMsg = t; $('buyNote').textContent = t; }
+  // A purchase the service has not confirmed yet is kept on the phone and sent again until it has
+  var BUY_KEY = KEY + '.buy', PAYER_KEY = KEY + '.payer';
+  function unsentBuy() { try { var b = JSON.parse(localStorage.getItem(BUY_KEY) || 'null'); return b && share && b.farm === share.code ? b.jws : ''; } catch (e) { return ''; } }
+  function keepBuy(jws) { try { if (jws) localStorage.setItem(BUY_KEY, JSON.stringify({ farm: share.code, jws: jws })); else localStorage.removeItem(BUY_KEY); } catch (e) {} savePhoneSoon(); }
+  function isPayer() { try { return !!share && localStorage.getItem(PAYER_KEY) === share.code; } catch (e) { return false; } }
+  function setPayer(on) { try { if (on) localStorage.setItem(PAYER_KEY, share.code); else if (isPayer()) localStorage.removeItem(PAYER_KEY); } catch (e) {} savePhoneSoon(); }
+  // Gives the service's answer. Fails when the service could not be reached or had trouble (the purchase is kept and sent again).
+  function sendPlan(jws, move) {
     if (!share || !share.token || !jws) return Promise.resolve(null);
-    return post('/farm/plan', { farmId: share.code, token: share.token, jws: jws }).then(function (r) {
-      if (r && r.ok && share && share.farm) { share.farm.plan = r.plan; share.farm.planUntil = r.planUntil; share.farm.planProduct = r.planProduct || share.farm.planProduct; saveShare(); showShareState(); if (heldReady()) syncShare(); }   // paid: the sows the free plan kept on this phone go up now
+    var code = share.code;
+    if (!move) keepBuy(jws);
+    return post('/farm/plan', { farmId: code, token: share.token, jws: jws, move: !!move }).then(function (r) {
+      if (!share || share.code !== code) return r;
+      if (!r || (!r.ok && ['other farm', 'bad purchase', 'not member', 'owner only'].indexOf(r.error) === -1)) throw new Error('service');
+      keepBuy('');
+      if (r.ok && share.farm) {
+        setPayer(true);
+        share.farm.plan = r.plan; share.farm.planUntil = r.planUntil; share.farm.planProduct = r.planProduct || share.farm.planProduct;
+        if (r.plan !== 'free') share.planEnded = 0;
+        saveShare(); showShareState();
+        if (heldReady()) syncShare();        // paid: the sows the free plan kept on this phone go up now
+      }
       return r;
     });
   }
-  // This phone's own Farm plan purchases for this farm, sent to the service (on open, and after Restore)
+  function myPlans(NP) {
+    return NP.getPurchases({ onlyCurrentEntitlements: true }).then(function (res) {
+      return (res && res.purchases || []).filter(function (t) {
+        return (t.productIdentifier === FARM_PLAN.monthly.id || t.productIdentifier === FARM_PLAN.yearly.id) && t.jwsRepresentation;
+      });
+    });
+  }
+  // This phone's own Farm plan purchases, sent to the service (on open, on coming back to the app, and after Restore)
+  var lastPlanJws = '', lastPlanCheck = 0;
   function checkPlanPurchases(tell) {
     var NP = buyPlugin();
     if (!NP || !share || !share.token) return Promise.resolve(0);
-    return farmAccountToken(share.code).then(function (tok) {
-      return NP.getPurchases({ onlyCurrentEntitlements: true }).then(function (res) {
-        var mine = (res && res.purchases || []).filter(function (t) {
-          return (t.productIdentifier === FARM_PLAN.monthly.id || t.productIdentifier === FARM_PLAN.yearly.id) && t.jwsRepresentation;
-        });
+    lastPlanCheck = Date.now();
+    var code = share.code;
+    return farmAccountToken(code).then(function (tok) {
+      return myPlans(NP).then(function (mine) {
+        if (!share || share.code !== code) return 0;
         var forFarm = mine.filter(function (t) { return !t.appAccountToken || String(t.appAccountToken).toLowerCase() === tok; });
-        return forFarm.reduce(function (p, t) { return p.then(function () { return sendPlan(t.jwsRepresentation); }); }, Promise.resolve()).then(function () {
-          if (tell) toast(forFarm.length ? 'Your Farm plan is restored.' : mine.length ? 'Your Farm plan belongs to another farm.' : 'No Farm plan found for this Apple Account.');
-          return forFarm.length;
+        var list = forFarm.length ? forFarm : tell ? mine.slice(0, 1) : [];
+        if (!tell) {
+          var left = unsentBuy();
+          list = list.filter(function (t) { return t.jwsRepresentation !== lastPlanJws || !share.farm || share.farm.plan === 'free'; }).map(function (t) { return t.jwsRepresentation; });
+          if (left && list.indexOf(left) === -1) list.push(left);
+        } else list = list.map(function (t) { return t.jwsRepresentation; });
+        if (!mine.length) setPayer(false);
+        var answers = [];
+        return list.reduce(function (p, j) { return p.then(function () { return sendPlan(j).then(function (r) { answers.push(r); if (r && r.ok) lastPlanJws = j; }); }); }, Promise.resolve()).then(function () {
+          var good = answers.filter(function (r) { return r && r.ok && r.plan !== 'free'; }).length;
+          if (tell) {
+            moveJws = !good && answers.some(function (r) { return r && r.error === 'other farm'; }) && isOwner() ? list[0] : '';
+            sayBuy(good ? 'Your Farm plan is on for this farm.' : !mine.length ? 'No Farm plan was found for this Apple Account.'
+              : moveJws ? 'Your Farm plan is on another farm. You can move it to this one. The other farm goes back to the free plan.'
+              : answers.some(function (r) { return r && r.ok; }) ? 'That Farm plan has run out or was refunded.' : 'Your Farm plan belongs to another farm.');
+          }
+          return good;
         });
       });
-    }).catch(function () { if (tell) toast('Could not check your purchases. Try again when you have a signal.'); return 0; });
+    }).catch(function () { if (tell) sayBuy('Could not check your purchases. Try again when you have a signal.'); return 0; });
+  }
+  // Coming back to the app or getting a signal: pick up a purchase that was approved, renewed or not sent yet
+  function planCheckSoon() {
+    if (!buyPlugin() || !share || !share.token || document.hidden) return;
+    var f = share.farm, due = unsentBuy() || !f || f.plan === 'free' || (f.planUntil && f.planUntil < Date.now() + 86400000);
+    if (Date.now() - lastPlanCheck > (due ? 20000 : 6 * 3600000)) checkPlanPurchases(false);
   }
   function showPlanBuy() {
     var box = $('planBuy'), NP = buyPlugin(), f = share && share.farm;
     if (!NP || !f || !share.token) { box.hidden = true; return; }
     var paid = f.plan === 'farm' || f.plan === 'founder', owner = f.role === 'owner';
     box.hidden = false;
+    if (paid) moveJws = '';
     $('buyMonthly').hidden = $('buyYearly').hidden = paid || !owner;
     $('restoreBuy').hidden = f.plan === 'founder';
-    $('manageBuy').hidden = !(f.plan === 'farm' && f.planProduct);
+    $('moveBuy').hidden = !moveJws || paid || !owner;
+    $('manageBuy').hidden = !isPayer();                       // only the phone that pays can manage the subscription
     $('buyTerms').hidden = paid || !owner;
-    $('buyNote').textContent = f.plan === 'farm' && f.planUntil ? 'Farm plan paid through ' + niceDate(toISO(new Date(f.planUntil))) + '. It renews by itself unless it is cancelled.'
-      : paid ? '' : owner ? '' : 'Ask the farm owner to get the Farm plan from their phone.';
-    if (!buyPrices && !paid && owner) {
+    var end = f.planUntil ? niceDate(toISO(new Date(f.planUntil))) : '';
+    var pm = buyPrices && buyPrices[FARM_PLAN.monthly.id], py = buyPrices && buyPrices[FARM_PLAN.yearly.id];
+    $('buyNote').textContent = buyMsg || (f.plan === 'farm' && end
+      ? (f.planUntil < Date.now() ? 'The Farm plan was paid through ' + end + '. It goes back to the free plan in a few days unless it renews.'
+        : 'Farm plan paid through ' + end + '. ' + (f.planRenews === false ? 'It will not renew.' : 'It renews by itself unless it is cancelled.'))
+        + (f.planProduct && !isPayer() ? ' It is paid from another phone or Apple Account.' : '')
+      : paid ? '' : !owner ? 'Ask the farm owner to get the Farm plan from their phone.'
+      : buyPrices && !pm && !py ? 'The App Store prices could not be loaded. Check your connection and open this page again.' : '');
+    if ((!buyPrices || (!pm && !py)) && !paid && owner && Date.now() - buyPriceAt > 10000) {
+      buyPriceAt = Date.now();
       NP.getProducts({ productIdentifiers: [FARM_PLAN.monthly.id, FARM_PLAN.yearly.id], productType: 'subs' }).then(function (res) {
         buyPrices = {};
         (res && res.products || []).forEach(function (p) { buyPrices[p.identifier] = p.priceString; });
         showPlanBuy();
-      }).catch(function () { buyPrices = {}; });
+      }).catch(function () { buyPrices = {}; showPlanBuy(); });
     }
-    var pm = buyPrices && buyPrices[FARM_PLAN.monthly.id], py = buyPrices && buyPrices[FARM_PLAN.yearly.id];
-    $('buyMonthly').textContent = 'Farm plan: ' + (pm ? pm + ' a month' : FARM_PLAN.monthly.price);
-    $('buyYearly').textContent = 'Farm plan: ' + (py ? py + ' a year' : FARM_PLAN.yearly.price);
+    // The real price for this person's country comes from the App Store; nothing can be bought before it is shown
+    $('buyMonthly').textContent = 'Farm plan: ' + (pm ? pm + ' a month' : 'monthly');
+    $('buyYearly').textContent = 'Farm plan: ' + (py ? py + ' a year' : 'yearly');
+    $('buyMonthly').disabled = !pm; $('buyYearly').disabled = !py;
   }
   function buyPlan(which) {
     var NP = buyPlugin();
     if (!NP || buyBusy || !share || !share.token) return;
-    buyBusy = true;
-    $('buyNote').textContent = 'Opening the App Store…';
-    farmAccountToken(share.code).then(function (tok) {
-      return NP.purchaseProduct({ productIdentifier: FARM_PLAN[which].id, productType: 'subs', appAccountToken: tok });
-    }).then(function (t) {
-      $('buyNote').textContent = 'Turning on the Farm plan…';
-      return sendPlan(t && t.jwsRepresentation).then(function (r) {
-        if (r && r.ok && r.plan === 'farm') toast('The Farm plan is on for your whole farm. Thank you!', 6000);
-        else $('buyNote').textContent = 'Your purchase went through, but the farm could not be updated yet. Tap Restore purchases when you have a signal.';
+    buyBusy = true; moveJws = '';
+    sayBuy('Opening the App Store\u2026');
+    // An Apple Account can only have one Farm plan. When it already has one, use that instead of paying again.
+    myPlans(NP).catch(function () { return []; }).then(function (mine) {
+      if (!mine.length) return false;
+      return checkPlanPurchases(true).then(function (good) { return !!good || !!moveJws; });
+    }).then(function (has) {
+      if (has) return;
+      sayBuy('Opening the App Store\u2026');
+      return farmAccountToken(share.code).then(function (tok) {
+        return NP.purchaseProduct({ productIdentifier: FARM_PLAN[which].id, productType: 'subs', appAccountToken: tok });
+      }).then(function (t) {
+        sayBuy('Turning on the Farm plan\u2026');
+        return sendPlan(t && t.jwsRepresentation).then(function (r) {
+          if (r && r.ok && r.plan === 'farm') { sayBuy('The Farm plan is on for your whole farm. Thank you!'); toast(buyMsg, 6000); }
+          else sayBuy('Apple took your purchase, but this farm could not use it. Tap Restore purchases.');
+        }, function () {
+          sayBuy('Your purchase went through. The farm could not be reached to turn it on yet. The app keeps trying, so you do not need to buy it again.');
+        });
+      }, function (e) {
+        var msg = String(e && (e.code || '') + ' ' + (e.message || e) || '');
+        sayBuy(/cancel/i.test(msg) ? '' : /pending|defer/i.test(msg) ? 'Waiting for approval (Ask to Buy). The Farm plan turns on by itself once it is approved.'
+          : 'The purchase did not go through. Try again in a moment. If Apple did send you a receipt, tap Restore purchases.');
       });
-    }).catch(function (e) {
-      var msg = String(e && (e.code || e.message) || '');
-      $('buyNote').textContent = /cancel/i.test(msg) ? '' : 'The purchase did not go through. Nothing was charged. Try again in a moment.';
-    }).then(function () { buyBusy = false; showPlanBuy(); });
+    }).then(null, function () { sayBuy('Something went wrong. Tap Restore purchases to check.'); }).then(function () { buyBusy = false; showPlanBuy(); });
   }
   $('buyMonthly').addEventListener('click', function () { buyPlan('monthly'); });
   $('buyYearly').addEventListener('click', function () { buyPlan('yearly'); });
   $('restoreBuy').addEventListener('click', function () {
     var NP = buyPlugin();
     if (!NP) return;
-    $('buyNote').textContent = 'Checking with the App Store…';
+    moveJws = ''; sayBuy('Checking with the App Store\u2026');
     NP.restorePurchases().catch(function () {}).then(function () { return checkPlanPurchases(true); }).then(function () { showPlanBuy(); });
   });
   $('manageBuy').addEventListener('click', function () { var NP = buyPlugin(); if (NP) NP.manageSubscriptions().catch(function () {}); });
+  $('moveBuy').addEventListener('click', function () {
+    var jws = moveJws;
+    if (!jws) return;
+    moveJws = ''; sayBuy('Moving your plan\u2026');
+    sendPlan(jws, true).then(function (r) {
+      sayBuy(r && r.ok && r.plan !== 'free' ? 'Your Farm plan is on for this farm now.' : 'The plan could not be moved.');
+    }, function () { moveJws = jws; sayBuy('Could not reach the farm account service. Check your connection and try again.'); }).then(showPlanBuy);
+  });
+  document.addEventListener('visibilitychange', planCheckSoon);
+  window.addEventListener('online', function () { setTimeout(planCheckSoon, 1500); });
+  setInterval(planCheckSoon, 60000);
   // Renewals that arrive while the app is open, and a check of this phone's purchases a few seconds after it opens
   (function () {
     var NP = buyPlugin();
     if (!NP) return;
     try {
       NP.addListener('transactionUpdated', function (t) {
-        if (t && t.jwsRepresentation && (t.productIdentifier === FARM_PLAN.monthly.id || t.productIdentifier === FARM_PLAN.yearly.id)) sendPlan(t.jwsRepresentation).catch(function () {});
+        if (t && t.jwsRepresentation && (t.productIdentifier === FARM_PLAN.monthly.id || t.productIdentifier === FARM_PLAN.yearly.id) && share && share.token) {
+          var j = t.jwsRepresentation;
+          // Bought for this farm only: one for another farm is sorted out with Restore purchases
+          farmAccountToken(share.code).then(function (tok) { if (!t.appAccountToken || String(t.appAccountToken).toLowerCase() === tok) return sendPlan(j).then(function (r) { if (r && r.ok) { buyMsg = ''; showPlanBuy(); } }); }).catch(function () {});
+        }
       });
     } catch (e) {}
     setTimeout(function () { checkPlanPurchases(false); }, 5000);
@@ -6098,6 +6189,7 @@ window.readLogo = function () {
     var plan = f ? (PLAN_TEXT[f.plan] || PLAN_TEXT.free) : '';
     if (f && f.plan === 'free') plan += (f.enforce ? ' Covers ' + plural(f.limits.sows, 'sow') + ' and ' + plural(f.limits.phones, 'phone') + '.' : ' Unlimited sows and phones.')
       + planPitch('The Farm plan covers unlimited sows and every phone on the crew: ');
+    if (f && f.plan === 'free' && share.planEnded) plan = 'The Farm plan ended. All your records are kept. ' + plan;
     $('farmPlan').textContent = plan;
     showPlanBuy();
     $('shareNote').textContent = !share.token ? 'Moving your old shared records onto the farm account...'
@@ -6138,6 +6230,7 @@ window.readLogo = function () {
     $('leaveHint').textContent = owner
       ? (alone ? 'Deleting the farm account removes its records from the online service. The records on this phone stay.' : 'Deleting the farm account removes its records from the online service and takes everyone off the farm. To leave without deleting it, make someone else the owner first.')
       : 'Leaving takes this farm’s records off your phone. The farm keeps them.';
+    if (isPayer() && f && f.plan === 'farm') $('leaveHint').textContent += ' You pay for the Farm plan with your Apple Account. ' + (owner ? 'Deleting the farm' : 'Leaving') + ' does not stop the charges: cancel with Manage subscription first.';
   }
   $('recoveryDone').addEventListener('click', function () {
     if (!share) return;
@@ -6237,7 +6330,8 @@ window.readLogo = function () {
   function openMember(m) {
     memberNow = m;
     $('msName').textContent = m.name;
-    $('msInfo').textContent = 'Joined ' + niceDate(toISO(new Date(m.joined))) + (m.lastSeen ? '. Last used Sow Tracker ' + agoShort(m.lastSeen) + '.' : '.');
+    $('msInfo').textContent = 'Joined ' + niceDate(toISO(new Date(m.joined))) + (m.lastSeen ? '. Last used Sow Tracker ' + agoShort(m.lastSeen) + '.' : '.')
+      + (isPayer() && share.farm && share.farm.plan === 'farm' ? ' You pay for the Farm plan. If you make them the owner, you keep paying until you cancel it in Manage subscription.' : '');
     $('memberSheet').hidden = false;
   }
   $('msCancel').addEventListener('click', function () { $('memberSheet').hidden = true; });

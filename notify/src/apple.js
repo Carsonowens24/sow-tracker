@@ -89,7 +89,7 @@ async function signedBy(child, parent) {
 // Returns the signed content, or throws when anything about it is not right.
 // rootB64 is only for tests; real use always checks against Apple's root.
 export async function verifyAppleJWS(jws, rootB64 = APPLE_ROOT_G3) {
-  if (typeof jws !== 'string' || jws.length > 20000) throw new Error('bad jws');
+  if (typeof jws !== 'string' || jws.length > 60000) throw new Error('bad jws');
   const parts = jws.split('.');
   if (parts.length !== 3) throw new Error('bad jws');
   const header = JSON.parse(new TextDecoder().decode(b64url(parts[0])));

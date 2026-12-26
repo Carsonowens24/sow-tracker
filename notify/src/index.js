@@ -438,9 +438,28 @@ const PLAN_GRACE = 3 * 86400000;   // a few days past the end date, while Apple 
 // A farm's plan right now: founder (set by hand), farm (paid and not run out), or free
 function planOf(meta) {
   if (meta.plan === 'founder') return 'founder';
-  if (meta.planUntil && Date.now() < meta.planUntil + PLAN_GRACE) return 'farm';
+  if (meta.planUntil && Date.now() < Math.max(meta.planUntil + PLAN_GRACE, meta.planGrace || 0)) return 'farm';
   if (meta.plan === 'farm' && !meta.planProduct) return 'farm';     // set by hand
   return 'free';
+}
+// Which farm a payment belongs to: where the payer moved it, else the farm it was bought for (the purchase
+// carries a code made from the farm's id), else the farm that first showed this subscription.
+async function payFarm(store, tx) {
+  const otid = String(tx.originalTransactionId || ''), tok = String(tx.appAccountToken || '').toLowerCase();
+  const moved = await store.getIndex('mv:' + otid + '|' + tok);
+  if (moved) return moved;
+  const at = tok ? await store.getIndex('tok:' + tok) : null;
+  if (at) return at === 'gone' ? null : at;
+  const sub = await store.getIndex('sub:' + otid);
+  return sub && (!tok || tok === await farmAccountToken(sub)) ? sub : null;
+}
+// A deleted farm lets go of its subscriptions, so the payer can use theirs on the next farm
+async function freePays(store, farmId, pays) {
+  await store.setIndex('tok:' + await farmAccountToken(farmId), 'gone');
+  for (const p of pays || []) {
+    if ((await store.getIndex('sub:' + p.otid)) === farmId) await store.delIndex('sub:' + p.otid);
+    if ((await store.getIndex('mv:' + p.otid + '|' + p.tok)) === farmId) await store.delIndex('mv:' + p.otid + '|' + p.tok);
+  }
 }
 // Free plan: 1 phone and 3 sows. The limits only apply when the LIMITS setting is "on" (App Store version).
 const FREE_PHONES = 1;
@@ -473,33 +492,61 @@ export class Farm extends DurableObject {
     if (Date.now() - (m.lastSeen || 0) > 3600000) { m.lastSeen = Date.now(); await this.putMembers(list); }
     return m;
   }
-  // A Farm plan purchase or renewal from the App Store (already checked as signed by Apple).
-  // The newest record from Apple wins, so an old copy sent by a phone never undoes a renewal or a refund.
-  async applyApple(tx) {
+  // A Farm plan purchase, renewal or refund from the App Store (already checked as signed by Apple).
+  // Every payment is kept on its own line, so a notice about an old payment or another subscription never
+  // switches off a plan that is paid up. For one payment, the newest record from Apple wins.
+  // renewal: Apple's renewal details, when they came along (will it renew, extra days while a payment is retried).
+  async applyApple(tx, renewal) {
     const meta = await this.meta();
     if (!meta) return { error: 'no farm' };
-    const signed = Number(tx.signedDate) || 0;
-    if (signed >= (meta.planSigned || 0)) {
-      meta.planUntil = tx.revocationDate ? 0 : Number(tx.expiresDate) || 0;
-      meta.planProduct = String(tx.productId || '');
-      meta.planOtid = String(tx.originalTransactionId || '');
-      meta.planEnv = String(tx.environment || '');
-      meta.planSigned = signed;
-      await this.ctx.storage.put('meta', meta);
+    const signed = Number(tx.signedDate) || 0, otid = String(tx.originalTransactionId || '');
+    const pays = meta.pays || {}, k = otid + '|' + String(tx.transactionId || '');
+    if (!pays[k] || signed >= pays[k].signed) {
+      pays[k] = { otid, tok: String(tx.appAccountToken || '').toLowerCase(), until: Number(tx.expiresDate) || 0, off: !!tx.revocationDate, product: String(tx.productId || ''), env: String(tx.environment || ''), signed };
     }
+    if (renewal && String(renewal.originalTransactionId || otid) === otid && (Number(renewal.signedDate) || 0) >= (meta.renewSigned || 0)) {
+      meta.renewSigned = Number(renewal.signedDate) || 0;
+      meta.planGrace = Number(renewal.gracePeriodExpiresDate) || 0;
+      if (renewal.autoRenewStatus !== undefined) meta.planRenews = Number(renewal.autoRenewStatus) === 1;
+    }
+    this.countPays(meta, pays);
+    await this.ctx.storage.put('meta', meta);
     return { plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '' };
   }
-  async applePlan(token, tx) {
+  // The plan runs to the end of the latest payment that was not refunded
+  countPays(meta, pays) {
+    const keys = Object.keys(pays).sort((a, b) => pays[b].until - pays[a].until);
+    keys.slice(60).forEach((x) => { if (pays[x].until < Date.now() - 90 * 86400000) delete pays[x]; });
+    const best = keys.map((x) => pays[x]).filter((p) => p && !p.off)[0];
+    if (!best) meta.planGrace = 0;
+    meta.pays = pays;
+    meta.planUntil = best ? best.until : 0;
+    meta.planProduct = best ? best.product : '';
+    meta.planOtid = best ? best.otid : '';
+    meta.planEnv = best ? best.env : '';
+  }
+  async applePlan(token, tx, ownerOnly) {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
-    return this.applyApple(tx);
+    if (ownerOnly && me.role !== 'owner') return { error: 'owner only' };
+    return tx ? this.applyApple(tx) : { ok: true };
+  }
+  // The subscription was moved to another farm by the person who pays for it
+  async dropApple(otid) {
+    const meta = await this.meta();
+    if (!meta || !meta.pays) return;
+    const pays = meta.pays;
+    Object.keys(pays).forEach((x) => { if (pays[x].otid === otid) delete pays[x]; });
+    meta.planGrace = 0;
+    this.countPays(meta, pays);
+    await this.ctx.storage.put('meta', meta);
   }
   // What a member sees about the farm. Only the owner sees the invite code.
   async info(me, enforce) {
     const meta = await this.meta();
     const list = await this.members();
     return {
-      farmId: meta.farmId, name: meta.name, plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '', enforce: !!enforce,
+      farmId: meta.farmId, name: meta.name, plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '', planRenews: meta.planRenews !== false, enforce: !!enforce,
       limits: { phones: FREE_PHONES, sows: FREE_SOWS },
       memberId: me.id, role: me.role,
       invite: me.role === 'owner' ? meta.invite : '',
@@ -519,8 +566,9 @@ export class Farm extends DurableObject {
     if (invite !== meta.invite) return { error: 'bad invite' };   // an old code left in the lookup never lets anyone in
     let list = await this.members();
     // The same phone joining again (after the app lost its farm details) replaces its old entry instead of adding a second one
+    const was = list.length;
     if (device) list = list.filter((m) => !(m.role !== 'owner' && m.deviceHash === device));
-    if (enforce && planOf(meta) === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
+    if (list.length === was && enforce && planOf(meta) === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
     if (!list.length) return { error: 'no farm' };   // a farm everyone left is gone; an old invite never makes a new owner
     const { member, token } = await this.addMember(list, name, 'member', device);
     return { token, memberId: member.id };
@@ -610,6 +658,7 @@ export class Farm extends DurableObject {
     } else if (action === 'delete') {
       out.invite = meta.invite; out.recoveryHash = meta.recoveryHash; out.deleted = true;
       out.legacy = meta.legacyOpen !== false;
+      out.pays = Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok }));
       await this.ctx.storage.deleteAll();
       return out;
     } else return { error: 'bad action' };
@@ -673,7 +722,7 @@ export class Farm extends DurableObject {
       // The last person left: nobody can get back in, so the farm's records, chat and backups are deleted.
       const meta = await this.meta();
       await this.ctx.storage.deleteAll();
-      return { ok: true, empty: true, invite: meta.invite, recoveryHash: meta.recoveryHash, memberId: me.id };
+      return { ok: true, empty: true, invite: meta.invite, recoveryHash: meta.recoveryHash, memberId: me.id, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
     }
     await this.putMembers(list);
     await this.ctx.storage.delete('rem:' + me.id);
@@ -735,9 +784,7 @@ export class Farm extends DurableObject {
     const have = await this.getMany([...byId.keys()].map((id) => 'r:' + id));
     // Free plan (when limits are on): records for more than 3 sows are not taken
     const limitSows = enforce && planOf(meta) === 'free';
-    const sowOf = (r) => (r.deleted ? '' : r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || r.kind === 'sale' ? r.sow : '');
-    const names = new Set();
-    if (limitSows) await this.eachRecord((r) => { const n = sowOf(r); if (n) names.add(String(n).toLowerCase().trim()); });
+    const fits = limitSows ? await this.sowRoom([...byId.values()].filter((r) => { const old = have.get('r:' + r.id); return !old || isNewer(r, old); })) : null;
     const ver = meta.ver + 1, puts = {}, dels = [];
     const stale = !!meta.purgeSv && ver0 > 0 && ver0 < meta.purgeSv;
     let taken = 0;
@@ -747,13 +794,7 @@ export class Farm extends DurableObject {
       // A phone that has not synced since before old delete markers were cleared out may still hold
       // records deleted long ago: an old record the farm does not have is not taken back from it.
       if (!old && stale && (r.updated || 0) < meta.purgedTo) { refused.old++; continue; }
-      if (limitSows) {
-        const n = String(sowOf(r) || '').toLowerCase().trim();
-        if (n && !names.has(n)) {
-          if (names.size >= FREE_SOWS) { refused.limited++; heldIds.push(r.id); continue; }
-          names.add(n);
-        }
-      }
+      if (fits && !fits(r)) { refused.limited++; heldIds.push(r.id); continue; }
       const liveUp = (r.deleted ? 0 : 1) - (old && !old.deleted ? 1 : 0);
       if (!old && meta.total >= MAX_STORED) { refused.full++; heldIds.push(r.id); continue; }
       if (liveUp > 0 && meta.live >= MAX_LIVE) { refused.full++; heldIds.push(r.id); continue; }
@@ -776,6 +817,46 @@ export class Farm extends DurableObject {
     }
     await this.ctx.storage.put('meta', meta);
     return { taken, refused, newJobs, heldIds };
+  }
+  // Free plan: which of these changes fit in 3 sows. Counted the way the app counts them: sows still in the
+  // herd, after the whole batch, so selling, deleting or renaming a sow makes room for the next one.
+  async sowRoom(changes) {
+    const norm = (n) => String(n || '').toLowerCase().trim();
+    const line = (r) => {
+      const n = r.deleted ? '' : norm(r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || r.kind === 'sale' ? r.sow : '');
+      return n ? { n, herd: r.kind !== 'sow' ? '' : r.status && r.status !== 'in' ? 'gone' : 'in' } : null;
+    };
+    const count = (m) => {
+      const all = new Set(), here = new Set(), gone = new Set();
+      for (const v of m.values()) { all.add(v.n); if (v.herd === 'in') here.add(v.n); else if (v.herd === 'gone') gone.add(v.n); }
+      for (const n of gone) if (!here.has(n)) all.delete(n); else gone.delete(n);
+      return { all, gone };
+    };
+    const now = new Map();
+    await this.eachRecord((r) => { const v = line(r); if (v) now.set(r.id, v); });
+    const before = count(now).all.size, ok = new Set();
+    const put = (m, r) => { const v = line(r); if (v) m.set(r.id, v); else m.delete(r.id); };
+    // First what makes room or adds no sow: deletes, sows that left, records the farm already has
+    const tryAll = new Map(now), first = changes.filter((r) => { const v = line(r); return !v || v.herd === 'gone' || now.has(r.id); });
+    first.forEach((r) => put(tryAll, r));
+    let base = tryAll, taken = first;
+    if (count(tryAll).all.size > Math.max(FREE_SOWS, before)) {
+      base = new Map(now);
+      taken = first.filter((r) => { const v = line(r); return !v || v.herd === 'gone' || v.n === now.get(r.id).n; });
+      taken.forEach((r) => put(base, r));
+    }
+    taken.forEach((r) => ok.add(r.id));
+    const { all, gone } = count(base);
+    for (const r of changes) {
+      if (ok.has(r.id)) continue;
+      const v = line(r);
+      if (!all.has(v.n) && !(gone.has(v.n) && v.herd !== 'in')) {
+        if (all.size >= FREE_SOWS) continue;
+        all.add(v.n);
+      }
+      ok.add(r.id);
+    }
+    return (r) => ok.has(r.id);
   }
   // What a phone is missing, one page at a time. cursor: where the last page stopped
   // ('X|<log key>' for changes since ver, 'F|<ver>|<record key>' for everything).
@@ -1050,9 +1131,11 @@ export default {
           const d = note.data || {};
           if (d.bundleId === BUNDLE_ID && d.signedTransactionInfo) {
             const tx = await verifyAppleJWS(d.signedTransactionInfo);
-            const farmId = tx.originalTransactionId ? await store.getIndex('sub:' + String(tx.originalTransactionId)) : null;
+            let renewal = null;
+            try { if (d.signedRenewalInfo) renewal = await verifyAppleJWS(d.signedRenewalInfo); } catch (e) {}
+            const farmId = tx.originalTransactionId ? await payFarm(store, tx) : null;
             if (farmId && tx.bundleId === BUNDLE_ID && PLAN_PRODUCTS.includes(tx.productId)) {
-              await env.FARM.get(env.FARM.idFromName('farm:' + farmId)).applyApple(tx);
+              await env.FARM.get(env.FARM.idFromName('farm:' + farmId)).applyApple(tx, renewal);
             }
           }
           return reply(request, { ok: true });
@@ -1073,6 +1156,7 @@ export default {
           if (out.error) return reply(request, out, 409);
           await store.setIndex('inv:' + invite, farmId);
           await store.setIndex('rec:' + rh, farmId);
+          await store.setIndex('tok:' + await farmAccountToken(farmId), farmId);   // so Apple's first notice finds this farm
           return reply(request, { ok: true, farmId, invite, recovery, ...out });
         }
         if (action === 'join') {
@@ -1119,15 +1203,27 @@ export default {
           let tx;
           try { tx = await verifyAppleJWS(body.jws); } catch (e) { return reply(request, { error: 'bad purchase' }, 400); }
           if (tx.bundleId !== BUNDLE_ID || !PLAN_PRODUCTS.includes(tx.productId)) return reply(request, { error: 'bad purchase' }, 400);
-          if (String(tx.appAccountToken || '').toLowerCase() !== await farmAccountToken(farmId)) return reply(request, { error: 'other farm' }, 409);
           const otid = String(tx.originalTransactionId || '');
           if (!otid) return reply(request, { error: 'bad purchase' }, 400);
-          const owner = await store.getIndex('sub:' + otid);
-          if (owner && owner !== farmId) return reply(request, { error: 'other farm' }, 409);
-          const out = await farm.applePlan(String(body.token || ''), tx);
+          const mine = await farmAccountToken(farmId), tok = String(tx.appAccountToken || '').toLowerCase(), token = String(body.token || '');
+          let from = await payFarm(store, tx);
+          if (from === farmId || (!from && tok === mine)) from = '';
+          else {
+            // Bought for another farm. That farm is gone, or was never set (bought outside the app): this farm can have it.
+            // Otherwise the person who pays can move it here, when they ask for that and own this farm.
+            const free = !from && (!tok || (await store.getIndex('tok:' + tok)) === 'gone');
+            if (!free && body.move !== true) return reply(request, { error: 'other farm' }, 409);
+            const may = await farm.applePlan(token, null, true);
+            if (may.error) return reply(request, may, 403);
+            if (from) await farmOf(from).dropApple(otid);
+            if (tok === mine) await store.delIndex('mv:' + otid + '|' + tok);
+            else await store.setIndex('mv:' + otid + '|' + tok, farmId);
+          }
+          const out = await farm.applePlan(token, tx);
           if (out.error) return reply(request, out, 403);
-          if (!owner) await store.setIndex('sub:' + otid, farmId);
-          return reply(request, { ok: true, ...out });
+          if (tok === mine) await store.setIndex('tok:' + mine, farmId);
+          await store.setIndex('sub:' + otid, farmId);
+          return reply(request, { ok: true, moved: !!from, ...out });
         }
         if (action === 'reminders') {
           const out = await farm.setReminders(String(body.token || ''), body.lists && typeof body.lists === 'object' ? body.lists : {});
@@ -1154,6 +1250,7 @@ export default {
           if (out.deleted) {
             await store.delIndex('inv:' + out.invite);
             if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash);
+            await freePays(store, farmId, out.pays);
             await store.clearFarm(fp, null);
           }
           return reply(request, { ok: true, deleted: !!out.deleted, invite: out.deleted ? undefined : out.invite, recovery: out.recovery });
@@ -1195,6 +1292,7 @@ export default {
           if (out.empty) {
             if (out.invite) await store.delIndex('inv:' + out.invite);
             if (out.recoveryHash) await store.delIndex('rec:' + out.recoveryHash);
+            await freePays(store, farmId, out.pays);
             await store.clearFarm(fp, null);
           } else await store.clearFarm(fp, [out.memberId]);
           return reply(request, { ok: true, empty: out.empty });
