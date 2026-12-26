@@ -66,6 +66,7 @@
     var panels = ['herd', 'backup', 'logo', 'sharing', 'settings', 'reminders', 'about'];
     for (var j = 0; j < panels.length; j++) {
       await tap('#menuBtn'); await tap('.menuitem[data-panel="' + panels[j] + '"]'); await wait(700); await shot('2' + (j + 1) + '-' + panels[j]);
+      if (panels[j] === 'herd') await tap('#herdClose');   // My herd is its own screen on top of Options
       await tap('#drawerClose'); await wait(500);
     }
     await forms('3');

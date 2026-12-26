@@ -168,6 +168,19 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 43 changes
+
+- **Options opens right away** on farms with many years of records (it took 11 to 16 seconds on a 100-year test farm), and so does the Archives list.
+- **Lists stop under the clock** instead of sliding up behind it. On My herd, Back and Close stay at the top while the list scrolls.
+- **Rename a sow** on her page in My herd: her breedings, heat, litters, vaccinations and money all follow. If the new name is already another sow, the app asks before putting the two together.
+- **Litter saved for a sow still due:** the app asks if she should be marked farrowed too ("Not now" changes nothing). Marking a sow farrowed still never adds a litter. A second litter from the same sow within 60 days asks first.
+- **Farrowing dates:** a date before she was bred or still to come is not taken; one far from 114 days asks first. A breeding or heat for a sold, culled or dead sow says so before saving.
+- **Weaning** more pigs than were born asks instead of refusing (pigs raised for another sow).
+- **Yellow Home bar** also counts farm jobs that are due or overdue.
+- **My herd** lists sows that only have a litter, and shows money from sows no longer in the herd.
+- **Farm account:** messages show right under the button that was tapped, and the recovery code comes first and fits its box.
+- Small phones: words in the lists no longer break in the middle; amounts in the herd report are no longer cut off.
+
 ## Version 42 changes
 
 - **Voice: corrections.** "118 bred to Hang Time, no wait, make that 119", "yesterday, I mean Monday", "December 3rd, I mean the 4th", "in heat, no, standing" use what was said last, with a red note to check. "Never mind" and "cancel that" open nothing.

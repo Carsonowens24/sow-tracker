@@ -135,7 +135,7 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
   width: 100%;
   min-height: 72px;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(122px, 1fr) minmax(0, auto);   /* the middle always has room for a whole word */
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
@@ -164,7 +164,7 @@ input[type="text"], input[type="search"], input[type="date"], input[type="time"]
 .who { min-width: 0; overflow-wrap: break-word; }
 .who b { display: block; font-size: 19px; }
 .who small { color: var(--muted); font-size: 15px; }
-.when { text-align: right; font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.when { text-align: right; font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .when b { display: block; color: var(--ink); font-size: 18px; }
 .sowhead { display: flex; align-items: center; gap: 14px; }
 .sowhead .tag { font-size: 30px; padding: 12px 16px; max-width: 55%; flex: none; }
@@ -399,6 +399,20 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+/* Keeps lists from sliding up behind the clock */
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 14; pointer-events: none; }
+#recoveryCode { font-size: clamp(14px, 4.4vw, 20px); letter-spacing: 0; padding-left: 6px; padding-right: 6px; }
+.sheet::before {
+  content: ''; display: block; position: sticky; z-index: 4; pointer-events: none;
+  top: calc(-16px - env(safe-area-inset-top, 0px));
+  margin: calc(-16px - env(safe-area-inset-top, 0px)) -16px 16px;
+  height: env(safe-area-inset-top, 0px); background: var(--bg);
+}
+/* My herd: Back and Close stay at the top while the list scrolls */
+#herdSheet .drawerhead {
+  position: sticky; z-index: 3; top: -16px; background: var(--bg);
+  margin: -16px -16px 0; padding: 16px 16px 8px; border-bottom: 2px solid var(--line);
 }
 .sheet form, .sheet .sheetbody { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .sheet .sheetbody form { margin: 0; gap: 6px; }
@@ -689,6 +703,12 @@ window.readLogo = function () {
       </div>
       <div class="tools-group" id="farmOn" hidden>
         <p class="farmname" id="farmName"></p>
+        <div class="tools-group recbox" id="recoveryBox" hidden>
+          <h3>Write down your recovery code</h3>
+          <p class="hint">If you lose this phone or get a new one, this code gets you back in as the owner. It is shown only now. Keep it somewhere safe, not on this phone.</p>
+          <p class="code" id="recoveryCode"></p>
+          <button type="button" class="btn wide go" id="recoveryDone">I wrote it down</button>
+        </div>
         <p class="hint" id="farmPlan"></p>
         <div class="tools-group" id="planBuy" hidden>
           <button type="button" class="btn wide go" id="buyMonthly">Farm plan: monthly</button>
@@ -700,12 +720,6 @@ window.readLogo = function () {
           <p class="hint" id="buyTerms">The Farm plan is an auto-renewing subscription for your whole farm: unlimited sows and phones. Payment is charged to your Apple Account. It renews automatically unless you turn it off at least 24 hours before the end of the current period. Manage or cancel it anytime in your Apple Account settings. <a href="https://carsonowens24.github.io/sow-tracker/terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="https://carsonowens24.github.io/sow-tracker/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
         </div>
         <p class="hint" id="shareNote"></p>
-        <div class="tools-group recbox" id="recoveryBox" hidden>
-          <h3>Write down your recovery code</h3>
-          <p class="hint">If you lose this phone or get a new one, this code gets you back in as the owner. It is shown only now. Keep it somewhere safe, not on this phone.</p>
-          <p class="code" id="recoveryCode"></p>
-          <button type="button" class="btn wide go" id="recoveryDone">I wrote it down</button>
-        </div>
         <div class="tools-group" id="inviteBox" hidden>
           <h3>Invite your crew</h3>
           <p class="code" id="shareCode"></p>
@@ -823,7 +837,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 42</p>
+  <p class="version" id="version">Version 43</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -946,6 +960,14 @@ window.readLogo = function () {
       <div class="field">
         <label for="hsNotes">Notes</label>
         <input type="text" id="hsNotes" autocomplete="off" autocapitalize="sentences" maxlength="300">
+      </div>
+      <div class="field">
+        <label for="hsName">Name or number</label>
+        <form class="typed" id="hsNameForm" novalidate>
+          <input type="text" id="hsName" autocomplete="off" autocapitalize="words" maxlength="40">
+          <button type="submit" class="btn" id="hsRename">Rename</button>
+        </form>
+        <p class="hint">Changes it on all of her records: breedings, heat, litters, vaccinations and money.</p>
       </div>
       <button type="button" class="btn wide" id="hsHistory">See her breeding history</button>
       <button type="button" class="btn danger wide" id="hsDelete" hidden>Remove from the herd list</button>
@@ -2432,7 +2454,7 @@ window.readLogo = function () {
       try { return fn.apply(this, arguments); } finally { passCache = null; }
     };
   }
-  render = onePass(render); renderHerdList = onePass(renderHerdList); renderHerdSow = onePass(renderHerdSow); renderReport = onePass(renderReport);
+  render = onePass(render); renderHerdList = onePass(renderHerdList); renderHerdSow = onePass(renderHerdSow); renderReport = onePass(renderReport); updateMenuNotes = onePass(updateMenuNotes);
   function cachedList(name, make) {
     if (!passCache) return make();
     return passCache[name] || (passCache[name] = make());
@@ -2847,7 +2869,8 @@ window.readLogo = function () {
     $('litterSheet').hidden = false;
     $('litterSheet').scrollTop = 0;
   }
-  function closeLitter() { $('litterSheet').hidden = true; editingLitter = null; litterBack = null; }
+  var litterSaid = '';   // the second litter already asked about
+  function closeLitter() { litterSaid = ''; $('litterSheet').hidden = true; editingLitter = null; litterBack = null; }
   $('lCancel').addEventListener('click', function () { var b = litterBack; closeLitter(); if (b) openLitterView(b); });
   $('lToday').addEventListener('click', function () { $('lDate').value = toISO(new Date()); });
   $('lNoDate').addEventListener('click', function () { $('lDate').value = ''; });
@@ -2862,7 +2885,16 @@ window.readLogo = function () {
     if (!sire) { toast('Add the sire'); $('lSire').focus(); return; }
     if (!dam) { toast('Add the dam'); $('lDam').focus(); return; }
     if (badCount('lMales', 'males') || badCount('lFemales', 'females')) return;
-    var l = editingLitter;
+    var l = editingLitter, on = $('lDate').value || '', had = l ? l.date || '' : '';
+    if (!l && on) {
+      var twin = allLittersEver().filter(function (x) { return x.date && key(x.dam) === key(dam) && Math.abs(dayDiff(x.date, on)) < 60; })[0];
+      var twinKey = key(dam) + on;
+      if (twin && litterSaid !== twinKey) {
+        litterSaid = twinKey;
+        toast(dam + ' already has litter ' + twin.num + ' from ' + shortDate(twin.date) + '. Tap Save again to add another.', 6000);
+        return;
+      }
+    }
     if (!l) { l = { id: newId(), kind: 'litter', created: Date.now() }; data.litters.push(l); }
     l.num = num;
     l.sire = editingLitter ? sire : matchKnown(sire, 'boar');
@@ -2878,7 +2910,23 @@ window.readLogo = function () {
     render();
     if (ok) flashSaved();
     toast(ok ? 'Saved: litter ' + l.num + ', ' + pedigree(l) : 'Could not save to this phone. Check storage settings.');
+    if (ok && on !== had) offerFarrowed(l);
   });
+  // A litter was saved for a sow still waiting to farrow: ask if she should be marked farrowed. Nothing changes unless it is tapped.
+  function offerFarrowed(l) {
+    if (!l.date || daysUntil(l.date) > 0) return;
+    var o = outlook().filter(function (x) {
+      var n = x.farrow && litterOf(l, x.sow) ? dayDiff(l.date, x.bred.date) : 0;
+      return n >= FARROW_DAYS - 14 && n <= FARROW_DAYS + 16;
+    }).sort(function (a, b) { return b.sow.length - a.sow.length; })[0];
+    if (!o) return;
+    openFarrow(o);
+    $('farTitle').textContent = 'Mark ' + o.sow + ' farrowed too?';
+    $('farInfo').textContent = 'Litter ' + l.num + ' is saved. ' + o.sow + ' is still on the list of sows due to farrow. Marking her farrowed takes her off it.';
+    $('farDate').value = l.date;
+    $('farLitter').hidden = true;
+    $('farCancel').textContent = 'Not now';
+  }
   $('lDelete').addEventListener('click', function () {
     if (!editingLitter) return;
     if (!litterArmed) {
@@ -3184,7 +3232,8 @@ window.readLogo = function () {
     $('taskSheet').hidden = false;
     $('taskSheet').scrollTop = 0;
   }
-  function closeTask() { $('taskSheet').hidden = true; taskNow = null; }
+  var tookIn = '';
+  function closeTask() { $('taskSheet').hidden = true; taskNow = null; tookIn = ''; }
   $('tCancel').addEventListener('click', closeTask);
   Array.prototype.forEach.call(document.querySelectorAll('[data-tday]'), function (c) {
     c.addEventListener('click', function () { $('tDate').value = toISO(addDays(new Date(), +c.getAttribute('data-tday'))); });
@@ -3212,9 +3261,12 @@ window.readLogo = function () {
       if (badCount('tCount', 'the pigs weaned')) return;
       var l0 = taskNow.l, born = (Number(l0.males) || 0) + (Number(l0.females) || 0), w = count($('tCount').value);
       if (born && w !== '' && w > born) {
-        $('tCount').classList.add('missing');
-        toast('That is more pigs than this litter has (' + born + '). Check the number.');
-        return;
+        if (tookIn !== l0.id + '|' + w) {   // pigs taken in from another sow make this normal, so ask instead of refusing
+          tookIn = l0.id + '|' + w;
+          $('tCount').classList.add('missing');
+          toast('This litter had ' + plural(born, 'pig') + '. If she raised pigs from another sow, tap again to save ' + w + '.', 7000);
+          return;
+        }
       }
     }
     var label = 'Litter ' + taskNow.l.num + ': ' + taskNow.t.label.toLowerCase() + ' done';
@@ -3393,8 +3445,12 @@ window.readLogo = function () {
     var list = $('archList');
     list.textContent = '';
     var all = data.archives.slice().sort(function (a, b) { return b.created - a.created; });
+    var held = Object.create(null);   // how many entries each archive holds, counted once
+    function hold(id) { if (id) held[id] = (held[id] || 0) + 1; }
+    data.breedings.forEach(function (r) { hold(r.farArch); });
+    data.archived.forEach(function (r) { hold(r.arch); if (r.farArch !== r.arch) hold(r.farArch); });
     all.forEach(function (a) {
-      var n = archiveItems(a).length, w = TAB_WORDS[a.tab] || TAB_WORDS.breeding;
+      var n = held[a.id] || 0, w = TAB_WORDS[a.tab] || TAB_WORDS.breeding;
       var li = el('li'), b = el('button', 'row plain');
       b.type = 'button';
       var who = el('span', 'who');
@@ -3487,7 +3543,7 @@ window.readLogo = function () {
       done ? 'done' : left < 0 ? 'late' : left <= 1 ? 'soon' : '',
       function () { openFarrow(o); });
   }
-  var farrowNow = null;
+  var farrowNow = null, farSaid = '';
   function openFarrow(o) {
     farrowNow = o;
     var done = o.farrowedOn;
@@ -3496,6 +3552,9 @@ window.readLogo = function () {
     $('farDate').value = done || toISO(new Date());
     $('farSave').textContent = done ? 'Save date' : 'Mark farrowed';
     $('farUndo').hidden = !done;
+    $('farLitter').hidden = false;
+    $('farCancel').textContent = 'Cancel';
+    farSaid = '';
     $('farUnsettle').hidden = !!done || !o.bred.settled;
     $('farSow').hidden = false;
     $('farrowSheet').hidden = false;
@@ -3512,6 +3571,16 @@ window.readLogo = function () {
     var o = farrowNow, date = $('farDate').value;
     if (!o) return;
     if (!date) { toast('Pick the date she farrowed'); return; }
+    if (date !== o.farrowedOn) {
+      var went = dayDiff(date, o.bred.date);
+      if (daysUntil(date) > 0) { toast('That date is still to come. Pick the day she farrowed.'); return; }
+      if (went <= 0) { toast('That is before she was bred (' + niceDate(o.bred.date) + '). Check the date.', 5000); return; }
+      if ((went < FARROW_DAYS - 14 || went > FARROW_DAYS + 16) && farSaid !== date) {
+        farSaid = date;
+        toast('That is ' + plural(went, 'day') + ' after she was bred. Most sows go about ' + FARROW_DAYS + '. Tap again if it is right.', 7000);
+        return;
+      }
+    }
     var msg = o.sow + ' marked farrowed';
     o.bred.farrowed = date; o.bred.updated = tick();
     var ok = save();
@@ -3536,7 +3605,7 @@ window.readLogo = function () {
   $('farrowAddBtn').addEventListener('click', function () {
     openSheet('breeding', null, null);
     $('sheetTitle').textContent = 'New sow by due date';
-    $('fDate').value = ''; $('fDue').value = '';
+    $('fDate').value = ''; $('fDue').value = ''; syncDue('bred');
     $('fDue').focus();
   });
 
@@ -3753,11 +3822,25 @@ window.readLogo = function () {
       return m;
     });
   }
-  function herdNames() {
+  // Which of these sows a litter's dam belongs to: the longest name that is the dam, or the start of it
+  function ownerOf(dam, names) {
+    var k = key(dam);
+    while (k) {
+      if (names[k]) return names[k];
+      k = k.indexOf(' ') < 0 ? '' : k.slice(0, k.lastIndexOf(' '));
+    }
+    return '';
+  }
+  function herdNames(noDams) {
     var names = Object.create(null);
     data.sows.forEach(function (p) { names[key(p.name)] = p.name; });
     allBreedingsEver().concat(allHeatsEver()).forEach(function (r) { if (!names[key(r.sow)]) names[key(r.sow)] = r.sow; });
     data.sales.forEach(function (x) { if (!names[key(x.sow)]) names[key(x.sow)] = x.sow; });
+    if (noDams) return Object.keys(names).map(function (k) { return names[k]; });
+    // A sow with only a litter on file ("10-7 QF" is a litter of sow "10-7" when she is on file)
+    var dams = Object.create(null);
+    allLittersEver().forEach(function (l) { if (l.dam && !dams[key(l.dam)]) dams[key(l.dam)] = l.dam; });
+    Object.keys(dams).sort(function (a, b) { return a.length - b.length; }).forEach(function (d) { if (!ownerOf(d, names)) names[d] = dams[d]; });
     return Object.keys(names).map(function (k) { return names[k]; });
   }
   function sowStats(name) {
@@ -3807,11 +3890,12 @@ window.readLogo = function () {
     $('herdSheet').hidden = false;
     renderHerdList();
     showHerdView('list');
+    fitLines();
   }
   var herdFromMenu = false;   // opened from Options: Close goes back there
   function closeHerd() { $('herdSheet').hidden = true; herdSowName = null; herdFromMenu = false; }
   $('herdClose').addEventListener('click', function () { var back = herdFromMenu; closeHerd(); if (back) openDrawer(); });
-  $('herdBack').addEventListener('click', function () { renderHerdList(); showHerdView('list'); });
+  $('herdBack').addEventListener('click', function () { renderHerdList(); showHerdView('list'); fitLines(); });
   var herdSearchTimer;
   $('herdSearch').addEventListener('input', function () { clearTimeout(herdSearchTimer); herdSearchTimer = setTimeout(renderHerdList, 200); });
 
@@ -3834,8 +3918,8 @@ window.readLogo = function () {
     gone.filter(match).forEach(function (s) { $('herdGoneRows').appendChild(row(s)); });
     $('herdNone').hidden = all.length > 0;
     $('herdGoneHead').hidden = !gone.filter(match).length;
-    var total = inHerd.reduce(function (t, s) { return t + s.money; }, 0);
-    $('herdSummary').textContent = all.length ? plural(inHerd.length, 'sow') + ' in the herd. ' + money(total) + ' made by them in all.' : '';
+    var total = inHerd.reduce(function (t, s) { return t + s.money; }, 0), goneMoney = gone.reduce(function (t, s) { return t + s.money; }, 0);
+    $('herdSummary').textContent = all.length ? plural(inHerd.length, 'sow') + ' in the herd. ' + money(total) + ' made by them in all.' + (goneMoney ? ' ' + money(goneMoney) + ' more from sows no longer in the herd.' : '') : '';
     fitLines();
   }
 
@@ -3887,6 +3971,7 @@ window.readLogo = function () {
     });
     if (fillInputs) {
       var p = s.profile || {};
+      $('hsName').value = s.name; disarmRename();
       fillSelect('hsStatus', SOW_STATUS, p.status || 'in');
       $('hsBreed').value = p.breed || '';
       $('hsBorn').value = p.born || '';
@@ -3915,6 +4000,50 @@ window.readLogo = function () {
   $('hsBorn').addEventListener('change', function () { saveDetail('born', $('hsBorn').value || ''); });
   $('hsNotes').addEventListener('change', function () { saveDetail('notes', tidy($('hsNotes').value).slice(0, 300)); });
   $('hsHistory').addEventListener('click', function () { var n = herdSowName, m = herdFromMenu; closeHerd(); openSow(n, { name: n, menu: m }); });
+  // Rename a sow everywhere. When the new name is already another sow, ask first, then put the two together.
+  var renameInto = '';
+  function disarmRename() { renameInto = ''; $('hsRename').classList.remove('armed'); $('hsRename').textContent = 'Rename'; }
+  $('hsName').addEventListener('input', disarmRename);
+  function renameSow(from, to) {
+    var a = key(from), b = key(to), names = Object.create(null), now = tick();
+    herdNames().forEach(function (n) { names[key(n)] = n; });
+    function touch(r) { r.updated = now; }
+    data.breedings.concat(data.heats, data.archived, data.sales, data.svaccs).forEach(function (r) {
+      if (r.kind !== 'litter' && r.sow && key(r.sow) === a) { r.sow = to; touch(r); }
+    });
+    allLittersEver().forEach(function (l) {
+      if (key(ownerOf(l.dam, names)) !== a) return;
+      l.dam = tidy(to + ' ' + tidy(l.dam).slice(tidy(from).length)); touch(l);
+    });
+    var mine = data.sows.filter(function (p) { return key(p.name) === a; }), other = a === b ? null : profileOf(to);
+    mine.forEach(function (p, i) {
+      if (!other && !i) { p.name = to; touch(p); return; }
+      if (other) {   // two sets of details: keep the ones already under the new name, fill in what is missing
+        ['breed', 'born', 'notes'].forEach(function (f) { if (!other[f] && p[f]) other[f] = p[f]; });
+        touch(other);
+      }
+      data.sows = data.sows.filter(function (x) { return x !== p; });
+      data.gone.push({ id: p.id, updated: now });
+    });
+  }
+  $('hsNameForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var from = herdSowName, to = tidy($('hsName').value).slice(0, 40);
+    if (!to) { toast('Add her name or number'); return; }
+    if (to === from) { toast('That is already her name'); return; }
+    var twin = key(to) === key(from) ? '' : herdNames().filter(function (n) { return key(n) === key(to); })[0] || '';
+    if (twin && renameInto !== twin) {
+      renameInto = twin;
+      $('hsRename').classList.add('armed'); $('hsRename').textContent = 'Put together';
+      toast(twin + ' is already on file. Tap Put together to move all of ' + from + '’s records to ' + twin + '. This cannot be undone.', 8000);
+      return;
+    }
+    renameSow(from, twin || to);
+    var ok = save();
+    render();
+    openHerdSow(twin || to);
+    if (ok) { flashSaved(); toast(twin ? 'Put together as ' + twin : from + ' is now ' + to); }
+  });
   var hsArmed = false, hsTimer;
   $('hsDelete').addEventListener('click', function () {
     if (!hsArmed) {
@@ -4030,6 +4159,7 @@ window.readLogo = function () {
     if ($('herdSheet').hidden) { closeDrawer(); $('herdSheet').hidden = false; }
     renderReport();
     showHerdView('report');
+    fitLines();   // measured again now that the report can be seen
   }
   $('herdReportBtn').addEventListener('click', openReport);
   $('hrPeriod').addEventListener('change', renderReport);
@@ -4089,7 +4219,7 @@ window.readLogo = function () {
         ul2.appendChild(lineRow([s.name, note], due ? 'Bred \u00b7 due ' + shortDate(due) : '', '', function () { openHerdSow(s.name); }));
       });
       body.appendChild(ul2);
-    } else body.appendChild(el('p', 'none', 'Every sow in the herd has had a litter in the last 6 months.'));
+    } else body.appendChild(el('p', 'none', !active.length ? 'No sows in the herd yet.' : 'Every sow in the herd has had a litter in the last 6 months.'));
     fitLines();
   }
   // When the next herd report is due: the first day of Jan/Jul (every 6 months), each quarter, or each year
@@ -4484,7 +4614,7 @@ window.readLogo = function () {
     if (pushReady() && Notification.permission === 'granted') pushNote = 'Notifications on. Calendar.';
     $('menuReminders').textContent = pushNote;
     $('menuSettings').textContent = 'At ' + hourLabel(S.hour) + '. Choose what you are told about.';
-    var inHerd = herdNames().filter(function (n) { return sowStats(n).status === 'in'; }).length;
+    var inHerd = herdNames().filter(function (n) { return !sowOut(n); }).length;
     $('menuHerd').textContent = inHerd ? plural(inHerd, 'sow') + '. Litters, money made and the herd report.' : 'Every sow, her litters and the money she has made.';
   }
   Array.prototype.forEach.call(document.querySelectorAll('.menuitem'), function (b) {
@@ -4552,7 +4682,8 @@ window.readLogo = function () {
     var jobs = litterTasks();
     var jobsOpen = jobs.filter(function (x) { return !x.done; });
     var soonSv = svOpen().filter(function (x) { return daysUntil(x.st.due) <= 1; }).length;
-    var soonT = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 1; }).length + soonSv;
+    var soonT = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 1; }).length + soonSv
+      + farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 1; }).length;
     var due = comingIn();
 
     // Yellow bar at the top when a sow needs watching now (overdue, today or tomorrow)
@@ -4694,7 +4825,11 @@ window.readLogo = function () {
     if (!$('panel-settings').hidden && $('drawer').classList.contains('open') && !($('vaccList').contains(document.activeElement))) renderVaccList();
     if (!$('herdSheet').hidden) {
       if (herdView === 'list') renderHerdList();
-      else if (herdView === 'sow' && herdSowName) renderHerdSow(false);
+      else if (herdView === 'sow' && herdSowName) {
+        // renamed or removed on another phone: back to the list
+        if (herdNames().some(function (n) { return key(n) === key(herdSowName); })) renderHerdSow(false);
+        else { renderHerdList(); showHerdView('list'); fitLines(); }
+      }
       else if (herdView === 'report') renderReport();
     }
     var jobsNow = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length
@@ -4876,6 +5011,7 @@ window.readLogo = function () {
       else if (off > 730) odd = 'That date is more than 2 years ago.';
     }
     if (!odd && !editing && (heat ? data.heats : data.breedings).some(function (r) { return key(r.sow) === key(sow) && r.date === date && (heat ? r.type === stage && (r.time || r.part || '') === (time || part || '') : key(r.boar) === key(boar)); })) odd = 'That is already on file.';
+    if (!editing && sowOut(sow)) odd = (odd ? odd + ' ' : '') + sow + ' is marked ' + SOW_STATUS.filter(function (x) { return x[0] === profileOf(sow).status; }).map(function (x) { return x[1].toLowerCase(); })[0] + ' in My herd, so she will not show with the sows due.';
     var oddKey = odd + '|' + sow + '|' + date;
     if (odd && oddSaid !== oddKey) { oddSaid = oddKey; toast(odd + ' Tap Save again if it is right.', 6000); return; }
     var lost = heat && !sure ? heatTakesOut(sow, date, stage, editing ? editing.id : '') : null;
@@ -5525,6 +5661,7 @@ window.readLogo = function () {
     var n = allRecords().length;
     $('lastBackup').textContent = !n ? 'Nothing to back up yet.'
       : t ? 'Last exported ' + agoText(t).toLowerCase() + '. Send the file to yourself by email or save it to Files.'
+      : share ? 'Not exported yet. Your farm account also keeps your records online.'
       : 'Not backed up yet. Your records are only on this phone until you export them.';
   }
   $('exportBtn').addEventListener('click', function () {
@@ -6282,6 +6419,7 @@ window.readLogo = function () {
     saveShare(); syncPushSoon(); sharePrefs();
     $('shareMsg').textContent = '';
     showShareState(); updateMenuNotes();
+    if (recovery && $('recoveryBox').scrollIntoView) $('recoveryBox').scrollIntoView({ block: 'center' });
     return syncShare().then(function (ok) { toast(ok || recovery ? farmLabel : farmLabel + '. Its records are still coming. Keep the app open with a signal.', ok ? 0 : 8000); render(); });
   }
   function nameFrom(id) {
@@ -6289,7 +6427,13 @@ window.readLogo = function () {
     if (n && !S.name) { S.name = n; saveSettings(); }
     return n;
   }
-  function busyMsg(t) { $('shareMsg').textContent = t; }
+  // The message sits right under the button that was tapped
+  function busyMsg(t) {
+    var m = $('shareMsg');
+    m.textContent = t;
+    if (t && m.scrollIntoView) m.scrollIntoView({ block: 'nearest' });
+  }
+  $('farmOff').addEventListener('submit', function (e) { e.target.appendChild($('shareMsg')); }, true);
   var OFFLINE = 'Could not reach the farm account service. Check your connection and try again.';
   var TOO_MANY = 'Too many wrong codes were tried from this connection. Wait 10 minutes and try again.';
   $('farmCreateForm').addEventListener('submit', function (e) {
@@ -6722,7 +6866,7 @@ window.readLogo = function () {
   function sowLimitHit(name) {
     var f = share && share.farm;
     if (!f || !f.enforce || f.plan !== 'free') return false;
-    var names = herdNames().filter(function (n) { return sowStats(n).status === 'in'; });
+    var names = herdNames(true).filter(function (n) { return !sowOut(n); });
     if (names.some(function (n) { return key(n) === key(name); })) return false;
     if (names.length < f.limits.sows) return false;
     toast('The free plan covers ' + plural(f.limits.sows, 'sow') + '.' + planPitch('The Farm plan covers unlimited sows and phones: '));
