@@ -823,7 +823,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 40</p>
+  <p class="version" id="version">Version 41</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -4938,7 +4938,7 @@ window.readLogo = function () {
   }
   // Dates may come back from a spreadsheet program written another way: 11/9/2026, 9.11.2026, Nov 9, 2026, 9-Nov-26, or a day number.
   var csvDayFirst = false;   // this file writes the day before the month (worked out from the whole file)
-  function realDate(y, m, d) {
+  function sheetDate(y, m, d) {
     y = +y; m = +m; d = +d;
     if (y < 100) y += 2000;
     var t = new Date(y, m - 1, d);
@@ -4947,17 +4947,17 @@ window.readLogo = function () {
   function readDate(v) {
     v = String(v).trim();
     var m = /^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?!\d)/.exec(v);
-    if (m) return realDate(m[1], m[2], m[3]);
+    if (m) return sheetDate(m[1], m[2], m[3]);
     m = /^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)/.exec(v);
-    if (m) return realDate(m[3], m[2], m[1]);
+    if (m) return sheetDate(m[3], m[2], m[1]);
     m = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4}|\d{2})(?!\d)/.exec(v);
-    if (m) return csvDayFirst ? realDate(m[3], m[2], m[1]) : realDate(m[3], m[1], m[2]);
+    if (m) return csvDayFirst ? sheetDate(m[3], m[2], m[1]) : sheetDate(m[3], m[1], m[2]);
     var mon = function (w) { return ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase()) + 1; };
     m = /^(?:[a-z]+,\s*)?([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/i.exec(v);
-    if (m && mon(m[1])) return realDate(m[3], mon(m[1]), m[2]);
+    if (m && mon(m[1])) return sheetDate(m[3], mon(m[1]), m[2]);
     m = /^(\d{1,2})[\s-]([a-z]{3,9})\.?[\s,-]+(\d{4}|\d{2})$/i.exec(v);
-    if (m && mon(m[2])) return realDate(m[3], mon(m[2]), m[1]);
-    if (/^\d{5}$/.test(v) && +v > 20000 && +v < 73000) { var t = new Date(1899, 11, 30 + +v); return realDate(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
+    if (m && mon(m[2])) return sheetDate(m[3], mon(m[2]), m[1]);
+    if (/^\d{5}$/.test(v) && +v > 20000 && +v < 73000) { var t = new Date(1899, 11, 30 + +v); return sheetDate(t.getFullYear(), t.getMonth() + 1, t.getDate()); }
     return '';
   }
   // Day first when some date in the file can only be read that way (25/12/2026) and none only the other way

@@ -168,6 +168,10 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 41 changes
+
+- Fixes spoken and typed dates such as "December 3rd", "the 14th" and "12/3", which versions 38 to 40 wrongly called "not a real date" (a spreadsheet function had the same name as the voice one).
+
 ## Version 40 changes
 
 - **One daily reminder.** An iPhone on a farm account no longer gets a second "Open the app" alert. The iPhone tells the service which days it has set; only days it does not have yet (added by the crew while its app was closed, or past the 60 days it can hold) are sent, with the real reminder words.
