@@ -248,6 +248,8 @@ h2, h3 { overflow-wrap: anywhere; }
 .chatalerts { display: flex; flex-direction: column; gap: 8px; padding: 12px max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); border-bottom: 2px solid var(--line); }
 .chatalerts p { margin: 0; font-size: 17px; }
 .chatalerts div { display: flex; gap: 8px; }
+.homealerts { padding: 14px 16px; border: 2px solid var(--danger); border-radius: 14px; background: var(--surface); }
+.homealerts b { display: block; margin-bottom: 2px; }
 .chatalerts .btn { min-height: 52px; flex: 1 0 auto; padding: 0 12px; white-space: nowrap; }
 .chatbar { display: flex; gap: 8px; align-items: flex-end; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-top: 2px solid var(--line); background: var(--bg); }
 .chatbar textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 140px; resize: none; padding: 12px 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 18px; }
@@ -519,6 +521,11 @@ window.readLogo = function () {
   </div>
 
   <button type="button" class="alert" id="dueAlert" hidden></button>
+
+  <div class="chatalerts homealerts" id="homeAlerts" role="status" hidden>
+    <p id="homeAlertsText"></p>
+    <div><button type="button" class="btn go" id="homeAlertsOn">Turn on alerts</button><button type="button" class="btn" id="homeAlertsLater">Not now</button></div>
+  </div>
 
   <section class="speak" id="speak" aria-label="Log by voice">
     <button type="button" class="mic" id="micBtn" aria-label="Tap and speak a breeding">
@@ -883,7 +890,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 49</p>
+  <p class="version" id="version">Version 50</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -4808,6 +4815,7 @@ window.readLogo = function () {
     $('homeNoLogo').hidden = !isHome || !noLogo;
     $('speak').hidden = !isHome;
     $('homeBar').hidden = !isHome;
+    placeHomeAlerts();
     if (!isHome) bar.hidden = true;
     $('screenTop').hidden = isHome;
     $('listhead').hidden = isHome;
@@ -5913,7 +5921,7 @@ window.readLogo = function () {
   }
   function setPushLost(on) {
     if (pushLost === on) return;
-    pushLost = on; sharePrefs(); updateMenuNotes();
+    pushLost = on; sharePrefs(); updateMenuNotes(); showHomeAlerts();
     if (chatOpen()) showChatAlerts();
   }
   function newSub() {
@@ -5930,6 +5938,7 @@ window.readLogo = function () {
     return out;
   }
   function showPushState() {
+    showHomeAlerts();
     $('calHint').textContent = 'Makes a calendar file with the reminders you picked in Notification settings, each with an alert at ' + hourLabel(S.hour) + '.';
     var box = $('pushBox');
     if (NATIVE) { showNativeReminders(); return; }
@@ -7935,8 +7944,41 @@ window.readLogo = function () {
     try { localStorage.setItem(ALERTS_LATER, String(Date.now() + 7 * 86400000)); } catch (e) {}
     $('chatAlerts').hidden = true;
   });
-  $('chatAlertsOn').addEventListener('click', function () {
-    var btn = $('chatAlertsOn');
+  // The same on Home, for all of this phone's alerts. "Not now" puts it away for a week; it is not shown for
+  // someone who only switched chat alerts off in Notification settings.
+  var HOME_LATER = KEY + '.homealerts', homeAlert = '';
+  function showHomeAlerts() {
+    alertState().then(function (s) {
+      if (s === 'home' && (NATIVE || navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches))) s = '';   // this phone cannot get them at all
+      homeAlert = s === 'muted' ? '' : s;
+      if (!homeAlert) { try { localStorage.removeItem(HOME_LATER); } catch (e) {} }     // on: should they stop later, say so right away
+      placeHomeAlerts();
+    }).catch(function () { homeAlert = ''; placeHomeAlerts(); });
+  }
+  function placeHomeAlerts() {
+    var later = 0; try { later = Number(localStorage.getItem(HOME_LATER)) || 0; } catch (e) {}
+    var show = tab === 'home' && !!homeAlert && !!share && !!share.token && Date.now() >= later;
+    $('homeAlerts').hidden = !show;
+    if (!show) return;
+    var text = homeAlert === 'blocked' ? 'To fix it, open the iPhone Settings app, tap Notifications, then Sow Tracker, and allow them.'
+      : homeAlert === 'home' ? 'To get them, open Sow Tracker from its Home Screen icon.'
+      : 'It will not tell you about chat messages, new jobs or sows due.';
+    var p = $('homeAlertsText');
+    if (p.getAttribute('data-for') !== homeAlert) {
+      p.setAttribute('data-for', homeAlert); p.textContent = '';
+      p.appendChild(el('b', '', homeAlert === 'blocked' ? 'Alerts are blocked on this phone' : 'Alerts are off on this phone'));
+      p.appendChild(document.createTextNode(text));
+    }
+    $('homeAlertsOn').hidden = homeAlert !== 'off';
+  }
+  $('homeAlertsLater').addEventListener('click', function () {
+    try { localStorage.setItem(HOME_LATER, String(Date.now() + 7 * 86400000)); } catch (e) {}
+    placeHomeAlerts();
+  });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) showHomeAlerts(); });   // allowed or blocked in Settings meanwhile
+  $('homeAlertsOn').addEventListener('click', function () { turnOnAlerts($('homeAlertsOn')); });
+  $('chatAlertsOn').addEventListener('click', function () { turnOnAlerts($('chatAlertsOn')); });
+  function turnOnAlerts(btn) {
     if (btn.disabled) return;
     btn.disabled = true;
     // The iPhone only shows its question right after a tap, so ask first
@@ -7951,9 +7993,9 @@ window.readLogo = function () {
       if (ok) toast('Alerts are on. This phone will tell you about new messages.');
     }).catch(function () { toast('Could not turn on alerts. Check your connection and try again.'); }).then(function () {
       btn.disabled = false;
-      setTimeout(showChatAlerts, 600);
+      setTimeout(function () { showChatAlerts(); showHomeAlerts(); }, 600);
     });
-  });
+  }
   $('chatBtn').addEventListener('click', openChat);
   $('chatClose').addEventListener('click', closeChat);
   $('chatSetup').addEventListener('click', function () { closeChat(); openDrawer(); showPanel('sharing'); });
