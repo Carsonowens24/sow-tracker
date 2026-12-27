@@ -168,6 +168,10 @@ Open it once while you have a signal. After that it opens in the barn with none.
 - iPhone voice, on-phone reminders, the Farm plan purchase with Restore and Manage, and the camera and photo permission messages for the farm logo.
 - Instant crew alerts on iPhone (new jobs, farm chat) through Apple's push service.
 
+## Version 49 changes
+
+- The privacy, terms and support pages and the Contact support button now have a support email. It is a temporary address: change it in `index.html` (`SUPPORT_EMAIL`), `privacy.html`, `terms.html` and `support.html` before launch.
+
 ## Version 48 changes
 
 - **Chat alerts fix themselves.** When an iPhone drops the website version's alert address, the app signs up again by itself. Before, alerts stopped without a word while Options still said they were on.

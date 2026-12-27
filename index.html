@@ -883,7 +883,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 48</p>
+  <p class="version" id="version">Version 49</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -4569,8 +4569,8 @@ window.readLogo = function () {
   // Options side bar on Home: archives, backup, sharing and reminders
   var PANEL_TITLES = { backup: 'Backup', sharing: 'Farm account', reminders: 'Reminders', settings: 'Notification settings', about: 'About and help', logo: 'Farm logo' };
   // Support contact and the web pages for the privacy policy, terms and help.
-  // SUPPORT_EMAIL must be filled in before the app goes to the App Store.
-  var SUPPORT_EMAIL = '';
+  // Temporary address: change it here and in privacy.html, terms.html and support.html before the App Store launch.
+  var SUPPORT_EMAIL = 'carsonowens24@gmail.com';
   var SITE = 'https://carsonowens24.github.io/sow-tracker/';
   function contactSupport(subject, body) {
     if (!SUPPORT_EMAIL) { toast('The support email is not set up yet.'); return; }
