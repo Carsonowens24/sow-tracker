@@ -88,7 +88,7 @@ self.addEventListener('push', (e) => {
     // Farm chat: "Mark: On it." or, for several at once, the last few lines
     const chats = (msgs || []).filter((m) => m.kind === 'chat');
     if (chats.length) {
-      const title = chats.length === 1 ? (chats[0].by || 'Farm chat') : chats.length + ' new chat messages';
+      const title = chats.length === 1 ? (chats[0].by ? chats[0].by + ' in farm chat' : 'Farm chat') : chats.length + ' new chat messages';
       const body = chats.length === 1 ? chats[0].text : chats.slice(-4).map((m) => (m.by ? m.by + ': ' : '') + m.text).join('\n');
       shown.push(self.registration.showNotification(title, { body, tag: 'chat-' + Date.now(), icon, data: { open: 'chat' } }));
     }

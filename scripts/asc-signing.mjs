@@ -68,6 +68,11 @@ async function setup() {
     await api('POST', '/bundleIdCapabilities', { data: { type: 'bundleIdCapabilities', attributes: { capabilityType: 'PUSH_NOTIFICATIONS' }, relationships: { bundleId: { data: { type: 'bundleIds', id: bundle.id } } } } });
     console.log('Turned on Push Notifications for the app ID.');
   }
+  // ... and Sign in with Apple
+  if (!(caps.data || []).some((c) => c.attributes.capabilityType === 'APPLE_ID_AUTH')) {
+    await api('POST', '/bundleIdCapabilities', { data: { type: 'bundleIdCapabilities', attributes: { capabilityType: 'APPLE_ID_AUTH', settings: [{ key: 'APPLE_ID_AUTH_APP_CONSENT', options: [{ key: 'PRIMARY_APP_CONSENT' }] }] }, relationships: { bundleId: { data: { type: 'bundleIds', id: bundle.id } } } } });
+    console.log('Turned on Sign in with Apple for the app ID.');
+  }
 
   // 3. An App Store profile for this build
   const name = 'Sow Tracker build ' + (process.env.GITHUB_RUN_NUMBER || Date.now());

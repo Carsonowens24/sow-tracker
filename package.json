@@ -16,7 +16,8 @@
     "@capacitor/local-notifications": "8.3.2",
     "@capacitor/push-notifications": "8.1.4",
     "@capacitor/share": "8.0.3",
-    "@capgo/native-purchases": "8.11.2"
+    "@capgo/native-purchases": "8.11.2",
+    "sow-apple-sign-in": "file:plugins/apple-sign-in"
   },
   "devDependencies": {
     "@capacitor/cli": "8.6.3"

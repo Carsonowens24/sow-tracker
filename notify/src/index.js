@@ -10,7 +10,7 @@
 // on the phone then shows the notification with the sow details.
 
 import { DurableObject } from 'cloudflare:workers';
-import { verifyAppleJWS, farmAccountToken } from './apple.js';
+import { verifyAppleJWS, farmAccountToken, verifyAppleId, revokeAppleId } from './apple.js';
 
 // The web app, and the iPhone app (which loads the same app from capacitor://localhost)
 const ALLOWED_ORIGINS = ['https://carsonowens24.github.io', 'capacitor://localhost'];
@@ -225,11 +225,13 @@ export class Store extends DurableObject {
     // Cut to a length without splitting an emoji in half
     const clip = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '') + '\u2026' : t; };
     let title = 'Sow Tracker', text = 'Open the app to see what is new.';
-    if (m.kind === 'chat') { title = clip(m.by || 'Farm chat', 60); text = clip(m.text, 180); }
+    if (m.kind === 'chat') { title = m.by ? clip(m.by, 40) + ' in farm chat' : 'Farm chat'; text = clip(m.text, 180); }
     else if (m.kind === 'job') { title = 'New job' + (m.by ? ' from ' + clip(m.by, 40) : ''); text = clip(m.text, 160) + (m.who ? ' (for ' + clip(m.who, 40) + ')' : ''); }
     else if (m.kind === 'test') { title = 'Sow Tracker test'; text = 'Alerts from your farm are working on this phone.'; }
     else if (m.kind === 'daily') { if (m.title) { title = clip(m.title, 100); text = clip(m.body, 600); } else text = 'You have reminders today. Open the app to see them.'; }
     if (more && msgs.every((x) => x.kind === 'job')) { title = msgs.length + ' new jobs' + (msgs.every((x) => x.by === m.by) && m.by ? ' from ' + clip(m.by, 40) : ''); text = clip(msgs.map((x) => clip(x.text, 80)).join('\n'), 400); }
+    // Several chat messages at once: each line says who wrote it
+    else if (more && msgs.every((x) => x.kind === 'chat')) { title = msgs.length + ' new chat messages'; text = clip(msgs.slice(-4).map((x) => (x.by ? clip(x.by, 40) + ': ' : '') + clip(x.text, 120)).join('\n'), 500); }
     else if (more) text += ' (+' + more + ' more)';
     const res = await fetch((this.env.APNS_HOST || 'https://api.push.apple.com') + '/3/device/' + endpoint.slice(5), {
       method: 'POST',
@@ -575,6 +577,49 @@ export class Vault extends DurableObject {
 
 // One of these per farm. It holds the farm's records, its members, and who may get in.
 // Each phone that joins gets its own secret token; removing a member makes their token useless.
+/* ---------- people's own accounts (one object per person who signed in with Apple) ---------- */
+// Keeps their name, which farms to look on, and which phones are signed in. Who is on a farm, and as what, is
+// always decided by the farm itself: a farm's member carries the account's id (acct).
+const SESSIONS_MAX = 10;          // phones signed in per person; the one not used for longest drops off
+const ACCOUNT_FARMS_MAX = 40;
+const MEMBER_PHONES = 5;          // phones one person can have on a farm
+const PHONE_FARMS = 20;           // farms one phone can send at a time
+export class Account extends DurableObject {
+  async read() { return this.ctx.storage.get('acct'); }
+  async signIn(name) {
+    const had = await this.read(), a = had || { created: Date.now(), name: '', farms: [], sessions: [] };
+    if (!a.name) a.name = cleanName(name, 40);
+    const token = randomToken();
+    a.sessions.push({ h: await hash('ses:' + token), seen: Date.now() });
+    a.sessions = a.sessions.sort((x, y) => y.seen - x.seen).slice(0, SESSIONS_MAX);
+    await this.ctx.storage.put('acct', a);
+    return { token, name: a.name, isNew: !had };
+  }
+  async open(token) {
+    const a = await this.read(), h = await hash('ses:' + token), s = a && a.sessions.find((x) => x.h === h);
+    if (!s) return null;
+    if (Date.now() - s.seen > 3600000) { s.seen = Date.now(); await this.ctx.storage.put('acct', a); }
+    return { name: a.name, farms: a.farms };
+  }
+  async change(add, drop) {
+    const a = await this.read();
+    if (!a) return;
+    const farms = a.farms.filter((f) => !drop.includes(f));
+    add.forEach((f) => { if (!farms.includes(f)) farms.push(f); });
+    if (farms.length === a.farms.length && farms.every((f, i) => f === a.farms[i])) return;
+    a.farms = farms.slice(-ACCOUNT_FARMS_MAX);
+    await this.ctx.storage.put('acct', a);
+  }
+  // Signs out one phone, or every phone but that one
+  async signOut(token, others) {
+    const a = await this.read(), h = await hash('ses:' + token);
+    if (!a) return;
+    a.sessions = a.sessions.filter((x) => (x.h === h) === !!others);
+    await this.ctx.storage.put('acct', a);
+  }
+  async wipe() { await this.ctx.storage.deleteAll(); }
+}
+
 export class Farm extends DurableObject {
   // A farm in its 30 days after being deleted counts as gone everywhere, except for bringing it back
   async meta() { const m = await this.rawMeta(); return m && m.deletedAt ? undefined : m; }
@@ -600,6 +645,8 @@ export class Farm extends DurableObject {
       await v.keep(day, i, parts);
     }
     const { pendingRecovery, usedRecovery, deletedAt, eraseAt, ...keep } = meta;
+    const owner = (await this.members()).find((m) => m.role === 'owner');
+    keep.ownerAcct = (owner && owner.acct) || '';   // so the owner's sign-in can still bring the farm back from the second copy
     await v.finish(day, info.count, info.parts, { meta: keep, logo: (await this.ctx.storage.get('logo')) || '' });
     const now = await this.rawMeta();              // the farm may have changed while the copy was made
     if (now) { now.vaultDay = day; await this.ctx.storage.put('meta', now); }
@@ -632,7 +679,7 @@ export class Farm extends DurableObject {
   async undelete(token) {
     const meta = await this.rawMeta();
     if (!meta) return { error: 'no farm' };
-    const h = await hash('tok:' + token), me = (await this.members()).find((m) => m.tokenHash === h);
+    const h = await hash('tok:' + token), me = (await this.members()).find((m) => this.holds(m, h));
     if (!me || me.role !== 'owner') return { error: 'owner only' };
     if (!meta.deletedAt) return { memberId: me.id };          // already back (the answer got lost the first time)
     if (!this.canWake(meta)) return { error: 'no farm' };
@@ -668,14 +715,96 @@ export class Farm extends DurableObject {
     await this.putMembers(list);
     return { member: m, token };
   }
+  // Someone who is signed in can be on the farm from more than one phone. Each phone has its own token:
+  // the first is m.tokenHash, the rest are in m.more.
+  holds(m, h) { return m.tokenHash === h || (m.more || []).some((x) => x.h === h); }
+  phonesOf(m) { return (m.tokenHash ? [{ h: m.tokenHash, at: m.tokenAt || m.lastSeen || m.joined || 0 }] : []).concat(m.more || []); }
+  // out: why the phones that are let go are off the farm, so they can say so
+  setPhones(m, list, out) {
+    const keep = list.sort((a, b) => b.at - a.at).slice(0, MEMBER_PHONES);
+    if (out) m.out = (m.out || []).concat(this.phonesOf(m).filter((x) => !keep.some((y) => y.h === x.h)).map((x) => ({ h: x.h, why: out }))).slice(-10);
+    m.tokenHash = keep[0] ? keep[0].h : ''; m.tokenAt = keep[0] ? keep[0].at : 0;
+    m.more = keep.slice(1);
+    if (!m.more.length) delete m.more;
+  }
+  async whyOut(token) {
+    const h = await hash('tok:' + token);
+    for (const m of await this.members()) { const o = (m.out || []).find((x) => x.h === h); if (o) return o.why; }
+    return '';
+  }
+  // A phone on this farm belongs to someone who signed in: their account can find the farm from now on.
+  // When they were on the farm twice (two phones that joined apart), the two become one, keeping the owner's place.
+  async claim(token, acct) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    if (me.acct && me.acct !== acct) return { error: 'taken' };
+    let list = await this.members();
+    const mine = list.find((m) => m.id === me.id), other = list.find((m) => m.acct === acct && m.id !== me.id);
+    let keep = mine, gone = '';
+    if (other) {
+      const drop = mine.role === 'owner' ? other : mine;
+      keep = drop === mine ? other : mine; gone = drop.id;
+      this.setPhones(keep, this.phonesOf(keep).concat(this.phonesOf(drop)));
+      list = list.filter((m) => m !== drop);
+      await this.ctx.storage.delete('rem:' + gone);
+    }
+    if (other || keep.acct !== acct) { keep.acct = acct; await this.putMembers(list); }
+    return { memberId: keep.id, role: keep.role, name: (await this.meta()).name, gone };
+  }
+  // A phone someone just signed in on: gives it a token of its own for this farm
+  async openFor(acct, farmId, name, enforce) {
+    let meta = await this.rawMeta(), woke = null;
+    if (!meta) {
+      // The farm's own storage is lost: its owner's sign-in brings it back from the second copy
+      const snap = await this.vault(farmId).farm();
+      if (!snap || !snap.meta || !snap.meta.ownerAcct || snap.meta.ownerAcct !== acct) return { error: 'no farm' };
+      meta = await this.rebuild(farmId, snap.meta.recoveryHash);
+      if (!meta) return { error: 'no farm' };
+      const { member } = await this.addMember([], name, 'owner');
+      const l = await this.members(); l.find((m) => m.id === member.id).acct = acct; await this.putMembers(l);
+      woke = { invite: meta.invite, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+    }
+    const list = await this.members(), m = list.find((x) => x.acct === acct);
+    if (!m) return { error: 'not member' };
+    if (meta.deletedAt && (m.role !== 'owner' || !this.canWake(meta))) return { error: 'closed' };
+    const token = randomToken(), it = { h: await hash('tok:' + token), at: Date.now() };
+    // The free plan covers one phone: the newest one
+    if (enforce && planOf(meta) === 'free' && !meta.deletedAt) this.setPhones(m, [it], 'phone');
+    else this.setPhones(m, this.phonesOf(m).concat([it]), 'phone');
+    m.lastSeen = Date.now();
+    await this.putMembers(list);
+    return { token, memberId: m.id, role: m.role, name: meta.name, ...(meta.deletedAt ? { deleted: true, until: meta.eraseAt } : {}), ...(woke ? { woke } : {}) };
+  }
+  // Signing out: one phone lets go of the farm (its person stays on it), or every phone of theirs but one
+  async letGo(acct, token, others) {
+    const list = await this.members(), m = list.find((x) => x.acct === acct), h = await hash('tok:' + token);
+    if (!m) return;
+    this.setPhones(m, this.phonesOf(m).filter((x) => (x.h === h) === !!others), others ? 'out' : '');
+    await this.putMembers(list);
+  }
+  async peek(acct) {
+    const meta = await this.rawMeta(), m = meta && (await this.members()).find((x) => x.acct === acct);
+    return m ? { id: m.id, role: m.role, name: meta.name, deleted: !!meta.deletedAt } : null;
+  }
+  // An account is being deleted: its person comes off the farm (never the owner of a farm in use; that is checked first)
+  async forget(acct) {
+    const meta = await this.rawMeta(), list = await this.members(), m = list.find((x) => x.acct === acct);
+    if (!m) return {};
+    if (meta && meta.deletedAt) { delete m.acct; await this.putMembers(list); return {}; }
+    if (m.role === 'owner') return { error: 'owner' };
+    await this.putMembers(list.filter((x) => x !== m));
+    await this.ctx.storage.delete('rem:' + m.id);
+    return { gone: m.id };
+  }
   async auth(token) {
     if (typeof token !== 'string' || token.length < 20) return null;
     if (!(await this.meta())) return null;         // deleted
     const h = await hash('tok:' + token);
     const list = await this.members();
-    const m = list.find((x) => x.tokenHash === h);
+    const m = list.find((x) => this.holds(x, h));
     if (!m) return null;
-    if (Date.now() - (m.lastSeen || 0) > 3600000) { m.lastSeen = Date.now(); await this.putMembers(list); }
+    const more = (m.more || []).find((x) => x.h === h), at = more ? more.at : m.tokenAt || (m.more ? 0 : m.lastSeen) || 0;
+    if (Date.now() - Math.min(m.lastSeen || 0, at) > 3600000) { m.lastSeen = Date.now(); if (more) more.at = Date.now(); else m.tokenAt = Date.now(); await this.putMembers(list); }
     return m;
   }
   // A Farm plan purchase, renewal or refund from the App Store (already checked as signed by Apple).
@@ -734,7 +863,7 @@ export class Farm extends DurableObject {
     return {
       farmId: meta.farmId, name: meta.name, plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '', planRenews: meta.planRenews !== false, enforce: !!enforce,
       limits: { phones: FREE_PHONES, sows: FREE_SOWS },
-      memberId: me.id, role: me.role,
+      memberId: me.id, role: me.role, signedIn: !!me.acct,
       invite: me.role === 'owner' ? meta.invite : '',
       logoAt: meta.logoAt || 0,
       members: list.map((m) => ({ id: m.id, name: m.name, role: m.role, lastSeen: m.lastSeen, joined: m.joined }))
@@ -753,7 +882,7 @@ export class Farm extends DurableObject {
     let list = await this.members();
     // The same phone joining again (after the app lost its farm details) replaces its old entry instead of adding a second one
     const was = list.length;
-    if (device) list = list.filter((m) => !(m.role !== 'owner' && m.deviceHash === device));
+    if (device) list = list.filter((m) => !(m.role !== 'owner' && !m.acct && m.deviceHash === device));
     if (list.length === was && enforce && planOf(meta) === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
     if (!list.length) return { error: 'no farm' };   // a farm everyone left is gone; an old invite never makes a new owner
     const { member, token } = await this.addMember(list, name, 'member', device);
@@ -830,7 +959,8 @@ export class Farm extends DurableObject {
       await this.putMembers(list);
       // The old owner's recovery code stops working; the new owner gets their own at their next sync
       const rec = await this.newRecovery(meta);
-      meta.pendingRecovery = { member: target, code: rec.recovery };
+      if (!t.acct) meta.pendingRecovery = { member: target, code: rec.recovery };   // someone signed in does not need a code
+      else delete meta.pendingRecovery;
       delete meta.usedRecovery;
       out.oldRecoveryHash = rec.oldRecoveryHash; out.recoveryHash = rec.recoveryHash;
     } else if (action === 'newInvite') {
@@ -1087,7 +1217,7 @@ export class Farm extends DurableObject {
     if (!meta) return { error: 'no farm' };
     if (!token) return { error: 'closed' };   // every phone has its own farm token now
     const me = await this.auth(token);
-    if (!me) return { error: 'not member' };
+    if (!me) return { error: 'not member', why: await this.whyOut(token) };
     await this.readyMeta(meta);
     const farm = await this.info(me, enforce);
     if (meta.pendingRecovery && meta.pendingRecovery.member === me.id && me.role === 'owner') {
@@ -1345,6 +1475,77 @@ export default {
           }
           return reply(request, { ok: true });
         } catch (e) { return reply(request, { error: 'bad notice' }, 400); }
+      }
+      // ---- Signing in with Apple ----
+      if (url.pathname.startsWith('/account/')) {
+        const what = url.pathname.slice(9), farmOf = (id) => env.FARM.get(env.FARM.idFromName('farm:' + id));
+        const acctOf = (id) => env.ACCOUNT.get(env.ACCOUNT.idFromName('acct:' + id));
+        const auds = [BUNDLE_ID].concat(env.APPLE_WEB_ID ? [env.APPLE_WEB_ID] : []);
+        if (what === 'signin') {
+          if (tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
+          let who;
+          try { who = await verifyAppleId(body.idToken, body.nonce, auds); }
+          catch (e) {
+            if (e.message === 'apple down') return reply(request, { error: 'apple down' }, 503);
+            noteTry(request); return reply(request, { error: 'bad sign-in' }, 403);
+          }
+          const id = await hash('apple:' + who.sub), out = await acctOf(id).signIn(body.name);
+          return reply(request, { ok: true, session: id + '.' + out.token, name: out.name, isNew: out.isNew });
+        }
+        // Everything else comes from a phone that is signed in
+        const [id, ses] = String(body.session || '').split('.');
+        const acct = /^[\w-]{32}$/.test(id || '') && ses ? acctOf(id) : null, me = acct ? await acct.open(ses) : null;
+        if (!me) return reply(request, { error: 'signed out' }, 403);
+        const have = (Array.isArray(body.have) ? body.have : []).slice(0, PHONE_FARMS)
+          .map((f) => ({ farmId: shareCode(f && f.farmId), token: String((f && f.token) || '') })).filter((f) => f.farmId);
+        if (what === 'sync') {
+          // The phone's farms go on the account, and the account's other farms go to the phone
+          const known = (Array.isArray(body.known) ? body.known : []).slice(0, 100).map(shareCode), linked = [], taken = [], farms = [], gone = [];
+          for (const f of have) {
+            const r = await farmOf(f.farmId).claim(f.token, id);
+            if (r.error) { if (r.error === 'taken') taken.push(f.farmId); continue; }
+            if (r.gone) await store.clearFarm(await hash('farm:' + f.farmId), [r.gone]);
+            linked.push({ farmId: f.farmId, memberId: r.memberId, role: r.role, name: r.name });
+          }
+          for (const farmId of body.only === true ? [] : me.farms) {      // only: just tie this phone's farms
+            if (known.includes(farmId) || have.some((f) => f.farmId === farmId)) continue;
+            const r = await farmOf(farmId).openFor(id, farmId, me.name, env.LIMITS === 'on');
+            if (r.error === 'closed') continue;              // deleted, and may still be brought back by its owner
+            if (r.error) { gone.push(farmId); continue; }
+            if (r.woke) { await wakeFarm(store, farmOf(farmId), farmId, r.woke); delete r.woke; }
+            farms.push({ farmId, ...r });
+          }
+          await acct.change(linked.map((f) => f.farmId), gone);
+          return reply(request, { ok: true, name: me.name, linked, taken, farms });
+        }
+        if (what === 'signout' || what === 'others') {
+          const others = what === 'others';
+          for (const farmId of new Set(me.farms.concat(have.map((f) => f.farmId)))) {
+            const mine = have.find((f) => f.farmId === farmId);
+            if (mine || others) await farmOf(farmId).letGo(id, mine ? mine.token : '', others);
+          }
+          await acct.signOut(ses, others);
+          return reply(request, { ok: true });
+        }
+        if (what === 'delete') {
+          // Asked for with a fresh Apple sign-in, so nobody else holding the phone can do it
+          let who;
+          try { who = await verifyAppleId(body.idToken, body.nonce, auds); }
+          catch (e) { return reply(request, { error: e.message === 'apple down' ? 'apple down' : 'bad sign-in' }, 403); }
+          if (await hash('apple:' + who.sub) !== id) return reply(request, { error: 'other account' }, 403);
+          const own = [];
+          for (const farmId of me.farms) { const p = await farmOf(farmId).peek(id); if (p && p.role === 'owner' && !p.deleted) own.push(p.name); }
+          if (own.length) return reply(request, { error: 'owner', farms: own }, 409);
+          for (const farmId of me.farms) {
+            const r = await farmOf(farmId).forget(id);
+            if (r.error) return reply(request, { error: 'owner', farms: [] }, 409);
+            if (r.gone) await store.clearFarm(await hash('farm:' + farmId), [r.gone]);
+          }
+          await acct.wipe();
+          const redirect = who.aud === env.APPLE_WEB_ID ? CONTACT : '';
+          return reply(request, { ok: true, revoked: await revokeAppleId(env, who.aud, String(body.code || ''), redirect) });
+        }
+        return reply(request, { error: 'not found' }, 404);
       }
       // ---- Farm accounts ----
       if (url.pathname.startsWith('/farm/')) {

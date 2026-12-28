@@ -115,3 +115,61 @@ export async function farmAccountToken(farmId) {
   const x = Array.from(h, (b) => b.toString(16).padStart(2, '0')).join('');
   return x.slice(0, 8) + '-' + x.slice(8, 12) + '-' + x.slice(12, 16) + '-' + x.slice(16, 20) + '-' + x.slice(20);
 }
+
+/* ---------- Sign in with Apple ---------- */
+// The phone gets a signed note from Apple saying who signed in. It is checked here: signed with one of Apple's
+// current keys, made for this app, made just now, and made for this very request (the nonce).
+const APPLE_ID = 'https://appleid.apple.com';
+let idKeys = [], idKeysAt = 0;
+async function appleKey(kid) {
+  const find = () => idKeys.find((k) => k.kid === kid && k.kty === 'RSA');
+  // Apple changes its keys now and then: asked again once a day, or when a new one turns up (at most once a minute)
+  if (!idKeysAt || Date.now() - idKeysAt > 86400000 || (!find() && Date.now() - idKeysAt > 60000)) {
+    const res = await fetch(APPLE_ID + '/auth/keys');
+    if (!res.ok) throw new Error('apple down');
+    idKeys = (await res.json()).keys || []; idKeysAt = Date.now();
+  }
+  return find();
+}
+async function sha256hex(text) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+// Returns { sub, aud }: Apple's own id for this person (the same on all their phones), and which of our apps asked
+export async function verifyAppleId(idToken, nonce, auds) {
+  if (typeof idToken !== 'string' || idToken.length > 10000 || typeof nonce !== 'string' || nonce.length < 20 || nonce.length > 200) throw new Error('bad sign-in');
+  const parts = idToken.split('.');
+  if (parts.length !== 3) throw new Error('bad sign-in');
+  const read = (p) => JSON.parse(new TextDecoder().decode(b64url(p)));
+  const head = read(parts[0]), body = read(parts[1]);
+  if (head.alg !== 'RS256') throw new Error('bad sign-in');
+  const jwk = await appleKey(String(head.kid || ''));
+  if (!jwk) throw new Error('bad sign-in');
+  const pub = await crypto.subtle.importKey('jwk', { kty: 'RSA', n: jwk.n, e: jwk.e }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  if (!(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', pub, b64url(parts[2]), new TextEncoder().encode(parts[0] + '.' + parts[1])))) throw new Error('bad sign-in');
+  const now = Date.now() / 1000;
+  if (body.iss !== APPLE_ID || typeof body.aud !== 'string' || !auds.includes(body.aud)) throw new Error('bad sign-in');
+  if (!(body.exp > now) || !(body.iat > now - 900) || !(body.iat < now + 300)) throw new Error('bad sign-in');
+  if (body.nonce !== await sha256hex(nonce)) throw new Error('bad sign-in');
+  if (typeof body.sub !== 'string' || body.sub.length < 5) throw new Error('bad sign-in');
+  return { sub: body.sub, aud: body.aud };
+}
+// Someone deleted their account: tell Apple to forget the sign-in too. Needs a Sign in with Apple key
+// (APPLE_KEY, APPLE_KEY_ID). Gives false when that is not set up or Apple did not take it; the app then says how to do it by hand.
+export async function revokeAppleId(env, aud, code, redirect) {
+  if (!env.APPLE_KEY || !env.APPLE_KEY_ID || !env.APNS_TEAM_ID || !code) return false;
+  try {
+    const enc = new TextEncoder(), out = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const pem = String(env.APPLE_KEY).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+    const k = await crypto.subtle.importKey('pkcs8', b64(pem), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    const now = Math.floor(Date.now() / 1000);
+    const text = out(enc.encode(JSON.stringify({ alg: 'ES256', kid: env.APPLE_KEY_ID }))) + '.' + out(enc.encode(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: now, exp: now + 600, aud: APPLE_ID, sub: aud })));
+    const secret = text + '.' + out(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k, enc.encode(text)));
+    const ask = (path, form) => fetch(APPLE_ID + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: aud, client_secret: secret, ...form }).toString() });
+    const got = await ask('/auth/token', { grant_type: 'authorization_code', code, ...(redirect ? { redirect_uri: redirect } : {}) });
+    if (!got.ok) return false;
+    const t = await got.json();
+    const token = t.refresh_token || t.access_token;
+    if (!token) return false;
+    return (await ask('/auth/revoke', { token, token_type_hint: t.refresh_token ? 'refresh_token' : 'access_token' })).ok;
+  } catch (e) { return false; }
+}

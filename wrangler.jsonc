@@ -6,7 +6,11 @@
   // Wakes up once an hour to see whether any phone has a sow due today.
   "triggers": { "crons": ["0 * * * *"] },
   // Free plan limits (3 sows, 1 phone). "off" until the App Store version can take payments.
-  "vars": { "LIMITS": "off" },
-  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }, { "name": "FARM", "class_name": "Farm" }, { "name": "VAULT", "class_name": "Vault" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }, { "tag": "v2", "new_sqlite_classes": ["Farm"] }, { "tag": "v3", "new_sqlite_classes": ["Vault"] }]
+  "vars": {
+    "LIMITS": "off",
+    // Sign in with Apple on the website: the Services ID from developer.apple.com (empty: iPhone app only).
+    "APPLE_WEB_ID": ""
+  },
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "Store" }, { "name": "FARM", "class_name": "Farm" }, { "name": "VAULT", "class_name": "Vault" }, { "name": "ACCOUNT", "class_name": "Account" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store"] }, { "tag": "v2", "new_sqlite_classes": ["Farm"] }, { "tag": "v3", "new_sqlite_classes": ["Vault"] }, { "tag": "v4", "new_sqlite_classes": ["Account"] }]
 }
