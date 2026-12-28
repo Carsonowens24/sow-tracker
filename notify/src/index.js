@@ -593,7 +593,7 @@ export class Account extends DurableObject {
     a.sessions.push({ h: await hash('ses:' + token), seen: Date.now() });
     a.sessions = a.sessions.sort((x, y) => y.seen - x.seen).slice(0, SESSIONS_MAX);
     await this.ctx.storage.put('acct', a);
-    return { token, name: a.name, isNew: !had };
+    return { token, name: a.name, email: a.email || '', isNew: !had };
   }
   async open(token) {
     const a = await this.read(), h = await hash('ses:' + token), s = a && a.sessions.find((x) => x.h === h);
@@ -610,14 +610,94 @@ export class Account extends DurableObject {
     a.farms = farms.slice(-ACCOUNT_FARMS_MAX);
     await this.ctx.storage.put('acct', a);
   }
-  // Signs out one phone, or every phone but that one
-  async signOut(token, others) {
-    const a = await this.read(), h = await hash('ses:' + token);
+  async allFarms() { const a = await this.read(); return a ? a.farms : []; }
+  // Signs out one phone, or every phone but that one, or all of them
+  async signOut(token, others, all) {
+    const h = await hash('ses:' + token), a = await this.read();
     if (!a) return;
-    a.sessions = a.sessions.filter((x) => (x.h === h) === !!others);
+    a.sessions = all ? [] : a.sessions.filter((x) => (x.h === h) === !!others);
     await this.ctx.storage.put('acct', a);
   }
   async wipe() { await this.ctx.storage.deleteAll(); }
+  // What the account page shows, and which logins to erase with the account
+  async about() { const a = await this.read(); return a ? { name: a.name, farms: a.farms, email: a.email || '', apple: !!a.apple || !a.email, logins: a.logins || [] } : null; }   // no email: made with Apple
+  async addLogin(key, email) {
+    const a = await this.read();
+    if (!a) return;
+    a.logins = (a.logins || []).filter((k) => k !== key).concat(key);
+    if (email) a.email = email; else a.apple = true;
+    await this.ctx.storage.put('acct', a);
+  }
+
+  /* A login is an object of its own, named after the email address or the Apple ID, that points at an account.
+     Only a one-way hash of the password is kept. */
+  async login() { return this.ctx.storage.get('login'); }
+  async loginTo() { const l = await this.login(); return l ? l.to : ''; }
+  async loginPoint(to) { await this.ctx.storage.put('login', { to }); }
+  async loginMake(to, password) {
+    if (await this.login()) return false;
+    const salt = randomToken(), pw = await keyHash(password, salt);
+    if (await this.login()) return false;                 // someone else took it while this one was being hashed
+    await this.ctx.storage.put('login', { to, salt, pw });
+    return true;
+  }
+  // 10 wrong passwords in a row lock the login for 15 minutes. The try is counted before the slow part, so many at once do not slip by.
+  async loginCheck(password) {
+    const l = await this.login();
+    if (!l || !l.pw) { await keyHash(password, 'nobody'); return { error: 'wrong' }; }
+    if (l.wait && Date.now() < l.wait) return { error: 'wait' };
+    l.fails = (l.fails || 0) + 1;
+    if (l.fails >= 10) { l.fails = 0; l.wait = Date.now() + 15 * 60000; }
+    await this.ctx.storage.put('login', l);
+    if (!sameText(await keyHash(password, l.salt), l.pw)) return { error: 'wrong' };
+    const now = await this.login();
+    if (!now || now.pw !== l.pw) return { error: 'wrong' };
+    delete now.fails; delete now.wait;
+    await this.ctx.storage.put('login', now);
+    return { to: now.to };
+  }
+  async loginSet(password) {
+    const salt = randomToken(), pw = await keyHash(password, salt), l = await this.login();
+    if (l) await this.ctx.storage.put('login', { to: l.to, salt, pw, sent: l.sent || [] });
+  }
+  // A code to set a new password: good for 30 minutes and 5 tries, at most 3 an hour
+  async resetStart() {
+    const l = await this.login();
+    if (!l || !l.pw) return '';
+    const sent = (l.sent || []).filter((t) => Date.now() - t < 3600000);
+    if (sent.length >= 3) return '';
+    const code = randomCode(8);
+    l.sent = sent.concat(Date.now()); l.reset = { h: await hash('rst:' + code), until: Date.now() + 30 * 60000, tries: 0 };
+    await this.ctx.storage.put('login', l);
+    return code;
+  }
+  async resetUse(code, password) {
+    const h = await hash('rst:' + code), l = await this.login(), r = l && l.reset;
+    if (!r || Date.now() > r.until || r.tries >= 5) return { error: 'bad code' };
+    if (!sameText(r.h, h)) { r.tries++; await this.ctx.storage.put('login', l); return { error: 'bad code' }; }
+    delete l.reset;
+    await this.ctx.storage.put('login', l);
+    await this.loginSet(password);
+    return { to: l.to };
+  }
+}
+// The phone does the slow part (600,000 rounds, see stretch in index.html) and sends the result, never the password.
+// It is hashed once more here, so what is stored cannot be used to sign in.
+const goodKey = (v) => /^[0-9a-f]{64}$/.test(String(v || ''));
+const keyHash = (k, salt) => hash('pw:' + salt + ':' + k);
+function sameText(a, b) {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+function cleanEmail(v) { const e = String(v || '').trim().toLowerCase(); return e.length <= 120 && /^[^\s@<>",;:]+@[^\s@<>",;:]+\.[^\s@<>",;:]{2,}$/.test(e) ? e : ''; }
+// Email goes out through Resend once the secrets MAIL_KEY and MAIL_FROM are set
+const canMail = (env) => !!(env.MAIL_KEY && env.MAIL_FROM);
+async function sendMail(env, to, subject, text) {
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.MAIL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text }) });
+  if (!r.ok) console.log('email failed', r.status);
+  return r.ok;
 }
 
 export class Farm extends DurableObject {
@@ -750,6 +830,19 @@ export class Farm extends DurableObject {
     }
     if (other || keep.acct !== acct) { keep.acct = acct; await this.putMembers(list); }
     return { memberId: keep.id, role: keep.role, name: (await this.meta()).name, gone };
+  }
+  // Someone joined their two accounts into one
+  async moveAcct(from, to) {
+    let list = await this.members();
+    const a = list.find((m) => m.acct === from), b = list.find((m) => m.acct === to);
+    if (!a) return { gone: '' };
+    if (!b) { a.acct = to; await this.putMembers(list); return { gone: '' }; }
+    const keep = a.role === 'owner' ? a : b, drop = keep === a ? b : a;
+    this.setPhones(keep, this.phonesOf(keep).concat(this.phonesOf(drop)));
+    keep.acct = to;
+    await this.putMembers(list.filter((m) => m !== drop));
+    await this.ctx.storage.delete('rem:' + drop.id);
+    return { gone: drop.id };
   }
   // A phone someone just signed in on: gives it a token of its own for this farm
   async openFor(acct, farmId, name, enforce) {
@@ -1476,10 +1569,12 @@ export default {
           return reply(request, { ok: true });
         } catch (e) { return reply(request, { error: 'bad notice' }, 400); }
       }
-      // ---- Signing in with Apple ----
+      // ---- Accounts: email and password, or Apple ----
       if (url.pathname.startsWith('/account/')) {
         const what = url.pathname.slice(9), farmOf = (id) => env.FARM.get(env.FARM.idFromName('farm:' + id));
         const acctOf = (id) => env.ACCOUNT.get(env.ACCOUNT.idFromName('acct:' + id));
+        const loginOf = (key) => env.ACCOUNT.get(env.ACCOUNT.idFromName('login:' + key));
+        const signedIn = async (id, name) => { const a = await acctOf(id).signIn(name); return { ok: true, session: id + '.' + a.token, name: a.name, email: a.email, isNew: a.isNew }; };
         const auds = [BUNDLE_ID].concat(env.APPLE_WEB_ID ? [env.APPLE_WEB_ID] : []);
         if (what === 'signin') {
           if (tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
@@ -1489,8 +1584,47 @@ export default {
             if (e.message === 'apple down') return reply(request, { error: 'apple down' }, 503);
             noteTry(request); return reply(request, { error: 'bad sign-in' }, 403);
           }
-          const id = await hash('apple:' + who.sub), out = await acctOf(id).signIn(body.name);
-          return reply(request, { ok: true, session: id + '.' + out.token, name: out.name, isNew: out.isNew });
+          const key = await hash('apple:' + who.sub), id = (await loginOf(key).loginTo()) || key;
+          const out = await signedIn(id, body.name);
+          await acctOf(id).addLogin(key, '');
+          return reply(request, out);
+        }
+        const email = cleanEmail(body.email), mailKey = email ? await hash('email:' + email) : '';
+        if (['create', 'login', 'forgot', 'reset'].includes(what)) {
+          if (tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
+          if (!email) return reply(request, { error: 'bad email' }, 400);
+          if (what === 'create') {
+            if (!goodKey(body.password)) return reply(request, { error: 'bad password' }, 400);
+            noteTry(request);
+            const id = await hash('acct:' + randomToken());
+            if (!(await loginOf(mailKey).loginMake(id, body.password))) return reply(request, { error: 'exists' }, 409);
+            const out = await signedIn(id, body.name);
+            await acctOf(id).addLogin(mailKey, email);
+            return reply(request, { ...out, email });
+          }
+          if (what === 'login') {
+            const r = await loginOf(mailKey).loginCheck(String(body.password || '').slice(0, 64));
+            if (r.error) { noteTry(request); return reply(request, { error: r.error }, 403); }
+            const out = await signedIn(r.to, '');
+            await acctOf(r.to).addLogin(mailKey, email);
+            return reply(request, { ...out, email });
+          }
+          if (what === 'forgot') {
+            // The answer is the same whether or not the address has an account
+            if (!canMail(env)) return reply(request, { error: 'no mail' }, 503);
+            noteTry(request);
+            const code = await loginOf(mailKey).resetStart();
+            if (code) ctx.waitUntil(sendMail(env, email, 'Your Sow Tracker code', 'Your code to set a new password is ' + code.slice(0, 4) + '-' + code.slice(4) + '\n\nIt works for 30 minutes. If you did not ask for it, you can ignore this email.'));
+            return reply(request, { ok: true });
+          }
+          if (!goodKey(body.password)) return reply(request, { error: 'bad password' }, 400);
+          const r = await loginOf(mailKey).resetUse(String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), body.password);
+          if (r.error) { noteTry(request); return reply(request, { error: r.error }, 403); }
+          // Whoever knew the old password is signed out everywhere
+          const had = await acctOf(r.to).allFarms();
+          for (const farmId of had) await farmOf(farmId).letGo(r.to, '', true);
+          await acctOf(r.to).signOut('', false, true);
+          return reply(request, await signedIn(r.to, ''));
         }
         // Everything else comes from a phone that is signed in
         const [id, ses] = String(body.session || '').split('.');
@@ -1516,7 +1650,70 @@ export default {
             farms.push({ farmId, ...r });
           }
           await acct.change(linked.map((f) => f.farmId), gone);
-          return reply(request, { ok: true, name: me.name, linked, taken, farms });
+          const a = await acct.about();
+          return reply(request, { ok: true, name: me.name, email: a.email, apple: a.apple, linked, taken, farms });
+        }
+        const mine = await acct.about();
+        // Proof that it is really them, not just someone holding the phone: their password, or a fresh Apple sign-in
+        const prove = async () => {
+          if (body.idToken) {
+            let who;
+            try { who = await verifyAppleId(body.idToken, body.nonce, auds); }
+            catch (e) { return { error: e.message === 'apple down' ? 'apple down' : 'bad sign-in' }; }
+            const key = await hash('apple:' + who.sub);
+            return ((await loginOf(key).loginTo()) || key) === id ? { who } : { error: 'other account' };
+          }
+          if (!mine.email) return { error: 'wrong' };
+          const r = await loginOf(await hash('email:' + mine.email)).loginCheck(String(body.password || '').slice(0, 64));
+          return r.error ? r : r.to === id ? {} : { error: 'wrong' };
+        };
+        // Two accounts of the same person become one: everything on the first moves to the second, and the first is closed
+        const merge = async (from, to) => {
+          const old = await acctOf(from).about();
+          for (const farmId of old.farms) {
+            const r = await farmOf(farmId).moveAcct(from, to);
+            if (r.gone) await store.clearFarm(await hash('farm:' + farmId), [r.gone]);
+          }
+          await acctOf(to).change(old.farms, []);
+          if (old.apple) for (const k of old.logins.length ? old.logins : [from]) { await loginOf(k).loginPoint(to); await acctOf(to).addLogin(k, ''); }
+          await acctOf(from).wipe();
+        };
+        if (what === 'apple') {
+          // Add Sign in with Apple to an account made with an email
+          let who;
+          try { who = await verifyAppleId(body.idToken, body.nonce, auds); }
+          catch (e) { return reply(request, { error: e.message === 'apple down' ? 'apple down' : 'bad sign-in' }, 403); }
+          const r = mine.email ? await loginOf(await hash('email:' + mine.email)).loginCheck(String(body.password || '').slice(0, 64)) : { error: 'wrong' };
+          if (r.error || r.to !== id) return reply(request, { error: r.error || 'wrong' }, 403);
+          const key = await hash('apple:' + who.sub), at = (await loginOf(key).loginTo()) || key, there = at === id ? null : await acctOf(at).about();
+          if (there && there.email) return reply(request, { error: 'taken' }, 409);      // already on another email account
+          if (there) await merge(at, id);
+          else if (at !== id) { await loginOf(key).loginPoint(id); await acct.addLogin(key, ''); }
+          return reply(request, { ok: true, merged: !!there });
+        }
+        if (what === 'password') {
+          // Change the password, or add an email and password to an account made with Apple
+          if (!mine.email && !email) return reply(request, { error: 'bad email' }, 400);
+          if (!goodKey(body.next)) return reply(request, { error: 'bad password' }, 400);
+          if (!mine.email) {
+            // The address may already be this person's other account: the right password joins the two
+            const there = await loginOf(mailKey).loginTo();
+            const p = await prove();
+            if (p.error) return reply(request, { error: p.error }, 403);
+            if (there) {
+              const r = await loginOf(mailKey).loginCheck(body.next);
+              if (r.error) return reply(request, { error: r.error === 'wait' ? 'wait' : 'exists' }, 403);
+              await merge(id, r.to);
+              return reply(request, { ...(await signedIn(r.to, me.name)), merged: true });
+            }
+            if (!(await loginOf(mailKey).loginMake(id, body.next))) return reply(request, { error: 'exists' }, 409);
+            await acct.addLogin(mailKey, email);
+            return reply(request, { ok: true, email });
+          }
+          const p = await prove();
+          if (p.error) return reply(request, { error: p.error }, 403);
+          await loginOf(await hash('email:' + mine.email)).loginSet(body.next);
+          return reply(request, { ok: true, email: mine.email });
         }
         if (what === 'signout' || what === 'others') {
           const others = what === 'others';
@@ -1528,11 +1725,8 @@ export default {
           return reply(request, { ok: true });
         }
         if (what === 'delete') {
-          // Asked for with a fresh Apple sign-in, so nobody else holding the phone can do it
-          let who;
-          try { who = await verifyAppleId(body.idToken, body.nonce, auds); }
-          catch (e) { return reply(request, { error: e.message === 'apple down' ? 'apple down' : 'bad sign-in' }, 403); }
-          if (await hash('apple:' + who.sub) !== id) return reply(request, { error: 'other account' }, 403);
+          const p = await prove(), who = p.who;
+          if (p.error) return reply(request, { error: p.error }, 403);
           const own = [];
           for (const farmId of me.farms) { const p = await farmOf(farmId).peek(id); if (p && p.role === 'owner' && !p.deleted) own.push(p.name); }
           if (own.length) return reply(request, { error: 'owner', farms: own }, 409);
@@ -1541,7 +1735,9 @@ export default {
             if (r.error) return reply(request, { error: 'owner', farms: [] }, 409);
             if (r.gone) await store.clearFarm(await hash('farm:' + farmId), [r.gone]);
           }
+          for (const k of mine.logins) await loginOf(k).wipe();
           await acct.wipe();
+          if (!who) return reply(request, { ok: true, revoked: !mine.apple });
           const redirect = who.aud === env.APPLE_WEB_ID ? CONTACT : '';
           return reply(request, { ok: true, revoked: await revokeAppleId(env, who.aud, String(body.code || ''), redirect) });
         }

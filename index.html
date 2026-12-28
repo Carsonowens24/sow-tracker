@@ -119,7 +119,7 @@ a.btn { display: flex; align-items: center; justify-content: center; color: var(
 
 .typed { display: flex; gap: 8px; width: 100%; }
 .typed input { flex: 1; min-width: 0; }
-input[type="text"], input[type="search"], input[type="date"], input[type="time"], select {
+input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="date"], input[type="time"], select {
   min-height: var(--tap);
   width: 100%;
   padding: 0 14px;
@@ -317,6 +317,21 @@ select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var
 .tools .hint { margin: 0 0 6px; }
 .tools-group { display: flex; flex-direction: column; gap: 10px; }
 .farmname { margin: 0; font-size: 26px; font-weight: 800; }
+/* The sign-in pages look like any other app's: a centered title, plain labels, one big button */
+#gate.acc h2, #gate.acc #gateText { text-align: center; }
+#gate.acc h2 { font-size: 32px; margin-top: 24px; }
+#accForm { gap: 14px; }
+#gate #accForm label, #gate #foJoin label { text-transform: none; letter-spacing: 0; color: var(--ink); }
+.pwbox { position: relative; }
+.pwbox input { width: 100%; padding-right: 78px; }
+.pwbox button { position: absolute; right: 4px; top: 0; bottom: 0; padding: 0 14px; font: inherit; font-size: 16px; font-weight: 700; color: var(--ink); background: none; border: 0; cursor: pointer; }
+.linkbtn { font: inherit; font-size: 17px; font-weight: 700; color: var(--ink); text-decoration: underline; background: none; border: 0; padding: 10px 6px; min-height: 44px; cursor: pointer; }
+.linkbtn.end { align-self: flex-end; text-decoration: none; padding: 4px 0; }
+.orline { display: flex; align-items: center; gap: 14px; color: var(--muted); margin: 2px 0; }
+.orline::before, .orline::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.accfoot { text-align: center; margin: 4px 0 0; }
+#gate.acc #foJoin, #gate.acc #gateNew { border: 2px solid var(--line); border-radius: 16px; padding: 16px; }
+#gate.acc #foJoin h3, #gate.acc #gateNew h3 { margin: 0; }
 /* Apple's own look for this button: black on a light page, white on a dark one */
 .applebtn { width: 100%; min-height: var(--tap); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; font: 600 20px -apple-system, BlinkMacSystemFont, sans-serif; color: #fff; background: #000; border: 1px solid #000; border-radius: 14px; cursor: pointer; }
 .applebtn svg { flex: none; width: 21px; height: 21px; fill: currentColor; margin-top: -3px; }
@@ -743,7 +758,7 @@ window.readLogo = function () {
         </form>
         </div>
         <div class="tools-group" id="foJoin">
-        <h3>Join your farm</h3>
+        <h3>Join a farm</h3>
         <form class="tools-group" id="farmJoinForm" novalidate>
           <div class="field">
             <label for="fjInvite">Invite code from the farm owner</label>
@@ -782,9 +797,9 @@ window.readLogo = function () {
         </div>
         <div class="tools-group recbox" id="signBox" hidden>
           <h3>Never lose your farm</h3>
-          <p class="hint">Sign in once. If you lose this phone or get a new one, sign in on it and your farms are all there.</p>
-          <button type="button" class="applebtn" data-apple><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Sign in with Apple</button>
-          <p class="hint" data-signmsg role="status"></p>
+          <p class="hint">Make an account. If you lose this phone or get a new one, sign in on it and your farms are all there.</p>
+          <button type="button" class="btn wide go" id="signBoxNew">Create an account</button>
+          <button type="button" class="btn wide" id="signBoxIn">I have an account</button>
         </div>
         <div class="tools-group recbox" id="recoveryBox" hidden>
           <h3>Write down your recovery code</h3>
@@ -877,12 +892,15 @@ window.readLogo = function () {
         <p class="hint" id="leaveHint"></p>
       </div>
       <div class="tools-group" id="acctBox" hidden>
-        <h3>Your sign-in</h3>
+        <h3>Your account</h3>
         <p class="hint" id="acctWho"></p>
+        <button type="button" class="btn wide" id="acctMailBtn">Add an email and password</button>
+        <button type="button" class="btn wide" id="acctPassBtn">Change my password</button>
+        <button type="button" class="btn wide" id="acctAppleBtn">Add Sign in with Apple</button>
         <button type="button" class="btn wide" id="signOutBtn">Sign out on this phone</button>
         <button type="button" class="btn wide" id="signOthersBtn">Sign out my other phones</button>
-        <button type="button" class="btn danger wide" id="acctDeleteBtn">Delete my sign-in</button>
-        <p class="hint">Deleting your sign-in takes you off farms where you are crew. Farms you own have to be deleted or handed to someone else first.</p>
+        <button type="button" class="btn danger wide" id="acctDeleteBtn">Delete my account</button>
+        <p class="hint">Deleting your account takes you off farms where you are crew. Farms you own have to be deleted or handed to someone else first.</p>
         <p class="hint" id="acctMsg" role="status"></p>
       </div>
     </div>
@@ -964,7 +982,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 51</p>
+  <p class="version" id="version">Version 52</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1164,20 +1182,32 @@ window.readLogo = function () {
   <div class="sheetbody">
     <h2 id="gateTitle">Welcome to Sow Tracker</h2>
     <p class="heard" id="gateText"></p>
+    <form id="accForm" novalidate hidden>
+      <div class="field" id="afNameBox"><label for="afName">Your name</label><input type="text" id="afName" autocomplete="name" autocapitalize="words" maxlength="40" placeholder="Shown on chat and jobs"></div>
+      <div class="field" id="afMailBox"><label for="afMail">Email</label><input type="email" id="afMail" name="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="120" placeholder="you@example.com"></div>
+      <div class="field" id="afCodeBox"><label for="afCode">Code from the email</label><input type="text" id="afCode" autocomplete="one-time-code" autocapitalize="characters" maxlength="12" placeholder="ABCD-EFGH"></div>
+      <div class="field" id="afOldBox"><label for="afOld">Your password now</label><div class="pwbox"><input type="password" id="afOld" autocomplete="current-password" maxlength="200"><button type="button" data-show="afOld">Show</button></div></div>
+      <div class="field" id="afPassBox"><label for="afPass" id="afPassLabel">Password</label><div class="pwbox"><input type="password" id="afPass" name="password" maxlength="200"><button type="button" data-show="afPass">Show</button></div></div>
+      <button type="button" class="linkbtn end" id="afForgot">Forgot password?</button>
+      <p class="hint" data-signmsg role="status"></p>
+      <button type="submit" class="btn wide go" id="afGo">Sign in</button>
+      <div class="tools-group" id="afApple"><div class="orline">or</div><button type="button" class="applebtn" data-apple><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Sign in with Apple</button></div>
+      <p class="accfoot" id="afFoot"><span id="afFootText"></span> <button type="button" class="linkbtn" id="afFootBtn"></button></p>
+    </form>
+    <div class="tools-group" id="gateForm"></div>
     <div class="tools-group" id="gatePick">
-      <div class="tools-group" id="gateApple" hidden>
-        <button type="button" class="applebtn" data-apple><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Sign in with Apple</button>
-        <p class="hint" data-signmsg role="status"></p>
+      <div class="tools-group" id="gateNew">
+        <h3>Start my own farm</h3>
+        <p class="hint">You will be the owner and can invite your crew.</p>
+        <button type="button" class="btn wide" id="gateStart">Set up my farm</button>
       </div>
-      <button type="button" class="btn wide go" id="gateStart">Set up my farm</button>
-      <button type="button" class="btn wide" id="gateJoin">I have a code from a farm</button>
-      <button type="button" class="btn wide" id="gateBack">I had a farm on another phone</button>
+      <button type="button" class="btn wide" id="gateBack">I have an old recovery code</button>
+      <button type="button" class="linkbtn" id="gateOut">Sign out</button>
     </div>
     <div class="tools-group" id="gateMix" hidden>
       <button type="button" class="btn wide go" id="gateMixYes">Add them</button>
       <button type="button" class="btn wide" id="gateMixNo">Not now</button>
     </div>
-    <div class="tools-group" id="gateForm"></div>
     <div class="tools-group recbox" id="gateCode" hidden>
       <p class="code" id="gateRecovery"></p>
       <button type="button" class="btn wide go" id="gateDone">I wrote it down</button>
@@ -6576,7 +6606,7 @@ window.readLogo = function () {
       if (!last) { if (share.cursor) shareAgain(); return false; }
       if (last.farm) {
         if (last.farm.recovery) {                                       // just made the owner: a recovery code of their own
-          if (!share.recGot) { share.recovery = last.farm.recovery; toast('You are now the farm owner.' + (acct() ? '' : canSignIn() ? ' Sign in with Apple in Options, Farm account, so you never lose it.' : ' Write down your recovery code in Options, Farm account.'), 9000); }
+          if (!share.recGot) { share.recovery = last.farm.recovery; toast('You are now the farm owner.' + (acct() ? '' : canSignIn() ? ' Make an account in Options, Farm account, so you never lose it.' : ' Write down your recovery code in Options, Farm account.'), 9000); }
           share.recGot = true;
           delete last.farm.recovery;
         } else share.recGot = false;
@@ -7252,6 +7282,7 @@ window.readLogo = function () {
     var code = codeOf($('joinOtherCode').value, 8);
     if (movingFarm || !share) return;
     if (!code) { sayOther('An invite code has 8 letters and numbers, like ABCD-EFGH.'); return; }
+    if (!acct() && canSignIn()) { openAcc('create'); return; }
     if (share.farm && share.farm.invite === code) { sayOther('That is the code for the farm you are on now.'); return; }
     moveFarm(sayOther, function () {
       sayOther('Joining\u2026');
@@ -7278,6 +7309,7 @@ window.readLogo = function () {
     $('newFarmName').classList.toggle('missing', !farm);
     if (movingFarm || !share) return;
     if (!farm) { sayOther('Type a name for the farm.'); return; }
+    if (!acct() && canSignIn()) { openAcc('create'); return; }
     moveFarm(sayOther, function () {
       sayOther('Setting up ' + farm + '\u2026');
       return post('/farm/create', { farmName: farm, name: myName() }).then(function (r) {
@@ -7296,7 +7328,22 @@ window.readLogo = function () {
   var APPLE_WEB_ID = '';
   var ACCT_KEY = KEY + '.acct', APPLE_WAIT = KEY + '.applewait';
   function acct() { var a = readKey(ACCT_KEY); return a && a.session ? a : null; }
-  function canSignIn() { return NATIVE ? !!nativePlugin('AppleSignIn') : !!APPLE_WEB_ID && !!(window.crypto && crypto.subtle); }
+  function canSignIn() { return !!PUSH_URL && !!(window.crypto && crypto.subtle); }
+  function hasApple() { return canSignIn() && (NATIVE ? !!nativePlugin('AppleSignIn') : !!APPLE_WEB_ID); }
+  // The password never leaves the phone: it is turned into a long key here, slowly on purpose, so a stolen list is no use for guessing
+  function stretch(password, email) {
+    var te = new TextEncoder(), p = String(password); if (p.normalize) p = p.normalize('NFKC');
+    return crypto.subtle.importKey('raw', te.encode(p), 'PBKDF2', false, ['deriveBits']).then(function (k) {
+      return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode('sow-tracker:' + email), iterations: 600000 }, k, 256);
+    }).then(hexOf);
+  }
+  function emailOf(v) { v = String(v || '').trim().toLowerCase(); return v.length <= 120 && /^[^\s@<>",;:]+@[^\s@<>",;:]+\.[^\s@<>",;:]{2,}$/.test(v) ? v : ''; }
+  function weakPassword(p, email) {
+    var low = p.toLowerCase();
+    if (p.length < 8) return 'Use at least 8 characters for the password.';
+    if (/^(.)\1+$/.test(p) || ['password', 'password1', '12345678', '123456789', '1234567890', 'qwertyui', 'qwerty123', 'iloveyou', email, email.split('@')[0]].indexOf(low) !== -1) return 'That password is too easy to guess. Try a few words together.';
+    return '';
+  }
   function hexOf(bytes) { return Array.prototype.map.call(new Uint8Array(bytes), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
   function randomHex() { return hexOf(crypto.getRandomValues(new Uint8Array(24))); }
   function signMsg(t) { Array.prototype.forEach.call(document.querySelectorAll('[data-signmsg]'), function (p) { p.textContent = t; }); }
@@ -7329,31 +7376,134 @@ window.readLogo = function () {
       say(/cancel/i.test(m) ? '' : e && e.noSignal ? OFFLINE : 'Apple sign-in did not work. Try again in a moment.');
     };
   }
-  var signing = false, startAfter = false;
+  var signing = false;
   function signIn() {
-    if (signing || !canSignIn()) return;
+    if (signing || !hasApple()) return;
     signing = true; signMsg('');
     askApple('signin').then(finishSignIn).catch(appleFailed(signMsg)).then(function () { signing = false; });
   }
-  Array.prototype.forEach.call(document.querySelectorAll('[data-apple]'), function (b) { b.addEventListener('click', function () { startAfter = false; signIn(); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-apple]'), function (b) { b.addEventListener('click', signIn); });
   function finishSignIn(got) {
     signMsg('Signing in\u2026');
     return post('/account/signin', { idToken: got.idToken, nonce: got.nonce, name: got.name || S.name || '' }).then(function (r) {
       if (r && r.error === 'too many tries') { signMsg('Too many tries from this connection. Wait 10 minutes and try again.'); return; }
       if (r && r.error) { signMsg('Apple sign-in did not work. Try again in a moment.'); return; }
       if (!r || !r.ok) throw new Error('failed');
-      writeKey(ACCT_KEY, { session: r.session });
-      if (r.name && !S.name) { S.name = r.name; saveSettings(); }
-      signMsg('Looking for your farms\u2026');
-      return acctSync().then(function (ok) {
-        signMsg(ok ? '' : 'You are signed in. Your farms will show up once there is a signal.');
-        if (ok && !share && startAfter && gateStep === 'pick') gateStep = 'start';
-        startAfter = false;
-        showShareState();
-        if (ok && share) toast('You are signed in. Your farms are safe.', 6000);
-      });
+      return signedIn(r);
     }).catch(function () { signMsg(OFFLINE); });
   }
+  // Apple or email: from here on it is the same
+  function signedIn(r) {
+    writeKey(ACCT_KEY, { session: r.session, email: r.email || '' });
+    if (r.name && !S.name) { S.name = r.name; saveSettings(); }
+    signMsg('Looking for your farms\u2026');
+    return acctSync().then(function (ok) {
+      signMsg('');
+      ['afOld', 'afPass', 'afCode'].forEach(function (id) { $(id).value = ''; });
+      if (accStep(gateStep)) gateStep = 'pick';
+      gateAsk = false;
+      if (!ok) toast('You are signed in. Your farms will show up once there is a signal.', 7000);
+      else if (share) toast('You are signed in. Your farms are safe.', 6000);
+      if (share) closeGate(); else showGate();
+      showShareState();
+    });
+  }
+  /* The account pages: one form, different fields */
+  var ACC = {
+    signin: { title: 'Sow Tracker', text: 'Sign in to your account', f: ['Mail', 'Pass'], go: 'Sign in', foot: ['New here?', 'Create an account', 'create'] },
+    create: { title: 'Create your account', text: 'It keeps your farms safe if you lose your phone.', f: ['Name', 'Mail', 'Pass'], fresh: 'Password', go: 'Create account', foot: ['Have an account?', 'Sign in', 'signin'] },
+    forgot: { title: 'Forgot your password?', text: 'Type your email and we will send you a code to set a new one.', f: ['Mail'], go: 'Email me a code', foot: ['', 'Back to sign in', 'signin'] },
+    reset: { title: 'Set a new password', text: 'If that email has an account, a code is on its way. It works for 30 minutes.', f: ['Code', 'Pass'], fresh: 'New password', go: 'Save new password', foot: ['', 'Back to sign in', 'signin'] },
+    addmail: { title: 'Add an email and password', text: 'Then you can sign in on any phone or computer, not just with Apple. If you already made an account with this email, type its password and the two become one.', f: ['Mail', 'Pass'], fresh: 'Password', go: 'Continue with Apple', own: true },
+    newpass: { title: 'Change your password', text: '', f: ['Old', 'Pass'], fresh: 'New password', go: 'Save new password', own: true },
+    addapple: { title: 'Add Sign in with Apple', text: 'Type your password first, so we know it is you.', f: ['Old'], go: 'Continue with Apple', own: true },
+    del: { title: 'Delete your account?', text: 'This cannot be undone. Type your password to delete it for good.', f: ['Old'], go: 'Delete my account', own: true }
+  };
+  var gateAsk = false, ASK_KEY = KEY + '.accask';        // gateAsk: opened while the phone is on a farm, so it can be closed
+  function accStep(st) { return Object.prototype.hasOwnProperty.call(ACC, st); }
+  function openAcc(st) { closeDrawer(); gateAsk = true; gateStep = st; signMsg(''); showGate(); $('gate').scrollTop = 0; }
+  function accGo(st) { gateStep = st; signMsg(''); showGate(); $('gate').scrollTop = 0; }
+  function showAcc(st) {
+    var c = ACC[st];
+    ['Name', 'Mail', 'Code', 'Old', 'Pass'].forEach(function (f) { $('af' + f + 'Box').hidden = c.f.indexOf(f) === -1; });
+    if (!$('afName').value && S.name) $('afName').value = S.name;
+    $('afPassLabel').textContent = c.fresh || 'Password';
+    $('afPass').autocomplete = c.fresh ? 'new-password' : 'current-password';
+    $('afPass').placeholder = c.fresh ? 'At least 8 characters' : '';
+    $('afForgot').hidden = st !== 'signin';
+    $('afGo').textContent = c.go; $('afGo').classList.toggle('danger', st === 'del'); $('afGo').classList.toggle('go', st !== 'del');
+    $('afApple').hidden = !(st === 'signin' || st === 'create') || !hasApple();
+    $('afFoot').hidden = !c.foot;
+    if (c.foot) { $('afFootText').textContent = c.foot[0]; $('afFootBtn').textContent = c.foot[1]; }
+    $('gateTitle').textContent = c.title; $('gateText').textContent = c.text;
+  }
+  $('afFootBtn').addEventListener('click', function () { accGo(ACC[gateStep].foot[2]); });
+  $('afForgot').addEventListener('click', function () { accGo('forgot'); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-show]'), function (b) {
+    b.addEventListener('click', function () { var i = $(b.getAttribute('data-show')), on = i.type === 'password'; i.type = on ? 'text' : 'password'; b.textContent = on ? 'Hide' : 'Show'; });
+  });
+  var ACC_ERR = {
+    'too many tries': 'Too many tries from this connection. Wait 10 minutes and try again.',
+    'wait': 'Too many wrong passwords. Wait 15 minutes and try again, or set a new password.',
+    'wrong': 'That email or password is not right.',
+    'exists': 'There is already an account with that email. Sign in with it instead.',
+    'bad email': 'Check the email address.',
+    'bad code': 'That code did not work. Check it, or ask for a new one.',
+    'no mail': 'Codes by email are not turned on yet. If you added Sign in with Apple, use that. Crew can make a new account and join the farm again with its code. A farm owner with an old recovery code can make a new account and use that.',
+    'other account': 'That was a different Apple Account. Nothing was changed.',
+    'taken': 'That Apple Account already belongs to another account with its own email.',
+    'bad sign-in': 'Apple sign-in did not work. Try again in a moment.', 'apple down': 'Apple sign-in did not work. Try again in a moment.'
+  };
+  $('accForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (signing || !accStep(gateStep)) return;
+    var st = gateStep, c = ACC[st], me = acct(), has = function (f) { return c.f.indexOf(f) !== -1; };
+    var name = tidy($('afName').value).slice(0, 40), old = $('afOld').value, pass = $('afPass').value, code = codeOf($('afCode').value, 8);
+    var email = c.own && st !== 'addmail' ? (me && me.email) || '' : emailOf($('afMail').value);
+    var bad = { Name: has('Name') && !name, Mail: has('Mail') && !email, Code: has('Code') && !code, Old: has('Old') && !old, Pass: has('Pass') && !pass };
+    Object.keys(bad).forEach(function (f) { $('af' + f).classList.toggle('missing', bad[f]); });
+    if (bad.Name) { signMsg('Add your name so your crew knows who you are.'); return; }
+    if (bad.Mail) { signMsg('Type your email address.'); return; }
+    if (bad.Code) { signMsg('The code has 8 letters and numbers, like ABCD-EFGH.'); return; }
+    if (bad.Old || bad.Pass) { signMsg('Type your password.'); return; }
+    var weak = c.fresh ? weakPassword(pass, email) : '';
+    if (weak) { $('afPass').classList.add('missing'); signMsg(weak); return; }
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    signing = true; $('afGo').disabled = true; signMsg(st === 'create' ? 'Creating your account\u2026' : 'One moment\u2026');
+    var ses = me ? me.session : '', off = function () { throw { noSignal: true }; };
+    var ask = function (path, body) { return post(path, body).catch(off); };
+    Promise.all([has('Pass') ? stretch(pass, email) : '', has('Old') ? stretch(old, email) : '']).then(function (k) {
+      if (st === 'signin') return ask('/account/login', { email: email, password: k[0] });
+      if (st === 'create') return ask('/account/create', { email: email, password: k[0], name: name });
+      if (st === 'forgot') return ask('/account/forgot', { email: email });
+      if (st === 'reset') return ask('/account/reset', { email: email, code: code, password: k[0] });
+      if (st === 'newpass') return ask('/account/password', { session: ses, password: k[1], next: k[0] });
+      if (st === 'del') { closeAsk(); openPage('sharing'); return deleteAcct({ password: k[1] }).then(function () { return { left: true }; }); }
+      return askApple(st).then(function (got) {
+        return st === 'addmail' ? ask('/account/password', { session: ses, email: email, next: k[0], idToken: got.idToken, nonce: got.nonce })
+          : ask('/account/apple', { session: ses, password: k[1], idToken: got.idToken, nonce: got.nonce });
+      });
+    }).then(function (r) {
+      if (r && r.left) { signMsg(''); return null; }
+      if (r && r.error === 'signed out') { writeKey(ACCT_KEY, null); closeAsk(); showShareState(); toast('This phone was signed out. Sign in again.', 6000); return null; }
+      if (r && r.error) { signMsg(r.error === 'wrong' && has('Old') ? 'That is not your password.' : ACC_ERR[r.error] || 'That did not work. Try again in a moment.'); return null; }
+      if (!r || !r.ok) throw { noSignal: true };
+      if (st === 'forgot') { accGo('reset'); return null; }
+      if (st === 'create') { S.name = name; saveSettings(); }
+      if (r.session) return signedIn(r);
+      if (st === 'addmail') writeKey(ACCT_KEY, { session: ses, email: r.email, apple: true });
+      closeAsk(); openPage('sharing');
+      toast(st === 'newpass' ? 'Your password was changed.' : st === 'addmail' ? 'You can sign in with your email now too.' : 'You can sign in with Apple now too.', 6000);
+      return acctSync();
+    }).catch(function (e) { appleFailed(signMsg)(e); if (e && e.noSignal) gateLetBy(); }).then(function () { signing = false; $('afGo').disabled = false; });
+  });
+  function closeAsk() { ['afOld', 'afPass', 'afCode'].forEach(function (id) { $(id).value = ''; }); gateAsk = false; if (share) closeGate(); else { gateStep = 'pick'; showGate(); } }
+  function openPage(p) { if (share) { openDrawer(); showPanel(p); } }
+  $('signBoxNew').addEventListener('click', function () { openAcc('create'); });
+  $('signBoxIn').addEventListener('click', function () { openAcc('signin'); });
+  $('acctMailBtn').addEventListener('click', function () { openAcc('addmail'); });
+  $('acctPassBtn').addEventListener('click', function () { openAcc('newpass'); });
+  $('acctAppleBtn').addEventListener('click', function () { openAcc('addapple'); });
   // This phone's farms go on the account, and the account's other farms come to this phone
   var acctBusy = false, acctAt = 0;
   function phoneFarms() { return (share && share.token ? [{ farmId: share.code, token: share.token }] : []).concat(otherFarmList().map(function (f) { return { farmId: f.code, token: f.token }; })); }
@@ -7367,6 +7517,7 @@ window.readLogo = function () {
       if (r && r.error === 'signed out') { writeKey(ACCT_KEY, null); showShareState(); return false; }
       if (!r || !r.ok) return false;
       acctAt = Date.now();
+      writeKey(ACCT_KEY, { session: me.session, email: r.email || '', apple: !!r.apple });
       var list = otherFarmList(), moved = false;
       r.linked.forEach(function (f) {
         if (share && share.code === f.farmId) {
@@ -7466,8 +7617,9 @@ window.readLogo = function () {
       acctSay('Done. Only this phone is signed in now.');
     }).catch(function () { acctSay(OFFLINE); });
   });
-  armButton($('acctDeleteBtn'), 'Delete my sign-in', 'Tap again to delete it for good', function () {
+  armButton($('acctDeleteBtn'), 'Delete my account', 'Tap again to delete it for good', function () {
     if (!acct() || signing) return;
+    if (acct().email) { openAcc('del'); return; }
     signing = true;
     acctSay('Apple asks you to sign in once more, to be sure it is you.');
     askApple('delete').then(deleteAcct).catch(appleFailed(acctSay)).then(function () { signing = false; });
@@ -7477,23 +7629,27 @@ window.readLogo = function () {
     return readyToGo().then(function (ok) {
       if (!ok) return;
       movingFarm = true;
-      return post('/account/delete', { session: acct().session, idToken: got.idToken, nonce: got.nonce, code: got.code }).then(function (r) {
-        if (r && r.error === 'owner') { acctSay('You own ' + (r.farms.join(' and ') || 'a farm') + '. Delete it, or make someone else the owner, and then delete your sign-in.'); return; }
+      return post('/account/delete', { session: acct().session, password: got.password, idToken: got.idToken, nonce: got.nonce, code: got.code }).then(function (r) {
+        if (r && r.error === 'owner') { acctSay('You own ' + (r.farms.join(' and ') || 'a farm') + '. Delete it, or make someone else the owner, and then delete your account.'); return; }
         if (r && r.error === 'other account') { acctSay('That was a different Apple Account. Nothing was deleted.'); return; }
+        if (r && (r.error === 'wrong' || r.error === 'wait')) { acctSay((r.error === 'wait' ? ACC_ERR.wait : 'That is not your password.') + ' Nothing was deleted.'); return; }
         if (r && r.error && r.error !== 'signed out') { acctSay('Apple sign-in did not work. Nothing was deleted.'); return; }
         if (!r || !r.ok) throw new Error('failed');
         clearPhone();
-        toast('Your sign-in was deleted.' + (r.revoked ? '' : ' To remove it from Apple too: iPhone Settings, your name, Sign in with Apple, Sow Tracker.'), 12000);
+        toast('Your account was deleted.' + (r.revoked ? '' : ' To remove it from Apple too: iPhone Settings, your name, Sign in with Apple, Sow Tracker.'), 12000);
       });
     }).catch(function () { acctSay(OFFLINE); }).then(function () { movingFarm = false; showFarms(); });
   }
   function showAcct() {
     var me = acct();
     $('acctBox').hidden = !me;
-    $('acctWho').textContent = me ? 'Signed in with Apple' + (S.name ? ' as ' + S.name : '') + '. Sign in on another phone and your farms are there too.' : '';
+    $('acctWho').textContent = me ? (me.email ? 'Signed in as ' + me.email : 'Signed in with Apple' + (S.name ? ' as ' + S.name : '')) + '. Sign in on another phone and your farms are there too.' : '';
+    $('acctMailBtn').hidden = !me || !!me.email || !hasApple();
+    $('acctPassBtn').hidden = !me || !me.email;
+    $('acctAppleBtn').hidden = !me || !me.email || !!me.apple || !hasApple();
     $('signBox').hidden = !!me || !canSignIn() || !share || !share.token;
-    if (me || canSignIn()) $('recoveryBox').hidden = true;
-    $('newRecBox').hidden = !!me || canSignIn();
+    if (me) $('recoveryBox').hidden = true;
+    $('newRecBox').hidden = !!me;
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - acctAt > 3600000) acctSync(); });
 
@@ -7502,60 +7658,76 @@ window.readLogo = function () {
   var gateStep = 'pick', gateSkip = false, gateOffline = false, LATER_KEY = KEY + '.later';
   function hasRecords() { return everyChange().some(function (r) { return !r.deleted && r.kind !== 'prefs'; }); }
   function gateWanted() {
+    if (share && canSignIn() && !acct() && share.farm && PUSH_URL && !unreadable && !stillOpening() && !(FS && !phoneChecked)) {
+      var asked = +(readKey(ASK_KEY) || 0);            // already on a farm without an account: asked now and then, never locked out
+      return Date.now() - asked > 3 * 86400000;
+    }
     if (!PUSH_URL || share || gateSkip || unreadable || stillOpening() || (FS && !phoneChecked)) return false;
     var later = ''; try { later = localStorage.getItem(LATER_KEY) || ''; } catch (e) {}
     return later !== toISO(new Date());
   }
   function gateCheck() {
     var g = $('gate');
+    if (gateAsk && !g.hidden) return;                  // someone is on an account page
     if (share && gateStep !== 'code' && !g.hidden) {
       if (share.recovery && !acct() && !canSignIn()) gateStep = 'code'; else { closeGate(); return; }
     }
-    if (g.hidden) { if (!gateWanted() || busyEditing() || $('drawer').classList.contains('open')) return; gateStep = 'pick'; }
+    if (g.hidden) { if (!gateWanted() || busyEditing() || $('drawer').classList.contains('open')) return; gateStep = 'pick'; if (share) { gateAsk = true; gateStep = 'create'; } }
     showGate();
   }
   function closeGate() {
-    $('gate').hidden = true; gateStep = 'pick';
+    $('gate').hidden = true; gateStep = 'pick'; gateAsk = false;
     $('shareBox').insertBefore($('farmOff'), $('farmOn'));
     ['foStart', 'foJoin', 'foBack', 'farmOffHint'].forEach(function (id) { $(id).hidden = false; });
   }
   function showGate() {
-    var st = gateStep, had = hasRecords();
+    // Everyone signs in first; joining or starting a farm comes after
+    if (!acct() && canSignIn() && ['pick', 'start', 'join', 'back'].indexOf(gateStep) !== -1) gateStep = 'signin';
+    var st = gateStep, had = hasRecords(), acc = accStep(st);
     if ($('farmOff').parentNode !== $('gateForm')) $('gateForm').appendChild($('farmOff'));
     $('gate').hidden = false;
-    $('farmOff').hidden = st === 'code';
+    $('gate').classList.toggle('acc', acc || st === 'pick'); $('accForm').hidden = !acc;
+    $('farmOff').hidden = st === 'code' || acc || st === 'mix';
     $('farmOffHint').hidden = true;
-    $('foStart').hidden = st !== 'start'; $('foJoin').hidden = st !== 'join'; $('foBack').hidden = st !== 'back';
+    $('foStart').hidden = st !== 'start'; $('foJoin').hidden = st !== 'pick'; $('foBack').hidden = st !== 'back';
     showUndo(); if (st !== 'pick') $('undoBox').hidden = true;
     $('gatePick').hidden = st !== 'pick'; $('gateMix').hidden = st !== 'mix';
-    var me = acct(), can = canSignIn();
-    $('gateApple').hidden = !can || !!me;
-    $('gateStart').classList.toggle('go', !can || !!me);
-    $('gateBack').hidden = !!me; $('gateBack').textContent = can ? 'I have an old recovery code' : 'I had a farm on another phone';
+    var me = acct();
+    // The account already knows the name, so it is not asked for again
+    ['fcName', 'fjName', 'frName'].forEach(function (id) { if (me && S.name) $(id).value = S.name; $(id).parentNode.hidden = !!me && !!S.name; });
+    $('gateOut').hidden = !me;
     if (st === 'mix') $('gateMixYes').textContent = 'Add them to ' + ((homeFarm() || {}).name || 'my farm');
     $('gateCode').hidden = st !== 'code';
-    $('gateReturn').hidden = st === 'pick' || st === 'code' || st === 'mix';
-    $('gateLater').hidden = st === 'code' || st === 'mix' || !(had || gateOffline || navigator.onLine === false);
-    $('gateTitle').textContent = st === 'code' ? 'Write down your recovery code' : st === 'mix' ? 'This phone has entries of its own' : me && st === 'pick' ? 'You are signed in' : had ? 'Keep your records safe' : 'Welcome to Sow Tracker';
+    $('gateReturn').hidden = acc || st === 'pick' || st === 'code' || st === 'mix';
+    $('gateLater').hidden = !gateAsk && (st === 'code' || st === 'mix' || !(had || gateOffline || navigator.onLine === false));
+    $('gateLater').textContent = gateAsk && ACC[st] && ACC[st].own ? 'Cancel' : 'Not now';
+    $('gateTitle').textContent = st === 'code' ? 'Write down your recovery code' : st === 'mix' ? 'This phone has entries of its own' : me && st === 'pick' ? 'Welcome' + (S.name ? ', ' + S.name.split(' ')[0] : '') : had ? 'Keep your records safe' : 'Welcome to Sow Tracker';
     $('gateText').textContent = st === 'code' ? 'If you lose this phone or get a new one, this code gets you back in as the owner. It is shown only now. Keep it somewhere safe, not on this phone.'
       : st === 'mix' ? 'They are not on any farm yet. Do you want to add them to ' + ((homeFarm() || {}).name || 'your farm') + '? If not, they stay on this phone and your farm stays closed.'
-      : st !== 'pick' ? '' : me ? 'There is no farm on your sign-in yet. Set up your farm, or join one with a code from its owner.'
+      : st !== 'pick' ? '' : me ? (had ? 'You are not on a farm yet. What you entered on this phone comes with you.' : 'You are not on a farm yet.')
       : had ? 'Your records are only on this phone right now. Set up a farm account and they are saved online too, so a lost phone does not mean lost records. Everything you have entered comes with you.'
-      : 'Your records are saved online as you go, so a lost phone does not mean lost records.' + (can ? ' Sign in, and your farms are there on any phone.' : ' No password needed.');
+      : 'Your records are saved online as you go, so a lost phone does not mean lost records.';
+    if (acc) showAcc(st);
+    if (st === 'signin' && had && !share) $('gateText').textContent = 'Sign in or make an account to save your records online. Everything you have entered comes with you.';
     $('gateText').hidden = !$('gateText').textContent;
     if (st === 'code') $('gateRecovery').textContent = share && share.recovery ? prettyCode(share.recovery) : '';
   }
   function gateGo(st) { return function () { gateStep = st; $('shareMsg').textContent = ''; showGate(); $('gate').scrollTop = 0; }; }
-  // A new farm belongs to a sign-in, so its owner can always get back in
-  $('gateStart').addEventListener('click', function () {
-    if (acct() || !canSignIn()) { gateGo('start')(); return; }
-    startAfter = true; signIn();
+  $('gateStart').addEventListener('click', gateGo('start'));
+  // On no farm there is nothing to save first
+  $('gateOut').addEventListener('click', function () {
+    var me = acct();
+    if (!me || share) return;
+    post('/account/signout', { session: me.session, have: [] }).then(function (r) {
+      if (!r || (!r.ok && r.error !== 'signed out')) throw new Error('failed');
+      writeKey(ACCT_KEY, null); writeKey(UNDO_KEY, null); accGo('signin');
+    }).catch(function () { busyMsg(OFFLINE); });
   });
-  $('gateJoin').addEventListener('click', gateGo('join'));
   $('gateBack').addEventListener('click', gateGo('back'));
   $('gateReturn').addEventListener('click', gateGo('pick'));
   $('gateDone').addEventListener('click', function () { $('recoveryDone').click(); closeGate(); });
   $('gateLater').addEventListener('click', function () {
+    if (gateAsk) { writeKey(ASK_KEY, Date.now()); signMsg(''); closeAsk(); return; }
     // With records on the phone it asks again tomorrow; with no signal it asks again as soon as there is one
     if (navigator.onLine === false || gateOffline) gateSkip = true;
     else try { localStorage.setItem(LATER_KEY, toISO(new Date())); } catch (e) {}
