@@ -829,12 +829,12 @@ window.readLogo = function () {
         </div>
         <p class="hint" id="planNote" hidden></p>
         <div class="tools-group" id="planBuy" hidden>
+          <p class="hint" id="buyNote" role="status"></p>
           <button type="button" class="btn wide go" id="buyMonthly">Farm plan: monthly</button>
           <button type="button" class="btn wide go" id="buyYearly">Farm plan: yearly</button>
           <button type="button" class="btn wide" id="restoreBuy">Restore purchases</button>
           <button type="button" class="btn wide" id="moveBuy" hidden>Move my plan to this farm</button>
           <button type="button" class="btn wide" id="manageBuy" hidden>Manage subscription</button>
-          <p class="hint" id="buyNote"></p>
           <p class="hint" id="buyTerms">The Farm plan is an auto-renewing subscription for your whole farm: unlimited sows and phones. Payment is charged to your Apple Account. It renews automatically unless you turn it off at least 24 hours before the end of the current period. Manage or cancel it anytime in your Apple Account settings. <a href="https://carsonowens24.github.io/sow-tracker/terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="https://carsonowens24.github.io/sow-tracker/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
         </div>
         <p class="hint" id="shareNote"></p>
@@ -982,7 +982,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 54</p>
+  <p class="version" id="version">Version 55</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -6829,6 +6829,32 @@ window.readLogo = function () {
       });
     });
   }
+  // What this phone's Apple Account has right now. Read while the plan page is open, so a tap on a plan does not
+  // have to wait for it, and so a cancel or a switch made on Apple's screen shows up here.
+  var mineNow = null, mineAt = 0, mineBusy = false, minePicked = null;    // minePicked: a change just made, until Apple reports it
+  function readMine(force) {
+    var NP = buyPlugin();
+    if (!NP || mineBusy || (!force && Date.now() - mineAt < 20000)) return;
+    mineBusy = true; mineAt = Date.now();
+    var was = planState();
+    myPlans(NP).then(function (list) {
+      mineNow = list;
+      var now = planState();
+      if (was && now && !buyBusy && !minePicked && (was.canceled !== now.canceled || was.next !== now.next)) buyMsg = '';
+    }, function () { mineNow = null; mineAt = 0; }).then(function () { mineBusy = false; showPlanBuy(); });
+  }
+  // The paid plan on this farm: is it canceled, and what does it renew as
+  function planState() {
+    var f = share && share.farm;
+    if (!f || f.plan !== 'farm') return null;
+    var t = isPayer() && mineNow && mineNow[0], ri = t && t.renewalInfo || {};
+    var known = !!t && typeof t.willCancel === 'boolean';
+    var st = { product: f.planProduct || (t && t.productIdentifier) || '', canceled: known ? t.willCancel : f.planRenews === false, next: ri.autoRenewProductId || f.planNext || '' };
+    if (minePicked && minePicked.farm === share.code && Date.now() - minePicked.at < 120000) { st.canceled = false; st.next = minePicked.id; }
+    else minePicked = null;
+    if (!st.next) st.next = st.product;
+    return st;
+  }
   // This phone's own Farm plan purchases, sent to the service (on open, on coming back to the app, and after Restore)
   var lastPlanJws = '', lastPlanCheck = 0;
   function checkPlanPurchases(tell) {
@@ -6873,20 +6899,27 @@ window.readLogo = function () {
     var paid = f.plan === 'farm' || f.plan === 'founder', owner = f.role === 'owner';
     box.hidden = false;
     if (paid) moveJws = '';
-    $('buyMonthly').hidden = $('buyYearly').hidden = paid || !owner;
+    // Free, or canceled: both plans to pick from. On monthly: yearly is one tap away.
+    var st = planState(), change = !!st && owner && isPayer() && !!mineNow && !!mineNow.length, M = FARM_PLAN.monthly.id, Y = FARM_PLAN.yearly.id;
+    var open = owner && (!paid || (change && st.canceled)), up = change && !st.canceled && st.product === M && st.next === M;
+    $('buyMonthly').hidden = !open; $('buyYearly').hidden = !(open || up);
+    if (!$('drawer').classList.contains('open')) { /* nobody is looking */ } else if (owner) readMine();
     $('restoreBuy').hidden = f.plan === 'founder';
     $('moveBuy').hidden = !moveJws || paid || !owner;
     $('manageBuy').hidden = !isPayer();                       // only the phone that pays can manage the subscription
-    $('buyTerms').hidden = paid || !owner;
+    $('buyTerms').hidden = !(open || up);
+    if (st) { $('planPaidNow').textContent = st.canceled ? 'Canceled' : 'Your plan'; } else $('planPaidNow').textContent = 'Your plan';
     var end = f.planUntil ? niceDate(toISO(new Date(f.planUntil))) : '';
     var pm = buyPrices && buyPrices[FARM_PLAN.monthly.id], py = buyPrices && buyPrices[FARM_PLAN.yearly.id];
     $('buyNote').textContent = buyMsg || (f.plan === 'farm' && end
       ? (f.planUntil < Date.now() ? 'The Farm plan was paid through ' + end + '. It goes back to the free plan in a few days unless it renews.'
-        : 'Farm plan paid through ' + end + '. ' + (f.planRenews === false ? 'It will not renew.' : 'It renews by itself unless it is cancelled.'))
+        : st.canceled ? 'You canceled. The Farm plan stays on until ' + end + ', then your farm goes back to Free.' + (change ? ' To keep it, pick a plan:' : '')
+        : (st.product === Y ? 'Yearly' : 'Monthly') + ' plan, paid through ' + end + '. ' + (st.next === Y && st.product === M ? 'It changes to yearly then.' : st.next === M && st.product === Y ? 'It changes to monthly then.' : 'It renews by itself unless you cancel it.')
+          + (up ? ' Yearly gives you two months free:' : ''))
         + (f.planProduct && !isPayer() ? ' It is paid from another phone or Apple Account.' : '')
       : paid ? '' : !owner ? 'Ask the farm owner to get the Farm plan from their phone.'
       : buyPrices && !pm && !py ? 'The App Store prices could not be loaded. Check your connection and open this page again.' : '');
-    if ((!buyPrices || (!pm && !py)) && !paid && owner && Date.now() - buyPriceAt > 10000) {
+    if ((!buyPrices || (!pm && !py)) && (open || up) && Date.now() - buyPriceAt > 10000) {
       buyPriceAt = Date.now();
       NP.getProducts({ productIdentifiers: [FARM_PLAN.monthly.id, FARM_PLAN.yearly.id], productType: 'subs' }).then(function (res) {
         buyPrices = {};
@@ -6895,17 +6928,20 @@ window.readLogo = function () {
       }).catch(function () { buyPrices = {}; showPlanBuy(); });
     }
     // The real price for this person's country comes from the App Store; nothing can be bought before it is shown
-    $('buyMonthly').textContent = 'Farm plan: ' + (pm ? pm + ' a month' : 'monthly');
-    $('buyYearly').textContent = 'Farm plan: ' + (py ? py + ' a year' : 'yearly');
-    $('buyMonthly').disabled = !pm; $('buyYearly').disabled = !py;
+    $('buyMonthly').textContent = buyBusy === 'monthly' ? 'Opening\u2026' : 'Farm plan: ' + (pm ? pm + ' a month' : 'monthly');
+    $('buyYearly').textContent = buyBusy === 'yearly' ? 'Opening\u2026' : (up ? 'Go yearly: ' : 'Farm plan: ') + (py ? py + ' a year' : 'yearly');
+    $('buyMonthly').disabled = !pm || !!buyBusy; $('buyYearly').disabled = !py || !!buyBusy;
   }
   function buyPlan(which) {
     var NP = buyPlugin();
     if (!NP || buyBusy || !share || !share.token) return;
-    buyBusy = true; moveJws = '';
-    sayBuy('Opening the App Store\u2026');
+    var st = planState(), change = !!st && isPayer() && !!mineNow && !!mineNow.length, want = FARM_PLAN[which].id;      // change: keeping or switching the plan this phone pays for
+    if (st && !change) return;             // already paid, but not by this phone's Apple Account: never pay twice
+    var fresh = mineNow && !mineNow.length && Date.now() - mineAt < 60000;
+    buyBusy = which; moveJws = '';
+    sayBuy('Opening the App Store\u2026'); showPlanBuy();
     // An Apple Account can only have one Farm plan. When it already has one, use that instead of paying again.
-    myPlans(NP).catch(function () { return []; }).then(function (mine) {
+    (change || fresh ? Promise.resolve([]) : myPlans(NP).catch(function () { return []; })).then(function (mine) {
       if (!mine.length) return false;
       return checkPlanPurchases(true).then(function (good) { return !!good || !!moveJws; });
     }).then(function (has) {
@@ -6916,7 +6952,13 @@ window.readLogo = function () {
       }).then(function (t) {
         sayBuy('Turning on the Farm plan\u2026');
         return sendPlan(t && t.jwsRepresentation).then(function (r) {
-          if (r && r.ok && r.plan === 'farm') { sayBuy('The Farm plan is on for your whole farm. Thank you!'); toast(buyMsg, 6000); }
+          if (change && r && r.ok && r.plan === 'farm') {
+            minePicked = { farm: share.code, id: want, at: Date.now() };
+            sayBuy(r.planProduct === want ? (st.product === want ? 'Your Farm plan will keep renewing.' : 'You are on the ' + which + ' plan now.')
+              : 'You are switching to ' + which + '. It starts when the time you already paid for ends' + (r.planUntil ? ', ' + niceDate(toISO(new Date(r.planUntil))) : '') + '.');
+            toast(buyMsg, 6000);
+            setTimeout(function () { readMine(true); syncShare(); }, 4000);
+          } else if (r && r.ok && r.plan === 'farm') { sayBuy('The Farm plan is on for your whole farm. Thank you!'); toast(buyMsg, 6000); }
           else sayBuy('Apple took your purchase, but this farm could not use it. Tap Restore purchases.');
         }, function () {
           sayBuy('Your purchase went through. The farm could not be reached to turn it on yet. The app keeps trying, so you do not need to buy it again.');
@@ -6936,7 +6978,11 @@ window.readLogo = function () {
     moveJws = ''; sayBuy('Checking with the App Store\u2026');
     NP.restorePurchases().catch(function () {}).then(function () { return checkPlanPurchases(true); }).then(function () { showPlanBuy(); });
   });
-  $('manageBuy').addEventListener('click', function () { var NP = buyPlugin(); if (NP) NP.manageSubscriptions().catch(function () {}); });
+  $('manageBuy').addEventListener('click', function () { var NP = buyPlugin(); if (NP) NP.manageSubscriptions().catch(function () {}).then(function () {
+    // Back from Apple's screen: show a cancel or a switch right away (Apple can take a few seconds to report it)
+    buyMsg = ''; minePicked = null; readMine(true);
+    [3000, 9000].forEach(function (ms) { setTimeout(function () { readMine(true); syncShare(); }, ms); });
+  }); });
   $('moveBuy').addEventListener('click', function () {
     var jws = moveJws;
     if (!jws) return;
@@ -6946,6 +6992,7 @@ window.readLogo = function () {
     }, function () { moveJws = jws; sayBuy('Could not reach the farm account service. Check your connection and try again.'); }).then(showPlanBuy);
   });
   document.addEventListener('visibilitychange', planCheckSoon);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && share && !$('panel-sharing').hidden && $('drawer').classList.contains('open')) readMine(true); });
   window.addEventListener('online', function () { setTimeout(planCheckSoon, 1500); });
   setInterval(planCheckSoon, 60000);
   // Renewals that arrive while the app is open, and a check of this phone's purchases a few seconds after it opens

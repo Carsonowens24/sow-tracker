@@ -927,6 +927,7 @@ export class Farm extends DurableObject {
       meta.renewSigned = Number(renewal.signedDate) || 0;
       meta.planGrace = Number(renewal.gracePeriodExpiresDate) || 0;
       if (renewal.autoRenewStatus !== undefined) meta.planRenews = Number(renewal.autoRenewStatus) === 1;
+      if (PLAN_PRODUCTS.includes(renewal.autoRenewProductId)) meta.planNext = renewal.autoRenewProductId;   // the plan it renews as
     }
     this.countPays(meta, pays);
     await this.ctx.storage.put('meta', meta);
@@ -965,7 +966,7 @@ export class Farm extends DurableObject {
     const meta = await this.meta();
     const list = await this.members();
     return {
-      farmId: meta.farmId, name: meta.name, plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '', planRenews: meta.planRenews !== false, enforce: !!enforce,
+      farmId: meta.farmId, name: meta.name, plan: planOf(meta), planUntil: meta.planUntil || 0, planProduct: meta.planProduct || '', planRenews: meta.planRenews !== false, planNext: meta.planNext || '', enforce: !!enforce,
       limits: { phones: FREE_PHONES, sows: FREE_SOWS },
       memberId: me.id, role: me.role, signedIn: !!me.acct,
       invite: me.role === 'owner' ? meta.invite : '',
