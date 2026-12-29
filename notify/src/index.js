@@ -61,6 +61,7 @@ function validZone(tz) {
 const FARM_PHONES_MAX = 300;   // phones with notifications on, per farm
 const GIVE_UP_STATUS = [400, 403, 404, 410, 413];   // the push service will never take this phone again
 const MAX_FAILS = 72;          // about 3 days of failed hourly tries, then the phone is dropped (it signs up again when the app opens)
+const UNREAD_MS = 3 * 60000;        // a push not collected by the phone after this long did not reach it
 const PUSH_BATCH = 50;              // pushes sent at the same time
 const SUB_EXPIRE = 90 * 86400000;   // a phone whose app has not checked in for 90 days is dropped (it signs up again when opened)
 const NEW_PHONES_PER_IP = 30;       // new phones signing up for notifications from one address, per hour (a whole crew on farm Wi-Fi fits)
@@ -101,8 +102,7 @@ export class Store extends DurableObject {
   async farmSubs(fp) { return fp ? ((await this.ctx.storage.get('fs:' + fp)) || []) : []; }
   async setFarmSubs(fp, ids) { if (ids.length) await this.ctx.storage.put('fs:' + fp, ids); else await this.ctx.storage.delete('fs:' + fp); }
   async tagSub(id, oldFp, newFp, member) {
-    if (oldFp === newFp) return true;
-    if (oldFp) await this.setFarmSubs(oldFp, (await this.farmSubs(oldFp)).filter((x) => x !== id));
+    if (oldFp && oldFp !== newFp) await this.setFarmSubs(oldFp, (await this.farmSubs(oldFp)).filter((x) => x !== id));
     if (newFp) {
       let ids = await this.farmSubs(newFp);
       if (!ids.includes(id)) {
@@ -154,7 +154,14 @@ export class Store extends DurableObject {
     const count = (await this.ctx.storage.get('subCount')) || 1;
     await this.ctx.storage.put('subCount', Math.max(0, count - 1));
   }
-  async isDead(endpoint) { return !!(await this.ctx.storage.get('dead:' + await hash(endpoint))); }
+  // The website version should get a new alert address: the push service refused this one, or it took a message
+  // minutes ago that the phone never came to collect (a phone that got the push asks /inbox right away)
+  async needsNew(endpoint) {
+    const h = await hash(endpoint);
+    if (await this.ctx.storage.get('dead:' + h)) return true;
+    const sub = await this.ctx.storage.get('sub:' + h);
+    return !!sub && sub.lastStatus >= 200 && sub.lastStatus < 300 && (sub.inbox || []).some((m) => Date.now() - (m.at || 0) > UNREAD_MS);
+  }
   async removeSub(endpoint) {
     const id = 'sub:' + await hash(endpoint);
     await this.ctx.storage.delete('dead:' + id.slice(4));
@@ -311,7 +318,7 @@ export class Store extends DurableObject {
     if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
       await this.dropSub(id, sub);
       // The website version keeps handing in the address it has: remember that this one is dead, so the app is told to get a new one
-      if (!apns && [400, 404, 410].includes(status)) await this.ctx.storage.put('dead:' + id.slice(4), Date.now());
+      if (!apns && [400, 403, 404, 410].includes(status)) await this.ctx.storage.put('dead:' + id.slice(4), Date.now());
       return false;
     }
     sub.fails = ok ? 0 : (sub.fails || 0) + 1;
@@ -327,7 +334,7 @@ export class Store extends DurableObject {
     const box = sub.inbox || [];
     if (msg.kind === 'daily' && box.some((m) => m.kind === 'daily' && m.date === msg.date)) return;   // one per day
     // Keep the newest 20, but never let chat push out a daily reminder that has not been read
-    let next = box.concat([msg]);
+    let next = box.concat([msg.at ? msg : { ...msg, at: Date.now() }]);
     while (next.length > 20) {
       const i = next.findIndex((m) => m.kind !== 'daily');
       next.splice(i >= 0 ? i : 0, 1);
@@ -1926,7 +1933,7 @@ export default {
         const ok = await store.saveSub(endpoint, dates, tz, hour, farmTag, body.jobs !== false, body.chat !== false, request.headers.get('CF-Connecting-IP'),
           Array.isArray(body.have) ? [...new Set(body.have.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0, 130) : null);
         if (ok === 'slow') return reply(request, { error: 'too many' }, 429);
-        return ok ? reply(request, { ok: true, dates: dates.length, ...(!isApns(endpoint) && await store.isDead(endpoint) ? { renew: true } : {}) }) : reply(request, { error: 'full' }, 429);
+        return ok ? reply(request, { ok: true, dates: dates.length, ...(!isApns(endpoint) && await store.needsNew(endpoint) ? { renew: true } : {}) }) : reply(request, { error: 'full' }, 429);
       }
       if (url.pathname === '/test') {
         const status = await store.test(endpoint);

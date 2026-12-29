@@ -982,7 +982,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 52</p>
+  <p class="version" id="version">Version 53</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -5962,9 +5962,13 @@ window.readLogo = function () {
   }
   var syncTimer;
   function syncPushSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(function () { syncTimer = null; syncPush(); }, 1200); }
+  // An iPhone can keep the app open in the background for days: check the alert address again on coming back to it
+  var pushAt = 0;
+  document.addEventListener('visibilitychange', function () { if (!NATIVE && !document.hidden && Date.now() - pushAt > 10 * 60000) { renewed = false; syncPush(); } });
   function syncPush() {
     if (NATIVE) return nativeReminders().then(nativePushSync);
     if (!pushReady()) return Promise.resolve();
+    pushAt = Date.now();
     var list = reminderList();
     var keep = caches.open('sow-tracker-data').then(function (c) {
       var json = { headers: { 'Content-Type': 'application/json' } };
@@ -6056,6 +6060,7 @@ window.readLogo = function () {
       }
       if (!r.count) parts.push('No reminder dates on file yet. They are added when a sow or litter has something coming due.');
       parts.push(r.lastCheck ? 'The service last checked ' + agoShort(r.lastCheck) + '.' : 'The service has not run its hourly check yet.');
+      if (r.onFarm === false && share && share.token) parts.unshift('Problem: this phone is not on your farm\u2019s alert list, so it does not get chat messages. Close the app, open it again and look here once more.');
       if (r.fails) parts.unshift('Problem: the last ' + (r.fails === 1 ? 'try' : r.fails + ' tries') + ' to reach this phone did not get through. Turn notifications off, then on again.');
       box.textContent = parts.join(' ');
     }).catch(function () { box.textContent = 'Could not reach the notification service to check its status.'; });
@@ -7328,7 +7333,9 @@ window.readLogo = function () {
   var APPLE_WEB_ID = '';
   var ACCT_KEY = KEY + '.acct', APPLE_WAIT = KEY + '.applewait';
   function acct() { var a = readKey(ACCT_KEY); return a && a.session ? a : null; }
-  function canSignIn() { return !!PUSH_URL && !!(window.crypto && crypto.subtle); }
+  // The sign-in pages are only in the iPhone app for now; the website version works without them
+  var WEB_SIGNIN = false;
+  function canSignIn() { return (NATIVE || WEB_SIGNIN) && !!PUSH_URL && !!(window.crypto && crypto.subtle); }
   function hasApple() { return canSignIn() && (NATIVE ? !!nativePlugin('AppleSignIn') : !!APPLE_WEB_ID); }
   // The password never leaves the phone: it is turned into a long key here, slowly on purpose, so a stolen list is no use for guessing
   function stretch(password, email) {
@@ -7720,7 +7727,7 @@ window.readLogo = function () {
     if (!me || share) return;
     post('/account/signout', { session: me.session, have: [] }).then(function (r) {
       if (!r || (!r.ok && r.error !== 'signed out')) throw new Error('failed');
-      writeKey(ACCT_KEY, null); writeKey(UNDO_KEY, null); accGo('signin');
+      writeKey(ACCT_KEY, null); writeKey(UNDO_KEY, null); accGo('pick');
     }).catch(function () { busyMsg(OFFLINE); });
   });
   $('gateBack').addEventListener('click', gateGo('back'));
