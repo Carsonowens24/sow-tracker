@@ -293,6 +293,22 @@ h2, h3 { overflow-wrap: anywhere; }
 .menuitem .chev { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .panel { display: flex; flex-direction: column; gap: 10px; }
 .panel h3 { margin: 12px 0 0; font-size: 19px; }
+/* Pages inside Farm account and Notifications: only the open one shows */
+.panel:not([data-page="main"]) > * [data-fp="main"], .panel:not([data-page="main"]) > [data-fp="main"],
+.panel:not([data-page="plan"]) > * [data-fp="plan"], .panel:not([data-page="plan"]) > [data-fp="plan"],
+.panel:not([data-page="crew"]) > * [data-fp="crew"], .panel:not([data-page="crew"]) > [data-fp="crew"],
+.panel:not([data-page="name"]) > * [data-fp="name"], .panel:not([data-page="name"]) > [data-fp="name"],
+.panel:not([data-page="backups"]) > * [data-fp="backups"], .panel:not([data-page="backups"]) > [data-fp="backups"],
+.panel:not([data-page="farms"]) > * [data-fp="farms"], .panel:not([data-page="farms"]) > [data-fp="farms"],
+.panel:not([data-page="account"]) > * [data-fp="account"], .panel:not([data-page="account"]) > [data-fp="account"],
+.panel:not([data-page="leave"]) > * [data-fp="leave"], .panel:not([data-page="leave"]) > [data-fp="leave"],
+.panel:not([data-page="sows"]) > * [data-fp="sows"], .panel:not([data-page="sows"]) > [data-fp="sows"],
+.panel:not([data-page="shots"]) > * [data-fp="shots"], .panel:not([data-page="shots"]) > [data-fp="shots"] { display: none !important; }
+#farmOff:not([hidden]) ~ #acctBox:not([hidden]) { display: flex !important; }      /* signed in, but on no farm yet */
+.panel > .tools-group > h3:first-child, .panel [data-fp]:not([data-fp="main"]) > h3:first-child { margin-top: 0; }
+#farmMenu .menuitem, #panel-settings .menuitem { min-height: 66px; }
+#farmMenu .menuitem b, #panel-settings .menuitem b { font-size: 19px; }
+
 .vlist { display: flex; flex-direction: column; gap: 10px; }
 .vcard { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); }
 .vcard input[type="text"], .vcard select { background: var(--bg); }
@@ -376,6 +392,7 @@ select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var
 #pickBar { position: sticky; z-index: 3; bottom: calc(-24px - env(safe-area-inset-bottom, 0px)); background: var(--bg); margin: 0 -16px calc(-24px - env(safe-area-inset-bottom, 0px)); padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); border-top: 2px solid var(--line); }
 .recbox { padding: 14px; border: 2px solid var(--go); border-radius: 14px; }
 .recbox .code { font-size: 19px; letter-spacing: 0.02em; white-space: nowrap; }
+@media (max-width: 350px) { .recbox .code { font-size: 17px; letter-spacing: 0; padding-left: 6px; padding-right: 6px; white-space: normal; } }
 .code { margin: 0; padding: 14px; text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; background: var(--surface); border: 2px dashed var(--line); border-radius: 14px; user-select: all; -webkit-user-select: all; }
 .tools a { color: var(--ink); font-weight: 700; }
 .logo { background: #ffffff; border-radius: 14px; padding: 10px; border: 2px solid var(--line); }
@@ -400,7 +417,6 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .nav button { position: relative; }
 .nav button:last-child .badge { left: auto; right: 2px; margin-left: 0; }   /* keep the Jobs count on the screen */
 .nav .nl { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }   /* large text: a label is shortened, never runs into the next */
-.toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important; }
 .splash { position: fixed; inset: 0; z-index: 50; background: #ffffff; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: splashOut 0.35s ease 0.85s forwards; }
 .splash img { width: min(82%, 440px); height: auto; max-height: 60vh; object-fit: contain; }
 .splashname { font-size: 40px; font-weight: 800; color: var(--ink); }
@@ -504,14 +520,117 @@ body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 
 .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 .btn.save { min-height: 76px; font-size: 23px; }
 
+/* Messages: a card that slides in from the top, then slides away. A tap or a swipe up clears it. */
 .toast {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  z-index: 30;
-  background: var(--ink); color: var(--bg);
-  padding: 14px 22px; border-radius: 28px;
-  font-weight: 700; max-width: calc(100% - 32px); text-align: center;
-  width: max-content; overflow-wrap: anywhere; pointer-events: none;   /* taps go through to the screen */
+  position: fixed; z-index: 30; top: calc(10px + env(safe-area-inset-top, 0px)); left: 12px; right: 12px;
+  max-width: 460px; margin: 0 auto; display: flex; align-items: center; gap: 12px;
+  padding: 11px 16px 11px 12px; border-radius: 24px; background: #ffffff; color: #0b0b0c;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  transform: translateY(calc(-130% - 20px - env(safe-area-inset-top, 0px))); visibility: hidden;
+  transition: transform 0.3s ease-in, visibility 0s linear 0.3s;
+}
+.toast.in { transform: none; visibility: visible; transition: transform 0.45s cubic-bezier(0.2, 1.1, 0.35, 1); }
+.toast.drag { transition: none; }
+.toast i { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--go); color: #0b0b0c; }
+.toast.ask i { background: #0b0b0c; color: #ffffff; }
+.toast.bad i { background: #c62828; color: #ffffff; }
+.toast svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.toast .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast b { display: block; font-size: 17px; line-height: 1.25; }
+.toast small { display: block; margin-top: 2px; font-size: 15px; line-height: 1.3; color: #5a5a60; }
+.toast button { flex: none; min-height: 48px; margin: -4px -8px -4px 0; padding: 0 14px; border: 0; border-radius: 16px; background: #f1f1f3; color: #0b0b0c; font-weight: 800; font-size: 17px; }
+
+/* A big moment (the Farm plan turning on) gets its own card */
+.moment { position: fixed; inset: 0; z-index: 28; display: flex; align-items: flex-end; justify-content: center; padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px)); background: rgba(0, 0, 0, 0.45); animation: fadeIn 0.25s ease; }
+.moment > div { width: 100%; max-width: 460px; padding: 30px 22px 20px; border-radius: 34px; background: #ffffff; color: #0b0b0c; text-align: center; animation: riseIn 0.5s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.moment i { width: 88px; height: 88px; margin: 0 auto 18px; border-radius: 50%; display: grid; place-items: center; background: var(--go); }
+.moment svg { width: 50px; height: 50px; fill: none; stroke: #0b0b0c; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 24; stroke-dashoffset: 24; animation: savedDraw 0.4s ease 0.35s forwards; }
+.moment h2 { font-size: 26px; letter-spacing: -0.02em; }
+.moment p { margin: 8px 0 22px; color: #5a5a60; font-size: 18px; }
+.moment .btn { width: 100%; background: #0b0b0c; border-color: #0b0b0c; color: #ffffff; border-radius: 18px; }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes riseIn { from { transform: translateY(110%); } }
+
+/* ---------- The softer look: white cards on light gray. Home keeps its own look (body.page is every screen but Home). ---------- */
+body.page, .sheet, .drawer, .chatsheet { --bg: #f4f4f6; --fill: #e7e7eb; --card: 0 1px 3px rgba(0, 0, 0, 0.10); }
+:root[data-theme="dark"] :is(.sheet, .drawer, .chatsheet), :root[data-theme="dark"] body.page { --bg: #121110; --fill: #2b2825; --card: none; }
+:where(body.page .wrap, .sheet, .drawer, .chatsheet) :is(.btn, .row, .stage, .chip, .menuitem, .vcard, .plan, .farmrow, .pickgroup, .remchip, .remform, .code, .dates div) { border-color: transparent; box-shadow: var(--card); }
+:where(body.page .wrap, .sheet, .drawer, .chatsheet) :is(.row, .menuitem, .vcard, .plan, .farmrow, .pickgroup, .code, .dates div) { border-radius: 18px; }
+:where(body.page .wrap, .sheet, .drawer, .chatsheet) :is(.btn, .stage) { border-radius: 17px; }
+:where(.sheet, .drawer, .chatsheet) :is(input:not([type="checkbox"]), select, textarea) { border-color: transparent; border-radius: 16px; box-shadow: var(--card); }
+:where(.sheet, .drawer) input.missing { border-color: var(--danger); }
+.stages.missing .stage { border-color: var(--danger); }
+:where(.sheet, .drawer) .stage.on, :where(.sheet, .drawer) .chip.on { border-color: var(--ink); }
+:where(.sheet, .drawer) .btn.go { border-color: var(--go); box-shadow: none; }
+:where(.sheet, .drawer) :is(.plan.now, .farmrow.now, .pickgroup.on) { border-color: var(--go); }
+:where(.sheet, .drawer) .btn.danger.armed { border-color: var(--danger); }
+:where(.vcard, .plan, .remform, .recbox) .btn:not(.go):not(.danger) { background: var(--bg); box-shadow: none; }
+:where(.vcard, .remform) :is(input, select) { box-shadow: none; background-color: var(--bg); }
+.row.late, .row.soon { border-color: transparent; }
+.row.late { background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
+.row.soon { background: color-mix(in srgb, var(--go) 10%, var(--surface)); }
+.drawer { border-left: 0; }
+.drawer > .drawerhead, #herdSheet .drawerhead { border-bottom: 0; }
+.chathead, .chatalerts, #pickBar { border-bottom-width: 1px; }
+.chatbar { border-top-width: 1px; }
+.msg .bubble { border-color: transparent; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10); }
+.msg.mine .bubble { box-shadow: none; }
+.empty { border: 0; border-radius: 18px; background: var(--surface); }
+
+/* Switches (Breedings | Farrowing): a white pill slides over gray */
+.tabs { border: 0; border-radius: 17px; background: var(--fill, #e7e7eb); padding: 4px; overflow: visible; }
+.tab, .tabs.two .tab { min-height: 56px; border-radius: 14px; color: var(--muted); transition: background-color 0.2s ease, color 0.2s ease; }
+.tab + .tab { border-left: 0; }
+.tab.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); }
+.tab em { display: inline-block; min-width: 24px; margin-left: 8px; padding: 0 7px; border-radius: 12px; background: #c62828; color: #ffffff; font-style: normal; font-size: 14px; line-height: 24px; font-weight: 800; }
+/* Add and Options share one line, so more of the list shows */
+.actrow { display: flex; gap: 8px; }
+.actrow .btn.go { flex: 1; min-width: 0; padding: 0 10px; }
+#optBtn { flex: none; width: 64px; padding: 0; }
+#optBtn svg { display: block; margin: 0 auto; width: 28px; height: 28px; fill: currentColor; }
+#listhead #search { border-color: transparent; border-radius: 16px; background: var(--fill); }
+#search::placeholder { color: var(--muted); opacity: 1; }
+
+/* Bottom bar */
+.nav { background: #ffffff; border-top: 1px solid rgba(0, 0, 0, 0.10); }
+.nav button { color: #5f5f66; }
+.nav button:focus-visible { outline-color: #0b0b0c; }
+.nav button.on { color: #b3560a; box-shadow: none; }
+.nav .badge { background: #c62828; color: #ffffff; }
+:root[data-theme="dark"] .nav { background: #1f1d1b; border-top-color: #3b3733; }
+:root[data-theme="dark"] .nav button { color: #b3aca2; }
+:root[data-theme="dark"] .nav button.on { color: var(--go); }
+
+/* Forms come up as a card and can be pulled down by the bar at the top */
+.sheet.pull { top: calc(8px + env(safe-area-inset-top, 0px)); padding-top: 0; border-radius: 28px 28px 0 0; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.42); overscroll-behavior: contain; }
+.sheet.pull::before { top: 0; height: 30px; margin: 0 -16px 0; background: linear-gradient(var(--grab, #c9c9cf), var(--grab, #c9c9cf)) center 11px / 44px 5px no-repeat, var(--bg); }
+.sheet.pull[style*="z-index"] { box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.42); }
+
+#herdSheet.pull .drawerhead { top: 30px; margin-top: 0; padding-top: 0; }
+
+.list > .more { height: 1px; }
+/* ---------- Movement ---------- */
+html, body { overflow-x: clip; }                  /* a screen gliding in sideways never makes the page wider */
+.btn, .row, .stage, .chip, .menuitem, .farmrow, .mic, .tab, .alert, .menubtn { transition: transform 0.14s ease, background-color 0.2s ease; }
+:is(.btn, .stage, .chip, .menubtn, .mic):active { transform: scale(0.96); }
+:is(.row, .menuitem, .farmrow, .alert):active { transform: scale(0.985); }
+.nav svg { transition: transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.nav button:active svg { transform: scale(0.86); }
+.scrim { animation: fadeIn 0.25s ease; }
+.drawer { transition: transform 0.3s ease-in, visibility 0s linear 0.3s; }
+.drawer.open { transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.sheet.pull, .chatsheet { transition: transform 0.36s cubic-bezier(0.2, 0.9, 0.25, 1), box-shadow 0.3s ease, display 0.3s allow-discrete; }
+.sheet.pull[hidden] { transform: translateY(105%); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0); pointer-events: none; }
+.chatsheet[hidden] { transform: translateX(100%); pointer-events: none; }
+@starting-style {
+  .sheet.pull:not([hidden]) { transform: translateY(105%); box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0); }
+  .chatsheet:not([hidden]) { transform: translateX(100%); }
+}
+.sheet.pull.drag { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast.in, .sheet.pull, .chatsheet, .drawer, .drawer.open, .btn, .row, .stage, .chip, .menuitem, .farmrow, .mic, .tab, .alert, .menubtn, .nav svg { transition: none; }
+  .moment, .moment > div, .scrim { animation: none; }
+  .moment svg { animation: none; stroke-dashoffset: 0; }
 }
 </style>
 <!--HEAD-END-->
@@ -584,8 +703,8 @@ window.readLogo = function () {
 
   <section class="listhead" id="listhead" aria-label="Records" hidden>
     <div class="tabs two" id="jobSwitch" hidden>
-      <button type="button" class="tab on" id="swJobs" aria-pressed="true">Jobs</button>
-      <button type="button" class="tab" id="swVacc" aria-pressed="false">Vaccines</button>
+      <button type="button" class="tab on" id="swJobs" aria-pressed="true">Jobs<em id="swJobsN" hidden></em></button>
+      <button type="button" class="tab" id="swVacc" aria-pressed="false">Vaccines<em id="swVaccN" hidden></em></button>
     </div>
     <div class="tabs two" id="heatSwitch" hidden>
       <button type="button" class="tab on" id="swHeat" aria-pressed="true">Heat records</button>
@@ -595,14 +714,16 @@ window.readLogo = function () {
       <button type="button" class="tab on" id="swBreed" aria-pressed="true">Breedings</button>
       <button type="button" class="tab" id="swFarrow" aria-pressed="false">Farrowing</button>
     </div>
+    <div class="actrow">
     <button type="button" class="btn go wide" id="manualBtn">Add breeding</button>
     <button type="button" class="btn go wide" id="manualHeatBtn">Add heat</button>
     <button type="button" class="btn go wide" id="manualLitterBtn">Add litter</button>
     <button type="button" class="btn go wide" id="manualJobBtn">Add job</button>
     <button type="button" class="btn go wide" id="addVaccSowBtn">Add herd vaccination</button>
-    <button type="button" class="btn wide" id="vaccSchedBtn">Litter vaccination schedule</button>
     <button type="button" class="btn go wide" id="farrowAddBtn">Add a sow by due date</button>
-    <button type="button" class="btn wide" id="optBtn">Options</button>
+    <button type="button" class="btn" id="optBtn" aria-label="Options for this list"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
+    </div>
+    <button type="button" class="btn wide" id="vaccSchedBtn">Litter vaccination schedule</button>
     <input type="search" id="search" placeholder="Find a sow" autocomplete="off" aria-label="Find a sow">
   </section>
   <p class="colhead" id="breedHead" hidden>Dam &ndash; Boar &ndash; Date bred</p>
@@ -711,10 +832,7 @@ window.readLogo = function () {
         <span class="mtext"><b>Farm account</b><small id="menuSharing">Not set up. One account for your whole crew.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
       <button type="button" class="menuitem" data-panel="settings">
-        <span class="mtext"><b>Notification settings</b><small id="menuSettings">Choose what you are told about, and when.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-      </button>
-      <button type="button" class="menuitem" data-panel="reminders">
-        <span class="mtext"><b>Reminders</b><small id="menuReminders">Notifications.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        <span class="mtext"><b>Notifications</b><small id="menuReminders">Choose what you are told about, and when.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
       <button type="button" class="menuitem" data-panel="about">
         <span class="mtext"><b>About and help</b><small>Privacy, terms and contacting support.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
@@ -738,7 +856,7 @@ window.readLogo = function () {
       </div>
       <p class="hint" id="autoBackupNone">The first automatic backup is made the first time you save something today.</p>
     </div>
-    <div class="panel" id="panel-sharing" hidden>
+    <div class="panel" id="panel-sharing" data-page="main" hidden>
     <div class="tools-group" id="shareBox" hidden>
       <div class="tools-group" id="farmOff">
         <div class="tools-group" id="undoBox" hidden></div>
@@ -788,26 +906,36 @@ window.readLogo = function () {
         <p class="hint" id="shareMsg" role="status"></p>
       </div>
       <div class="tools-group" id="farmOn" hidden>
-        <p class="farmname" id="farmName"></p>
-        <div class="tools-group" id="undoOnBox" hidden></div>
-        <div class="tools-group" id="farmsBox" hidden>
+        <p class="farmname" id="farmName" data-fp="main"></p>
+        <div class="tools-group" id="undoOnBox" data-fp="main" hidden></div>
+        <div class="tools-group" id="farmsBox" data-fp="farms" hidden>
           <h3>Your farms</h3>
           <ul class="farms" id="farmsList"></ul>
           <p class="hint" id="farmsMsg" role="status"></p>
         </div>
-        <div class="tools-group recbox" id="signBox" hidden>
+        <div class="tools-group recbox" id="signBox" data-fp="main" hidden>
           <h3>Never lose your farm</h3>
           <p class="hint">Make an account. If you lose this phone or get a new one, sign in on it and your farms are all there.</p>
           <button type="button" class="btn wide go" id="signBoxNew">Create an account</button>
           <button type="button" class="btn wide" id="signBoxIn">I have an account</button>
         </div>
-        <div class="tools-group recbox" id="recoveryBox" hidden>
+        <div class="tools-group recbox" id="recoveryBox" data-fp="main" hidden>
           <h3>Write down your recovery code</h3>
           <p class="hint">If you lose this phone or get a new one, this code gets you back in as the owner. It is shown only now. Keep it somewhere safe, not on this phone.</p>
           <p class="code" id="recoveryCode"></p>
           <button type="button" class="btn wide go" id="recoveryDone">I wrote it down</button>
         </div>
-        <p class="hint" id="farmPlan"></p>
+        <p class="hint" id="farmPlan" data-fp="main"></p>
+        <div class="menu" id="farmMenu" data-fp="main">
+          <button type="button" class="menuitem" id="fmPlan" data-page-go="plan"><span class="mtext"><b>Farm plan</b><small id="fmPlanNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="fmCrew" data-page-go="crew"><span class="mtext"><b>People and invites</b><small id="fmCrewNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="fmName" data-page-go="name"><span class="mtext"><b>Farm name</b><small id="fmNameNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="fmBack" data-page-go="backups"><span class="mtext"><b>Farm backups</b><small id="fmBackNote">A copy of every day for 30 days.</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="fmFarms" data-page-go="farms"><span class="mtext"><b>Other farms</b><small id="fmFarmsNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="fmAcct" data-page-go="account"><span class="mtext"><b>Your account</b><small id="fmAcctNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="fmLeave" data-page-go="leave"><span class="mtext"><b>Leave or delete</b><small id="fmLeaveNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
+        <div class="tools-group" data-fp="plan">
         <div class="plans" id="planCards" hidden>
           <section class="plan" id="planFree" aria-labelledby="planFreeName">
             <div class="planhead"><h3 id="planFreeName">Free</h3><span class="plannow" id="planFreeNow" hidden>Your plan</span></div>
@@ -837,19 +965,22 @@ window.readLogo = function () {
           <button type="button" class="btn wide" id="manageBuy" hidden>Manage subscription</button>
           <p class="hint" id="buyTerms">The Farm plan is an auto-renewing subscription for your whole farm: unlimited sows and phones. Payment is charged to your Apple Account. It renews automatically unless you turn it off at least 24 hours before the end of the current period. Manage or cancel it anytime in your Apple Account settings. <a href="https://carsonowens24.github.io/sow-tracker/terms.html" target="_blank" rel="noopener">Terms of Use</a> · <a href="https://carsonowens24.github.io/sow-tracker/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
         </div>
-        <p class="hint" id="shareNote"></p>
-        <div class="tools-group" id="inviteBox" hidden>
+        </div>
+        <p class="hint" id="shareNote" data-fp="main"></p>
+        <button type="button" class="btn wide" id="shareSyncBtn" data-fp="main">Sync now</button>
+        <div class="tools-group" id="inviteBox" data-fp="crew" hidden>
           <h3>Invite your crew</h3>
           <p class="code" id="shareCode"></p>
           <button type="button" class="btn wide go" id="shareSendBtn">Send invite code</button>
           <p class="hint">Each person opens the app, taps I have a code from a farm, and enters this code. They do not pay anything; your farm's plan covers them. Anyone with the code can join, so only send it to your crew. If it gets passed around, make a new one.</p>
           <button type="button" class="btn wide" id="newInviteBtn">Make a new invite code</button>
         </div>
+        <div class="tools-group" data-fp="crew">
         <h3>People on this farm</h3>
         <ul class="list" id="memberList"></ul>
         <p class="hint" id="memberHint"></p>
-        <button type="button" class="btn wide" id="shareSyncBtn">Sync now</button>
-        <div class="tools-group" id="farmOwnerBox" hidden>
+        </div>
+        <div class="tools-group" id="farmOwnerBox" data-fp="name" hidden>
           <h3>Farm name</h3>
           <form class="typed" id="farmRenameForm">
             <input type="text" id="farmRenameInput" autocomplete="off" autocapitalize="words" maxlength="60" aria-label="Farm name">
@@ -861,8 +992,7 @@ window.readLogo = function () {
           <button type="button" class="btn wide" id="newRecoveryBtn">Make a new recovery code</button>
           </div>
         </div>
-        <div class="tools-group" id="farmBackupBox" hidden>
-          <h3>Farm backups</h3>
+        <div class="tools-group" id="farmBackupBox" data-fp="backups" hidden>
           <p class="hint">The online service keeps a copy of the farm's records each day for 30 days, separate from the phones.</p>
           <div class="field">
             <label for="farmBackupDay">Backup from</label>
@@ -871,7 +1001,7 @@ window.readLogo = function () {
           <button type="button" class="btn wide" id="farmBackupBtn">Pick what to bring back</button>
           <p class="hint">Shows everything deleted on any phone since that day, and you tick what the farm wants back. Nothing that is there now is removed or changed.</p>
         </div>
-        <div class="tools-group" id="joinOtherBox" hidden>
+        <div class="tools-group" id="joinOtherBox" data-fp="farms" hidden>
           <h3>Work on more than one farm?</h3>
           <p class="hint">Add another farm, then switch between them from Home. Each farm's records stay separate. This phone gets alerts and reminders from the farm it is on.</p>
           <label class="sublabel" for="joinOtherCode">Join a farm with its invite code</label>
@@ -886,12 +1016,13 @@ window.readLogo = function () {
           </form>
           <p class="hint" id="joinOtherMsg" role="status"></p>
         </div>
-        <h3>Leave or delete</h3>
+        <div class="tools-group" data-fp="leave">
         <button type="button" class="btn wide danger" id="shareStopBtn">Leave this farm</button>
         <button type="button" class="btn wide danger" id="farmDeleteBtn" hidden>Delete farm account</button>
         <p class="hint" id="leaveHint"></p>
+        </div>
       </div>
-      <div class="tools-group" id="acctBox" hidden>
+      <div class="tools-group" id="acctBox" data-fp="account" hidden>
         <h3>Your account</h3>
         <p class="hint" id="acctWho"></p>
         <button type="button" class="btn wide" id="acctMailBtn">Add an email and password</button>
@@ -905,8 +1036,21 @@ window.readLogo = function () {
       </div>
     </div>
     </div>
-    <div class="panel" id="panel-settings" hidden>
-      <p class="hint">These settings are just for this phone, so each person can set their own.</p>
+    <div class="panel" id="panel-settings" data-page="main" hidden>
+      <div class="tools-group" data-fp="main">
+      <div class="tools-group" id="pushBox" hidden>
+        <button type="button" class="btn wide go" id="pushBtn">Turn on notifications</button>
+        <button type="button" class="btn wide" id="pushTestBtn" hidden>Send a test notification</button>
+        <p class="hint" id="pushNote"></p>
+        <p class="hint" id="pushInfo" hidden></p>
+      </div>
+      <h3>What you are told about</h3>
+      <div class="menu">
+        <button type="button" class="menuitem" id="nmSows" data-page-go="sows"><span class="mtext"><b>Heat and farrowing</b><small id="nmSowsNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="nmShots" data-page-go="shots"><span class="mtext"><b>Vaccinations and weaning</b><small id="nmShotsNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button type="button" class="menuitem" id="nmCrew" data-page-go="crew"><span class="mtext"><b>Chat, jobs and reports</b><small id="nmCrewNote"></small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+      <h3>On this phone</h3>
       <div class="field">
         <label for="setName">Your name</label>
         <input type="text" id="setName" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="Shown on jobs you add">
@@ -915,12 +1059,17 @@ window.readLogo = function () {
         <label for="setHour">Notification time</label>
         <select id="setHour"></select>
       </div>
+      <p class="hint">These settings are just for this phone, so each person can set their own.</p>
+      </div>
+      <div class="tools-group" data-fp="sows">
       <h3>Coming back in heat</h3>
       <p class="hint">Reminders before a sow is due back in heat. Add as many as you like.</p>
       <div id="remHeat"></div>
       <h3>Farrowing</h3>
       <p class="hint">Reminders before a sow is due to farrow. Add a note to say what to do, like "Put her in a crate".</p>
       <div id="remFarrow"></div>
+      </div>
+      <div class="tools-group" data-fp="shots">
       <h3 id="litterSchedHead">Litter vaccination schedule</h3>
       <p class="hint">The vaccinations and the pigs' age for each are shared with everyone on your farm: when anyone adds or changes one, every phone gets it. Your reminders for each are just for you.</p>
       <div class="vlist" id="vaccList"></div>
@@ -937,6 +1086,8 @@ window.readLogo = function () {
         <select id="setSowVacc"></select>
       </div>
       <p class="hint">Each herd vaccination has its own reminders, set when you add it on the Vaccines screen.</p>
+      </div>
+      <div class="tools-group" data-fp="crew">
       <h3>Herd report</h3>
       <div class="field">
         <label for="setReport">Send me a herd report</label>
@@ -953,16 +1104,8 @@ window.readLogo = function () {
         <select id="setJobs"></select>
         <p class="hint">Do-by reminders come for jobs that are for you (by the name you use on this phone) or for nobody in particular.</p>
       </div>
-      <button type="button" class="btn wide" id="setReset" data-arm>Go back to the standard settings</button>
-    </div>
-    <div class="panel" id="panel-reminders" hidden>
-    <button type="button" class="btn wide" id="openSettingsBtn">Choose what you are notified about</button>
-    <div class="tools-group" id="pushBox" hidden>
-      <button type="button" class="btn wide go" id="pushBtn">Turn on notifications</button>
-      <button type="button" class="btn wide" id="pushTestBtn" hidden>Send a test notification</button>
-      <p class="hint" id="pushNote"></p>
-      <p class="hint" id="pushInfo" hidden></p>
-    </div>
+      </div>
+      <button type="button" class="btn wide" data-fp="main" id="setReset" data-arm>Go back to the standard settings</button>
     </div>
     <div class="panel" id="panel-logo" hidden>
       <div class="logo logobox" id="logoPreview"></div>
@@ -982,7 +1125,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 55</p>
+  <p class="version" id="version">Version 56</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1051,6 +1194,7 @@ window.readLogo = function () {
 <div class="sheet" id="optSheet" hidden>
   <form id="optForm" novalidate>
     <h2 id="optTitle">Options</h2>
+    <p class="heard" id="optHelp" hidden></p>
     <p class="heard" id="optInfo"></p>
     <div class="field" id="optNameField">
       <label for="optName">Name for this archive</label>
@@ -1322,7 +1466,7 @@ window.readLogo = function () {
     <button type="button" class="btn wide" id="msgReport">Report this message</button>
     <p class="hint">Sends it to Sow Tracker support. Use this for anything abusive or unsafe.</p>
     <button type="button" class="btn wide" id="msgHide">Hide messages from this person</button>
-    <p class="hint">Only on this phone. The farm owner can also remove someone in Options, Farm account.</p>
+    <p class="hint">Only on this phone. The farm owner can also remove someone in Options, Farm account, People and invites.</p>
     <button type="button" class="btn wide" id="msgCancel">Cancel</button>
   </div>
 </div>
@@ -1349,7 +1493,7 @@ window.readLogo = function () {
     <h2 id="archTitle">Archives</h2>
     <div class="tools-group" id="archListWrap">
       <ul class="list" id="archList"></ul>
-      <p class="hint" id="archNone">No archives yet. When a season is finished, open Breeding, Heat or Litters, tap Options, and archive it under a name.</p>
+      <p class="hint" id="archNone">No archives yet. When a season is finished, open Breeding, Heat or Litters, tap the three dots, and archive it under a name.</p>
     </div>
     <div class="tools-group" id="archDetail" hidden>
       <p class="heard" id="archInfo"></p>
@@ -1554,7 +1698,8 @@ window.readLogo = function () {
 </div>
 
 <div class="saved" id="saved" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-<div class="toast" id="toast" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="moment" id="moment" role="dialog" aria-modal="true" aria-labelledby="momentTitle" hidden><div><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></i><h2 id="momentTitle"></h2><p id="momentText"></p><button type="button" class="btn" id="momentOk">Done</button></div></div>
 
 <script>
 (function () {
@@ -2870,6 +3015,31 @@ window.readLogo = function () {
     return lineRow([r.sow, r.boar || 'boar not set', dateShort(r.date)], n > 1 ? ordinal(n) + ' breeding this heat' : '', '', onTap);
   }
   // One line in a list. Main lists show the sow's tag; her own page leads with what happened.
+  // Long lists start with the first rows and draw more as they are scrolled to. How far each list has
+  // been drawn is kept, so a save or a sync does not jump the screen back up.
+  var ROWS = 60, drawn = {}, rowWatch = {};
+  function forgetRows() { drawn = {}; }
+  function fillLong(ul, items, make, name) {
+    if (rowWatch[name]) { rowWatch[name].disconnect(); rowWatch[name] = null; }
+    var at = 0, end = null;
+    function more(to) {
+      var bit = document.createDocumentFragment();
+      for (; at < to && at < items.length; at++) bit.appendChild(make(items[at]));
+      ul.insertBefore(bit, end);
+      drawn[name] = at;
+    }
+    if (!window.IntersectionObserver || items.length <= ROWS) { more(items.length); return; }
+    end = el('li', 'more'); end.setAttribute('aria-hidden', 'true');
+    ul.appendChild(end);
+    more(Math.max(ROWS, drawn[name] || 0));
+    var io = rowWatch[name] = new IntersectionObserver(function (seen) {
+      if (!seen.some(function (x) { return x.isIntersecting; })) return;
+      more(at + ROWS);
+      io.unobserve(end);
+      if (at < items.length) io.observe(end); else { io.disconnect(); end.remove(); }
+    }, { rootMargin: '1500px 0px' });
+    if (at < items.length) io.observe(end); else end.remove();
+  }
   function makeRow(r, withTag, onTap) {
     var li = el('li');
     var b = el('button', withTag ? 'row' : 'row plain');
@@ -2903,6 +3073,7 @@ window.readLogo = function () {
   var currentSow = null, mainScroll = 0, sowFromHerd = null;
   var BACK_TO = { home: 'Home', jobs: 'Jobs', breeding: 'Breeding', heat: 'Heat', due: 'Coming in', litters: 'Litters', vacc: 'Vaccines', farrow: 'Farrowing' };
   // fromHerd: the sow's My herd page to go back to
+  function pageLook() { document.body.classList.toggle('page', tab !== 'home' || currentSow != null); }   // every screen but Home has the light gray page
   function openSow(name, fromHerd) {
     mainScroll = window.scrollY || 0;
     currentSow = name;
@@ -2910,11 +3081,15 @@ window.readLogo = function () {
     $('backBtn').textContent = '\u2039 Back to ' + (sowFromHerd ? 'My herd' : BACK_TO[tab] || 'list');
     $('mainView').hidden = true;
     $('sowView').hidden = false;
+    clearToast();
+    pageLook();
     renderSow();
     window.scrollTo(0, 0);
+    glide($('sowView'), 'side');
   }
   function closeSow() {
     currentSow = null;
+    pageLook();
     sowFromHerd = null;
     $('sowView').hidden = true;
     $('mainView').hidden = false;
@@ -3169,10 +3344,10 @@ window.readLogo = function () {
       litterArmTimer = setTimeout(disarmLitterDelete, 4000);
       return;
     }
-    var id = editingLitter.id;
+    var id = editingLitter.id, was = editingLitter;
     data.litters = data.litters.filter(function (l) { return l.id !== id; });
     data.gone.push({ id: id, updated: tick() });
-    save(); closeLitter(); render(); toast('Deleted');
+    save(); closeLitter(); render(); toastDeleted(was, 'Litter deleted');
   });
   $('farLitter').addEventListener('click', function () {
     var o = farrowNow;
@@ -3503,7 +3678,20 @@ window.readLogo = function () {
       }
     }
     var label = 'Litter ' + taskNow.l.num + ': ' + taskNow.t.label.toLowerCase() + ' done';
-    if (setTask($('tDate').value)) { flashSaved(); toast(label); }
+    var id = taskNow.l.id, k = taskNow.t.k, wasDone = k === 'wean' ? taskNow.l.weaned || '' : taskNow.l.done && taskNow.l.done[k] || '', wasCount = taskNow.l.weanedCount == null ? '' : taskNow.l.weanedCount;
+    var farm = share && share.code || '';
+    if (setTask($('tDate').value)) {
+      flashSaved();
+      toast(label, 0, { undo: function () {
+        // Only this one job goes back, on the litter as it is now: a shot someone else checked off stays checked
+        var l = (share && share.code || '') === farm && data.litters.filter(function (y) { return y.id === id; })[0];
+        if (!l) { toast('That litter is not on this list any more', 0, { kind: 'ask' }); return; }
+        if (k === 'wean') { l.weaned = wasDone; l.weanedCount = wasCount; }
+        else { if (!l.done) l.done = {}; l.done[k] = wasDone; }
+        l.updated = tick();
+        save(); render(); toast(wasDone ? 'Changed back' : 'Back on the list');
+      } });
+    }
   });
   $('tUndo').addEventListener('click', function () {
     if (!taskNow) return;
@@ -3623,6 +3811,8 @@ window.readLogo = function () {
       ? ' ' + (held === 1 ? '1 heat record stays' : held + ' heat records stay') + ' on this screen because the sow is still due back in heat or waiting to farrow, so she stays on Coming in.'
       : ' ' + (held === 1 ? '1 breeding stays' : held + ' breedings stay') + ' on this screen because the sow is still waiting to farrow. Mark her farrowed and the next archive will take it.';
     $('optTitle').textContent = w[2] + ' options';
+    $('optHelp').hidden = optTab !== 'farrow';
+    $('optHelp').textContent = optTab === 'farrow' ? 'The number on the Breeding button counts sows due in the next 2 weeks or overdue. Tap a sow and mark her farrowed once she has, and she drops out of the count.' : '';
     $('optInfo').textContent = n
       ? 'Archiving moves ' + (n === 1 ? (held ? '1 finished ' : 'the 1 ') + w[0] : (held ? n + ' finished ' : 'all ' + n + ' ') + w[1]) + (held ? ' into a named archive.' : ' on this screen into a named archive and clears the screen for the next season.') + ' You can look at an archive or bring it back at any time.'
         + (optTab === 'litters' ? ' Vaccine and weaning jobs for these litters will stop showing.' : optTab === 'breeding' ? ' These breedings will stop counting toward Coming in.' + heldText : optTab === 'heat' ? heldText : '')
@@ -3979,11 +4169,12 @@ window.readLogo = function () {
   $('jDone').addEventListener('click', function () {
     var j = editingJob;
     if (!j) return;
-    j.done = j.done ? '' : toISO(new Date());
+    var was = j.done || '';
+    j.done = was ? '' : toISO(new Date());
     j.updated = tick();
     save(); closeJob(); render();
     if (j.done) flashSaved();
-    toast(j.done ? 'Job done' : 'Marked not done');
+    toastJobDone(j.id, was, j.done ? 'Job done' : 'Marked not done');
   });
   $('jDelete').addEventListener('click', function () {
     if (!editingJob) return;
@@ -3994,10 +4185,10 @@ window.readLogo = function () {
       jobArmTimer = setTimeout(disarmJobDelete, 4000);
       return;
     }
-    var id = editingJob.id;
+    var id = editingJob.id, was = editingJob;
     data.jobs = data.jobs.filter(function (x) { return x.id !== id; });
     data.gone.push({ id: id, updated: tick() });
-    save(); closeJob(); render(); toast('Deleted');
+    save(); closeJob(); render(); toastDeleted(was, 'Job deleted');
   });
 
   /* ---------- My herd: every sow, her litters, and the money she has made ---------- */
@@ -4117,6 +4308,7 @@ window.readLogo = function () {
     $('herdReport').hidden = v !== 'report';
     $('herdBack').hidden = v === 'list';
     $('herdSheet').scrollTop = 0;
+    glide($(v === 'list' ? 'herdList' : v === 'sow' ? 'herdSow' : 'herdReport'), v === 'list' ? 'back' : 'side');
   }
   function openHerd() {
     closeDrawer();
@@ -4288,7 +4480,8 @@ window.readLogo = function () {
     $('hsDelete').classList.remove('armed'); $('hsDelete').textContent = 'Remove from the herd list';
     var p = profileOf(herdSowName);
     if (p) { data.sows = data.sows.filter(function (x) { return x.id !== p.id; }); data.gone.push({ id: p.id, updated: tick() }); }
-    save(); renderHerdList(); showHerdView('list'); toast('Removed');
+    save(); renderHerdList(); showHerdView('list');
+    if (p) toastDeleted(p, 'Removed from the herd list', renderHerdList); else toast('Removed');
   });
 
   // Add a sow by hand
@@ -4375,10 +4568,10 @@ window.readLogo = function () {
       saleTimer = setTimeout(disarmSale, 4000);
       return;
     }
-    var id = editingSale.id;
+    var id = editingSale.id, was = editingSale;
     data.sales = data.sales.filter(function (x) { return x.id !== id; });
     data.gone.push({ id: id, updated: tick() });
-    save(); $('saleSheet').hidden = true; editingSale = null; renderHerdSow(false); toast('Deleted');
+    save(); $('saleSheet').hidden = true; editingSale = null; renderHerdSow(false); toastDeleted(was, 'Sale deleted');
   });
 
   // Herd report
@@ -4649,7 +4842,7 @@ window.readLogo = function () {
     if (!v) return;
     data.svaccs = data.svaccs.filter(function (x) { return x.id !== v.id; });
     data.gone.push({ id: v.id, updated: tick() });
-    save(); closeSv(); render(); toast('Deleted');
+    save(); closeSv(); render(); toastDeleted(v, 'Vaccination deleted');
   });
 
   /* ---------- Tapped an entry in a main list: edit it, or open the sow ---------- */
@@ -4689,9 +4882,11 @@ window.readLogo = function () {
       b.classList.toggle('on', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    searchEl.value = '';
+    searchEl.value = ''; forgetRows();
     render();
     window.scrollTo(0, 0);
+    clearToast();
+    glide($('mainView'));
   }
   Array.prototype.forEach.call(document.querySelectorAll('#nav button'), function (b) {
     b.addEventListener('click', function () { setTab(b.getAttribute('data-go')); });
@@ -4703,7 +4898,7 @@ window.readLogo = function () {
   $('swJobs').addEventListener('click', function () { if (tab !== 'jobs') setTab('jobs'); });
   $('swVacc').addEventListener('click', function () { if (tab !== 'vacc') setTab('vacc'); });
   // Options side bar on Home: archives, backup, sharing and reminders
-  var PANEL_TITLES = { backup: 'Backup', sharing: 'Farm account', reminders: 'Reminders', settings: 'Notification settings', about: 'About and help', logo: 'Farm logo' };
+  var PANEL_TITLES = { backup: 'Backup', sharing: 'Farm account', settings: 'Notifications', about: 'About and help', logo: 'Farm logo' };
   // Support contact and the web pages for the privacy policy, terms and help.
   // Temporary address: change it here and in privacy.html, terms.html and support.html before the App Store launch.
   var SUPPORT_EMAIL = 'carsonowens24@gmail.com';
@@ -4827,18 +5022,58 @@ window.readLogo = function () {
   $('aboutContact').addEventListener('click', function () {
     contactSupport('Sow Tracker help', '\n\n(' + $('version').textContent + (NATIVE ? ', iPhone app' : ', web app') + ')');
   });
-  function showPanel(name) {
+  // Farm account and Notifications have pages of their own inside
+  var SUB_TITLES = {
+    sharing: { plan: 'Farm plan', crew: 'People and invites', name: 'Farm name', backups: 'Farm backups', farms: 'Other farms', account: 'Your account', leave: 'Leave or delete' },
+    settings: { sows: 'Heat and farrowing', shots: 'Vaccinations and weaning', crew: 'Chat, jobs and reports' }
+  };
+  var panelNow = '', subNow = '';
+  function openSub(page) {
+    var box = $('panel-' + panelNow), back = !page && !!subNow;
+    subNow = page || '';
+    box.setAttribute('data-page', subNow || 'main');
+    $('drawerTitle').textContent = subNow ? SUB_TITLES[panelNow][subNow] : PANEL_TITLES[panelNow];
+    $('drawer').scrollTop = 0;
+    if ($('drawer').classList.contains('open')) glide(box, back ? 'back' : 'side');
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-page-go]'), function (b) {
+    b.addEventListener('click', function () { openSub(b.getAttribute('data-page-go')); });
+  });
+  // The Farm account menu: what each page is about right now, and only the pages this person has
+  function farmMenu() {
+    var f = share && share.farm, n = f && f.members ? f.members.length : 0, others = otherFarmList().length, me = acct();
+    function put(id, on, note) { $(id).hidden = !on; $(id + 'Note').textContent = note; }
+    put('fmPlan', !$('planCards').hidden || !$('planBuy').hidden, f && f.plan === 'farm' ? 'The Farm plan is on.' : 'You are on the Free plan.');
+    put('fmCrew', true, (n ? plural(n, 'person').replace('persons', 'people') : 'Everyone on this farm') + (isOwner() ? '. Send the invite code here.' : '.'));
+    put('fmName', !$('farmOwnerBox').hidden, $('newRecBox').hidden ? 'Change what your farm is called.' : 'Change it, or make a new recovery code.');
+    put('fmBack', !$('farmBackupBox').hidden, 'Bring back something that was deleted.');
+    put('fmFarms', !$('farmsBox').hidden || !$('joinOtherBox').hidden, others ? 'Switch farms, or add another.' : 'Join or start another farm.');
+    put('fmAcct', !$('acctBox').hidden, me && me.email ? me.email : 'Signing in and out.');
+    put('fmLeave', true, isOwner() ? 'Close this farm account.' : 'Take this phone off the farm.');
+    var here = { plan: 'fmPlan', crew: 'fmCrew', name: 'fmName', backups: 'fmBack', farms: 'fmFarms', account: 'fmAcct', leave: 'fmLeave' }[subNow];
+    if (panelNow === 'sharing' && subNow && (!share || $(here).hidden)) openSub('');       // that page is gone (left the farm, signed out)
+  }
+  function notifyMenu() {
+    function count(l) { return plural(l.length, 'reminder'); }
+    $('nmSowsNote').textContent = 'Heat: ' + count(S.heatRem) + '. Farrowing: ' + count(S.farrowRem) + '.';
+    $('nmShotsNote').textContent = 'The litter schedule and your reminders.';
+    var on = [S.chatOn ? 'chat' : '', S.jobsOn ? 'jobs' : '', S.reportEvery ? 'reports' : ''].filter(function (x) { return x; });
+    $('nmCrewNote').textContent = on.length ? 'On for ' + (on.length > 1 ? on.slice(0, -1).join(', ') + ' and ' + on[on.length - 1] : on[0]) + '.' : 'All off.';
+  }
+  function showPanel(name, page) {
+    panelNow = name || ''; subNow = '';
     $('optMenu').hidden = !!name;
     Object.keys(PANEL_TITLES).forEach(function (k) { $('panel-' + k).hidden = k !== name; });
     $('drawerTitle').textContent = name ? PANEL_TITLES[name] : 'Options';
     $('drawerBack').hidden = !name;
     $('fileLink').hidden = true;
     $('drawer').scrollTop = 0;
+    if ($('drawer').classList.contains('open')) glide(name ? $('panel-' + name) : $('optMenu'), name ? 'side' : 'back');
     if (name === 'backup') showLastBackup();
     if (name === 'sharing') { if (!movingFarm) $('farmsMsg').textContent = $('joinOtherMsg').textContent = ''; showShareState(); if (share && share.token) { showFarmBackups(); syncShare(); } }
     if (name === 'backup') showAutoBackups();
-    if (name === 'reminders') showPushState();
-    if (name === 'settings') showSettings();
+    if (name === 'settings') { showSettings(); showPushState(); }
+    if (SUB_TITLES[name]) { $('panel-' + name).setAttribute('data-page', 'main'); if (page) openSub(page); }
     if (name === 'logo') showLogoPanel();
     if (!name) updateMenuNotes();
   }
@@ -4847,14 +5082,13 @@ window.readLogo = function () {
     try { t = localStorage.getItem(KEY + '.backup'); } catch (e) {}
     $('menuBackup').textContent = t ? 'Last exported ' + agoText(t).toLowerCase() + '.' : 'Not backed up yet.';
     $('menuSharing').textContent = share ? farmName() + (share.farm && share.farm.members ? ', ' + plural(share.farm.members.length, 'person').replace('persons', 'people') : '') + '.' : 'Not set up. One account for your whole crew.';
-    var pushNote = NATIVE ? (localRemOn() ? 'Reminders on.' : 'Turn on reminders for this phone.') : 'Turn on notifications for this phone.';
-    if (pushReady() && Notification.permission === 'granted' && myEndpoint) pushNote = pushLost ? 'Notifications stopped. Tap to turn them on again.' : 'Notifications on.';
+    var pushNote = NATIVE ? (localRemOn() ? 'On, at ' + hourLabel(S.hour) + '. Choose what you are told about.' : 'Off. Turn them on for this phone.') : 'Turn on notifications for this phone.';
+    if (pushReady() && Notification.permission === 'granted' && myEndpoint) pushNote = pushLost ? 'Notifications stopped. Tap to turn them on again.' : 'On, at ' + hourLabel(S.hour) + '. Choose what you are told about.';
     $('menuReminders').textContent = pushNote;
-    $('menuSettings').textContent = 'At ' + hourLabel(S.hour) + '. Choose what you are told about.';
     var inHerd = herdNames().filter(function (n) { return !sowOut(n); }).length;
     $('menuHerd').textContent = inHerd ? plural(inHerd, 'sow') + '. Litters, money made and the herd report.' : 'Every sow, her litters and the money she has made.';
   }
-  Array.prototype.forEach.call(document.querySelectorAll('.menuitem'), function (b) {
+  Array.prototype.forEach.call(document.querySelectorAll('#optMenu .menuitem'), function (b) {
     b.addEventListener('click', function () {
       var name = b.getAttribute('data-panel');
       if (name === 'archives') { openArchives(); return; }
@@ -4862,8 +5096,9 @@ window.readLogo = function () {
       showPanel(name);
     });
   });
-  $('drawerBack').addEventListener('click', function () { showPanel(''); });
+  $('drawerBack').addEventListener('click', function () { if (subNow) openSub(''); else showPanel(''); });
   function openDrawer() {
+    clearToast();
     showPanel('');
     $('scrim').hidden = false;
     $('drawer').classList.add('open');
@@ -4882,7 +5117,7 @@ window.readLogo = function () {
   $('scrim').addEventListener('click', closeDrawer);
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || !$('drawer').classList.contains('open') || !$('archSheet').hidden || !$('pickSheet').hidden) return;
-    if (!$('drawerBack').hidden) showPanel(''); else closeDrawer();
+    if (!$('drawerBack').hidden) $('drawerBack').click(); else closeDrawer();
   });
   $('dueAlert').addEventListener('click', function () { setTab($('dueAlert').getAttribute('data-to') || 'due'); });
 
@@ -4987,14 +5222,12 @@ window.readLogo = function () {
       var fdn = farAll.filter(function (o) { return o.farrowedOn; }).filter(match).sort(function (a, b) { return a.farrowedOn < b.farrowedOn ? 1 : -1; });
       $('farDue').textContent = ''; $('farDone').textContent = '';
       fw.forEach(function (o) { $('farDue').appendChild(makeFarrowRow(o)); });
-      fdn.forEach(function (o) { $('farDone').appendChild(makeFarrowRow(o)); });
+      fillLong($('farDone'), fdn, makeFarrowRow, 'farDone');
       $('farDueNone').hidden = fw.length > 0;
       $('farHead').hidden = fw.length === 0;
       var soonN = due.farrow.length, lateN = due.farrow.filter(function (o) { return daysUntil(o.farrow) < 0; }).length;
       $('farSoon').hidden = !soonN;
-      $('farSoon').textContent = soonN
-        ? plural(soonN, 'sow') + (soonN === 1 ? ' is' : ' are') + ' due in the next 2 weeks or overdue' + (lateN ? ' (' + lateN + ' overdue)' : '') + '. That is the number on the Breeding button. Tap a sow and mark her farrowed once she has, and she drops out of the count.'
-        : '';
+      $('farSoon').textContent = soonN ? soonN + ' due in the next 2 weeks' + (lateN ? ', ' + lateN + ' overdue' : '') : '';
       $('farDoneNone').hidden = fdn.length > 0;
     }
     $('archCount').textContent = data.archives.length
@@ -5015,7 +5248,7 @@ window.readLogo = function () {
         .sort(function (a, b) { return a.done < b.done ? 1 : a.done > b.done ? -1 : 0; });
       var waiting = svAll.filter(function (x) { return x.st.waiting; });
       $('vaccTodo').textContent = ''; $('vaccDone').textContent = ''; $('svWaiting').textContent = '';
-      todo.forEach(function (x) { $('vaccTodo').appendChild(x.row()); });
+      fillLong($('vaccTodo'), todo, function (x) { return x.row(); }, 'vacc');
       fillDone($('vaccDone'), done, 'vacc');
       waiting.forEach(function (x) { $('svWaiting').appendChild(makeSvRow(x)); });
       $('svWaitHead').hidden = !waiting.length;
@@ -5037,15 +5270,14 @@ window.readLogo = function () {
     } else if (isLitters) {
       all = sortedLitters();
       rows = all.filter(matchLitter);
-      rows.forEach(function (l) { listEl.appendChild(makeLitterRow(l)); });
+      fillLong(listEl, rows, function (l) { return makeLitterRow(l); }, 'list');
     } else {
       all = isHome || isVacc || isFarrow || isJobs ? [] : sorted(tab === 'heat' ? data.heats : data.breedings);
       rows = all.filter(match);
-      rows.forEach(function (r) {
-        listEl.appendChild(tab === 'breeding'
-          ? makeBreedLine(r, function () { openChoice(r); })
-          : makeRow(r, true, function () { openChoice(r); }));
-      });
+      var lines = tab === 'breeding';
+      fillLong(listEl, rows, function (r) {
+        return lines ? makeBreedLine(r, function () { openChoice(r); }) : makeRow(r, true, function () { openChoice(r); });
+      }, 'list');
     }
     $('empty').hidden = !(tab === 'breeding' && all.length === 0);
     $('emptyHeat').hidden = !(tab === 'heat' && all.length === 0);
@@ -5072,35 +5304,167 @@ window.readLogo = function () {
       }
       else if (herdView === 'report') renderReport();
     }
-    var jobsNow = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length
-      + jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; }).length
-      + svOpen().filter(function (x) { return daysUntil(x.st.due) <= 3; }).length;
+    var near = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; });
+    var jobsSide = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length + near.filter(function (x) { return x.t.k === 'wean'; }).length;
+    var vaccSide = near.filter(function (x) { return x.t.k !== 'wean'; }).length + svOpen().filter(function (x) { return daysUntil(x.st.due) <= 3; }).length;
+    var jobsNow = jobsSide + vaccSide;
+    $('swJobsN').hidden = !jobsSide; $('swJobsN').textContent = jobsSide;      // the two sides add up to the number on the Jobs button
+    $('swVaccN').hidden = !vaccSide; $('swVaccN').textContent = vaccSide;
     $('navBadgeJ').hidden = !jobsNow;
     $('navBadgeJ').textContent = jobsNow;
+    pageLook();
     fitLines();
   }
   var searchTimer;
-  searchEl.addEventListener('input', function () { clearTimeout(searchTimer); searchTimer = setTimeout(render, 200); });   // wait for a pause in typing
+  searchEl.addEventListener('input', function () { clearTimeout(searchTimer); searchTimer = setTimeout(function () { forgetRows(); render(); }, 200); });   // wait for a pause in typing
 
-  // Big checkmark (and a short buzz where the phone allows it) so a save is obvious at a glance
-  var savedTimer;
+  // A small buzz: 'tap', 'ok' or 'bad'. iPhones only allow it from the app itself (an older app build just skips it).
+  function buzz(kind) {
+    try {
+      var p = nativePlugin('AppleSignIn');
+      if (p && p.buzz) { var r = p.buzz({ kind: kind }); if (r && r.catch) r.catch(function () {}); }
+      else if (navigator.vibrate) navigator.vibrate(kind === 'tap' ? 10 : 40);
+    } catch (e) {}
+  }
+  var calm = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  // A screen glides in: up from below, or from the side when going deeper ('side') or coming back ('back')
+  function glide(node, way) {
+    if (calm.matches || !node || !node.animate) return;
+    var from = way === 'side' ? 'translateX(28px)' : way === 'back' ? 'translateX(-28px)' : 'translateY(12px)';
+    node.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  }
+  document.addEventListener('touchstart', function () {}, { passive: true });      // lets buttons show the press on iPhones
+  document.addEventListener('click', function (e) {
+    if (e.isTrusted && e.target.closest && e.target.closest('.nav button, .tab, .btn, .mic, .row, .menuitem')) buzz('tap');
+  }, true);
+
+  // Big checkmark so a save is obvious at a glance. A message has its own check, so the big one only shows when no message follows.
+  var savedTimer, savedAsk = 0;
   function flashSaved() {
-    var s = $('saved');
-    s.hidden = true;
-    void s.offsetWidth;   // restart the animation
-    s.hidden = false;
-    clearTimeout(savedTimer);
-    savedTimer = setTimeout(function () { s.hidden = true; }, 950);
-    try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+    buzz('ok');
+    clearTimeout(savedAsk);
+    savedAsk = setTimeout(function () {
+      var s = $('saved');
+      s.hidden = true;
+      void s.offsetWidth;   // restart the animation
+      s.hidden = false;
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(function () { s.hidden = true; }, 950);
+    }, 0);
   }
 
-  var toastTimer;
-  function toast(msg, ms) {
-    var t = $('toast');
-    t.textContent = msg; t.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, ms || Math.max(2600, Math.min(9000, String(msg).length * 60)));
+  // opts.undo: a function that takes the last step back. opts.kind: 'ok', 'ask' or 'bad' (worked out from the words when left out).
+  // Moving on to another screen or form clears a message that has been read, so it never covers the new title
+  function clearToast() { if (Date.now() - toastAt > 1000) hideToast(); }
+  var toastTimer, toastAt = 0, toastUndo = null, MARKS = { ok: 'M5 12.5l4.5 4.5L19 7.5', ask: 'M12 11v6M12 7v.1', bad: 'M12 6.5v7M12 17.4v.1' };
+  function toastKind(m) {
+    if (/could not|did not|not saved|out of storage|not saving|cannot be|too many|is full|has ended|was signed out|not set up/i.test(m)) return 'bad';
+    if (/^(add (?!ed)|pick|type|give the|make someone|nothing|read the|keep that|year read|the free plan)|^that |again/i.test(m)) return 'ask';
+    return 'ok';
   }
+  function hideToast() { clearTimeout(toastTimer); toastUndo = null; $('toast').classList.remove('in', 'drag'); $('toast').style.transform = ''; }
+  function toast(msg, ms, opts) {
+    msg = String(msg);
+    var t = $('toast'), kind = opts && opts.kind || toastKind(msg), undo = opts && opts.undo;
+    clearTimeout(savedAsk);
+    // First sentence large, the rest smaller under it
+    var cut = msg.search(/[.!?] (?=[A-Z\u201c])/), head = cut > 0 && cut < 90 ? msg.slice(0, cut + 1) : msg, more = head === msg ? '' : msg.slice(cut + 2);
+    t.textContent = '';
+    t.className = 'toast ' + kind + (t.classList.contains('in') ? ' in' : '');
+    t.style.transform = '';
+    var mark = el('i');
+    mark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + MARKS[kind] + '"/></svg>';
+    var tx = el('span', 'tx');
+    tx.appendChild(el('b', '', head.replace(/\.$/, '')));
+    if (more) tx.appendChild(el('small', '', more));
+    t.appendChild(mark); t.appendChild(tx);
+    toastUndo = undo || null;
+    if (undo) { var u = el('button', '', 'Undo'); u.type = 'button'; t.appendChild(u); }
+    if (kind === 'bad') buzz('bad');
+    void t.offsetWidth;
+    t.classList.add('in');
+    toastAt = Date.now();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, Math.max(undo ? 6000 : 0, ms || Math.max(2600, Math.min(9000, msg.length * 60))));
+  }
+  (function () {
+    var t = $('toast'), y0 = null, dy = 0;
+    t.addEventListener('click', function (e) {
+      var u = toastUndo;
+      hideToast();
+      if (u && e.target.closest('button')) u();
+    });
+    t.addEventListener('touchstart', function (e) { y0 = e.touches[0].clientY; dy = 0; }, { passive: true });
+    t.addEventListener('touchmove', function (e) {
+      if (y0 === null) return;
+      dy = Math.min(0, e.touches[0].clientY - y0);
+      t.classList.add('drag'); t.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: true });
+    function end() { y0 = null; t.classList.remove('drag'); t.style.transform = ''; if (dy < -18) hideToast(); dy = 0; }
+    t.addEventListener('touchend', end); t.addEventListener('touchcancel', end);
+  })();
+  // "Deleted", with a few seconds to take it back. The record comes back on every phone on the farm.
+  function toastDeleted(rec, word, after) {
+    var copy = JSON.parse(JSON.stringify(rec)), farm = share && share.code || '';
+    toast(word || 'Deleted', 0, { undo: function () {
+      if ((share && share.code || '') !== farm) { toast('That was on your other farm. Switch back to it first.'); return; }
+      if (bringBack([copy])) { if (after) after(); toast('Brought back'); }
+    } });
+  }
+  function toastJobDone(id, was, msg) {
+    var farm = share && share.code || '';
+    toast(msg, 0, { undo: function () {
+      var j = (share && share.code || '') === farm && data.jobs.filter(function (x) { return x.id === id; })[0];
+      if (!j) { toast('That job is not here any more', 0, { kind: 'ask' }); return; }
+      j.done = was; j.updated = tick();
+      save(); render(); toast(was ? 'Job done' : 'Back on the list');
+    } });
+  }
+  // A big moment: the check draws itself on its own card
+  function moment(title, text) {
+    hideToast(); clearTimeout(savedAsk);
+    $('momentTitle').textContent = title; $('momentText').textContent = text;
+    $('moment').hidden = false;
+    buzz('ok');
+    setTimeout(function () { try { $('momentOk').focus({ preventScroll: true }); } catch (e) {} }, 50);
+  }
+  $('momentOk').addEventListener('click', function () { $('moment').hidden = true; });
+  $('moment').addEventListener('click', function (e) { if (e.target === $('moment')) $('moment').hidden = true; });
+
+  // Forms can be pulled down to close, like other iPhone apps. What was typed is never thrown away by a pull.
+  Array.prototype.forEach.call(document.querySelectorAll('.sheet'), function (sh) {
+    if (sh.id === 'gate') return;
+    var out = sh.querySelector('#herdClose, #archBack, #lvBack, #farmSheetClose, [id$="Cancel"], #cancelBtn');
+    if (!out) return;
+    sh.classList.add('pull');
+    var y0 = null, dy = 0, touched = false;
+    function mark(e) { if (e.isTrusted && (e.type === 'input' || e.target.closest('.chip, .stage'))) touched = true; }
+    sh.addEventListener('input', mark); sh.addEventListener('click', mark);
+    new MutationObserver(function () { touched = false; if (!sh.hidden) clearToast(); sh.classList.remove('drag'); sh.style.transform = ''; }).observe(sh, { attributes: true, attributeFilter: ['hidden'] });
+    sh.addEventListener('touchstart', function (e) {
+      var top = e.touches[0].clientY - sh.getBoundingClientRect().top;
+      y0 = e.touches.length === 1 && sh.scrollTop <= 0 && top < 90 && !e.target.closest('button, input, select, textarea') ? e.touches[0].clientY : null;
+      dy = 0;
+    }, { passive: true });
+    sh.addEventListener('touchmove', function (e) {
+      if (y0 === null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      if (!dy) return;
+      if (e.cancelable) e.preventDefault();
+      sh.classList.add('drag'); sh.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: false });
+    function end(e) {
+      if (y0 === null) return;
+      var far = dy > 110; y0 = null; dy = 0;
+      sh.classList.remove('drag');
+      void sh.offsetWidth;
+      sh.style.transform = '';
+      if (!far || e.type === 'touchcancel') return;
+      if (touched) toast('Not closed, so nothing you typed is lost. Tap Save or Cancel.', 0, { kind: 'ask' });
+      else out.click();
+    }
+    sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+  });
 
   /* ---------- Confirm / edit sheet (breedings and heat records) ---------- */
   var editing = null, sheetKind = 'breeding', stage = '', part = '';
@@ -5299,11 +5663,11 @@ window.readLogo = function () {
       armTimer = setTimeout(disarmDelete, 4000);
       return;
     }
-    var id = editing.id;
+    var id = editing.id, was = editing;
     data.breedings = data.breedings.filter(function (r) { return r.id !== id; });
     data.heats = data.heats.filter(function (r) { return r.id !== id; });
     data.gone.push({ id: id, updated: tick() });
-    save(); closeSheet(); render(); toast('Deleted');
+    save(); closeSheet(); render(); toastDeleted(was, isHeat(was) ? 'Heat record deleted' : 'Breeding deleted');
   });
 
   /* ---------- Taking an entry (voice or typed) ---------- */
@@ -6059,7 +6423,7 @@ window.readLogo = function () {
       $('pushInfo').hidden = !on;
       if (on) showPushInfo(sub);
       $('pushNote').textContent = on
-        ? 'On. Reminders come at ' + hourLabel(S.hour) + ' for what you picked in Notification settings' + (S.jobsOn ? ', and new jobs come straight away.' : '.')
+        ? 'On. Reminders come at ' + hourLabel(S.hour) + ' for what you picked below' + (S.jobsOn ? ', and new jobs come straight away.' : '.')
         : 'Get a notification at ' + hourLabel(S.hour) + ' on the day something is due, even when the app is closed.';
     }).catch(function () {});
   }
@@ -6208,7 +6572,7 @@ window.readLogo = function () {
       $('pushTestBtn').hidden = !on;
       $('pushTestBtn').textContent = 'Send a test reminder';
       if (on) {
-        $('pushNote').textContent = 'On. Reminders come at ' + hourLabel(S.hour) + ' on the day something is due, for what you picked in Notification settings.'
+        $('pushNote').textContent = 'On. Reminders come at ' + hourLabel(S.hour) + ' on the day something is due, for what you picked below.'
           + (share ? (S.jobsOn || S.chatOn ? ' New ' + (S.jobsOn && S.chatOn ? 'jobs and chat messages' : S.jobsOn ? 'jobs' : 'chat messages') + ' from your crew come right away.' : '') : '');
         nativeReminders().then(function () { return LN.getPending(); }).then(function (pend) {
           var n = pend && pend.notifications ? pend.notifications.filter(function (x) { return x.id !== 1; }).length : 0;
@@ -6956,9 +7320,10 @@ window.readLogo = function () {
             minePicked = { farm: share.code, id: want, at: Date.now() };
             sayBuy(r.planProduct === want ? (st.product === want ? 'Your Farm plan will keep renewing.' : 'You are on the ' + which + ' plan now.')
               : 'You are switching to ' + which + '. It starts when the time you already paid for ends' + (r.planUntil ? ', ' + niceDate(toISO(new Date(r.planUntil))) : '') + '.');
-            toast(buyMsg, 6000);
+            if (st.product === want && r.planProduct === want) toast(buyMsg, 6000);
+            else moment(r.planProduct === want ? 'You\u2019re on the ' + which + ' plan' : 'Switching to ' + which, r.planProduct === want ? 'Everything on your farm stays just as it is.' : 'It starts when the time you already paid for ends' + (r.planUntil ? ', ' + niceDate(toISO(new Date(r.planUntil))) : '') + '.');
             setTimeout(function () { readMine(true); syncShare(); }, 4000);
-          } else if (r && r.ok && r.plan === 'farm') { sayBuy('The Farm plan is on for your whole farm. Thank you!'); toast(buyMsg, 6000); }
+          } else if (r && r.ok && r.plan === 'farm') { sayBuy(''); moment('You\u2019re on the Farm plan', 'Unlimited sows, and every phone on ' + farmName() + ' is covered.'); }
           else sayBuy('Apple took your purchase, but this farm could not use it. Tap Restore purchases.');
         }, function () {
           sayBuy('Your purchase went through. The farm could not be reached to turn it on yet. The app keeps trying, so you do not need to buy it again.');
@@ -6968,7 +7333,10 @@ window.readLogo = function () {
         sayBuy(/cancel/i.test(msg) ? '' : /pending|defer/i.test(msg) ? 'Waiting for approval (Ask to Buy). The Farm plan turns on by itself once it is approved.'
           : 'The purchase did not go through. Try again in a moment. If Apple did send you a receipt, tap Restore purchases.');
       });
-    }).then(null, function () { sayBuy('Something went wrong. Tap Restore purchases to check.'); }).then(function () { buyBusy = false; showPlanBuy(); });
+    }).then(null, function () { sayBuy('Something went wrong. Tap Restore purchases to check.'); }).then(function () {
+      buyBusy = false; showPlanBuy();
+      if (planState()) { readMine(true); setTimeout(function () { readMine(true); }, 4000); }      // just bought: yearly is one tap away without reopening the page
+    });
   }
   $('buyMonthly').addEventListener('click', function () { buyPlan('monthly'); });
   $('buyYearly').addEventListener('click', function () { buyPlan('yearly'); });
@@ -7046,6 +7414,7 @@ window.readLogo = function () {
       if (!$('fcName').value) $('fcName').value = S.name;
       if (!$('fjName').value) $('fjName').value = S.name;
       if (!$('frName').value) $('frName').value = S.name;
+      if (panelNow === 'sharing' && subNow) openSub('');
       return;
     }
     var f = share.farm;
@@ -7094,7 +7463,8 @@ window.readLogo = function () {
       ? (alone ? 'Deleting closes the farm account right away.' : 'Deleting closes the farm account and takes everyone off the farm. To leave without deleting it, make someone else the owner first.')
         + ' You have 30 days to bring it back, ' + (acct() || canSignIn() ? 'here or on any phone you sign in on' : 'on this phone or with your recovery code') + '. After that it is erased for good.' + (own ? '' : ' The records on this phone stay.')
       : 'Leaving takes this farm’s records off your phone. The farm keeps them.') + back;
-    if (isPayer() && f && f.plan === 'farm') $('leaveHint').textContent += ' You pay for the Farm plan with your Apple Account. ' + (owner ? 'Deleting the farm' : 'Leaving') + ' does not stop the charges: cancel with Manage subscription first.';
+    if (isPayer() && f && f.plan === 'farm') $('leaveHint').textContent += ' You pay for the Farm plan with your Apple Account. ' + (owner ? 'Deleting the farm' : 'Leaving') + ' does not stop the charges: go to Farm plan and tap Manage subscription first.';
+    farmMenu();
   }
   $('recoveryDone').addEventListener('click', function () {
     if (!share) return;
@@ -7103,7 +7473,7 @@ window.readLogo = function () {
   });
   $('shareSendBtn').addEventListener('click', function () {
     if (!share || !share.farm || !share.farm.invite) return;
-    var text = 'Join ' + share.farm.name + ' on Sow Tracker. Invite code: ' + prettyCode(share.farm.invite) + '\nOpen Sow Tracker and tap "I have a code from a farm". Already have your own farm on it? Tap Options, Farm account, and enter the code under "Work on more than one farm?".';
+    var text = 'Join ' + share.farm.name + ' on Sow Tracker. Invite code: ' + prettyCode(share.farm.invite) + '\nOpen Sow Tracker and tap "I have a code from a farm". Already have your own farm on it? Tap Options, Farm account, Other farms, and enter the code.';
     var sh = nativePlugin('Share');
     if (sh) { sh.share({ text: text }).catch(function () {}); return; }
     if (navigator.share) { navigator.share({ text: text }).catch(function () {}); return; }
@@ -7141,7 +7511,7 @@ window.readLogo = function () {
     });
   }
   armButton($('newRecoveryBtn'), 'Make a new recovery code', 'Tap again: the old code will stop working', function () {
-    adminAction('newRecovery', '', '', function (r) { if (r && r.recovery) { toast('New recovery code made. Write it down.'); var box = $('recoveryBox'); if (box.scrollIntoView) box.scrollIntoView({ block: 'center' }); } });
+    adminAction('newRecovery', '', '', function (r) { if (r && r.recovery) { toast('New recovery code made. Write it down.'); if (panelNow === 'sharing') openSub(''); var box = $('recoveryBox'); if (box.scrollIntoView) box.scrollIntoView({ block: 'center' }); } });
   });
   armButton($('newInviteBtn'), 'Make a new invite code', 'Tap again: the old code will stop working', function () {
     adminAction('newInvite', '', '', function () { toast('New invite code made. The old one no longer works.'); });
@@ -7342,7 +7712,7 @@ window.readLogo = function () {
   $('farmSwitch').addEventListener('click', function () { $('farmSheetMsg').textContent = ''; showFarms(); $('farmSheet').hidden = false; });
   $('farmSheetClose').addEventListener('click', function () { $('farmSheet').hidden = true; });
   $('farmSheetAdd').addEventListener('click', function () {
-    $('farmSheet').hidden = true; openDrawer(); showPanel('sharing');
+    $('farmSheet').hidden = true; openDrawer(); showPanel('sharing', 'farms');
     if ($('joinOtherBox').scrollIntoView) $('joinOtherBox').scrollIntoView({ block: 'center' });
   });
   function sayOther(t) { $('joinOtherMsg').textContent = t; }
@@ -7553,7 +7923,7 @@ window.readLogo = function () {
       if (st === 'forgot') return ask('/account/forgot', { email: email });
       if (st === 'reset') return ask('/account/reset', { email: email, code: code, password: k[0] });
       if (st === 'newpass') return ask('/account/password', { session: ses, password: k[1], next: k[0] });
-      if (st === 'del') { closeAsk(); openPage('sharing'); return deleteAcct({ password: k[1] }).then(function () { return { left: true }; }); }
+      if (st === 'del') { closeAsk(); openPage('sharing', 'account'); return deleteAcct({ password: k[1] }).then(function () { return { left: true }; }); }
       return askApple(st).then(function (got) {
         return st === 'addmail' ? ask('/account/password', { session: ses, email: email, next: k[0], idToken: got.idToken, nonce: got.nonce })
           : ask('/account/apple', { session: ses, password: k[1], idToken: got.idToken, nonce: got.nonce });
@@ -7567,13 +7937,13 @@ window.readLogo = function () {
       if (st === 'create') { S.name = name; saveSettings(); }
       if (r.session) return signedIn(r);
       if (st === 'addmail') writeKey(ACCT_KEY, { session: ses, email: r.email, apple: true });
-      closeAsk(); openPage('sharing');
+      closeAsk(); openPage('sharing', 'account');
       toast(st === 'newpass' ? 'Your password was changed.' : st === 'addmail' ? 'You can sign in with your email now too.' : 'You can sign in with Apple now too.', 6000);
       return acctSync();
     }).catch(function (e) { appleFailed(signMsg)(e); if (e && e.noSignal) gateLetBy(); }).then(function () { signing = false; $('afGo').disabled = false; });
   });
   function closeAsk() { ['afOld', 'afPass', 'afCode'].forEach(function (id) { $(id).value = ''; }); gateAsk = false; if (share) closeGate(); else { gateStep = 'pick'; showGate(); } }
-  function openPage(p) { if (share) { openDrawer(); showPanel(p); } }
+  function openPage(p, page) { if (share) { openDrawer(); showPanel(p, page); } }
   $('signBoxNew').addEventListener('click', function () { openAcc('create'); });
   $('signBoxIn').addEventListener('click', function () { openAcc('signin'); });
   $('acctMailBtn').addEventListener('click', function () { openAcc('addmail'); });
@@ -7868,9 +8238,10 @@ window.readLogo = function () {
     fillSelect('setReport', [[3, 'Every 3 months (Jan, Apr, Jul, Oct)'], [6, 'Every 6 months (Jan 1 and Jul 1)'], [12, 'Once a year (Jan 1)'], [0, 'Never']], S.reportEvery);
     fillSelect('setSowVacc', YES_NO, S.sowVaccOn ? 1 : 0);
     disarmReset();
+    notifyMenu();
   }
   function settingChanged() {
-    saveSettings();
+    saveSettings(); notifyMenu();
     render();
     syncPushSoon();
     showPushState();
@@ -7955,8 +8326,7 @@ window.readLogo = function () {
   }
   // The Vaccines screen's "Litter vaccination schedule" opens this part of Notification settings
   $('vaccSchedBtn').addEventListener('click', function () {
-    openDrawer(); showPanel('settings');
-    setTimeout(function () { var h = $('litterSchedHead'); if (h) h.scrollIntoView({ block: 'start' }); }, 60);
+    openDrawer(); showPanel('settings', 'shots');
   });
 
   bindSelect('setJobs', 'jobsOn', true);
@@ -7989,7 +8359,6 @@ window.readLogo = function () {
     showSettings();
     settingChanged();
   });
-  $('openSettingsBtn').addEventListener('click', function () { showPanel('settings'); });
 
   /* ---------- Keeping records safe on the phone ---------- */
   // The app's records live in the browser's storage (localStorage). Inside the iPhone app, iOS can
@@ -8369,7 +8738,7 @@ window.readLogo = function () {
     pick = { groups: p.groups, count: p.count, arch: p.arch, on: Object.create(null), shown: 60, done: done };
     $('pickInfo').textContent = 'These were in the backup from ' + niceDate(day) + ' and are not here now. Tick what you want. Anything you leave alone stays deleted.';
     $('pickFind').value = ''; $('pickFind').hidden = p.groups.length < 6;
-    $('toast').hidden = true;                                          // an old message would sit on top of the button
+    hideToast();                                                       // an old message would sit on top of the button
     drawPick();
     $('pickSheet').hidden = false; $('pickSheet').scrollTop = 0;
   }
@@ -8416,14 +8785,14 @@ window.readLogo = function () {
   });
   // Farm backups kept by the online service (owner only)
   function showFarmBackups() {
-    if (!isOwner()) { $('farmBackupBox').hidden = true; return; }
+    if (!isOwner()) { $('farmBackupBox').hidden = true; farmMenu(); return; }
     var code = share.code;
     post('/farm/backups', { farmId: share.code, token: share.token }).then(function (r) {
       if (!share || share.code !== code) return;
       var days = r && r.ok ? r.days : [];
-      $('farmBackupBox').hidden = !days.length;
+      $('farmBackupBox').hidden = !days.length; farmMenu();
       fillSelect('farmBackupDay', days.map(function (d) { return [d.date, niceDate(d.date) + ' (' + plural(d.count, 'entry').replace('entrys', 'entries') + ')']; }), days.length ? days[0].date : '');
-    }).catch(function () { $('farmBackupBox').hidden = true; });
+    }).catch(function () { $('farmBackupBox').hidden = true; farmMenu(); });
   }
   $('farmBackupBtn').addEventListener('click', function () {
     var day = $('farmBackupDay').value, btn = $('farmBackupBtn'), code = share && share.code;

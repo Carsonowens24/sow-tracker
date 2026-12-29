@@ -1,6 +1,7 @@
 import AuthenticationServices
 import Capacitor
 import Foundation
+import UIKit
 
 // Shows Apple's own sign-in sheet and hands its signed answer to the app. The online service checks it.
 // AppleSignIn.signIn({ nonce }) -> { idToken, code, name }. Closing the sheet fails with the code CANCELED.
@@ -9,10 +10,24 @@ public class AppleSignInPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "AppleSignInPlugin"
     public let jsName = "AppleSignIn"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "buzz", returnType: CAPPluginReturnPromise)
     ]
     private var waiting: CAPPluginCall?
     private var controller: ASAuthorizationController?
+
+    // A small buzz under the finger: "tap" for buttons, "ok" when something saved, "bad" when it did not
+    @objc func buzz(_ call: CAPPluginCall) {
+        let kind = call.getString("kind") ?? "tap"
+        DispatchQueue.main.async {
+            switch kind {
+            case "ok": UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case "bad": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            call.resolve()
+        }
+    }
 
     @objc func signIn(_ call: CAPPluginCall) {
         guard let nonce = call.getString("nonce"), !nonce.isEmpty else {
