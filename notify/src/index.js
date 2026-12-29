@@ -145,6 +145,7 @@ export class Store extends DurableObject {
     if (isApns(endpoint)) { for (const d of have || []) delete words[d]; dates = have ? Object.keys(words).sort() : []; }
     await this.ctx.storage.put(id, { ...(isApns(endpoint) ? { have: have || null, words } : {}), endpoint, dates, tz, hour, farm: fp, member: farm ? farm.member : '', jobs: jobs !== false, chat: chat !== false, seen: Date.now(),
       lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0, fails: 0,
+      crewSent: existing ? existing.crewSent || 0 : 0, crewGot: existing ? existing.crewGot || 0 : 0,
       inbox: existing && existing.inbox ? existing.inbox : [] });
     return true;
   }
@@ -324,6 +325,7 @@ export class Store extends DurableObject {
     sub.fails = ok ? 0 : (sub.fails || 0) + 1;
     if (ok && isApns(sub.endpoint)) sub.inbox = [];   // the words went in the notification itself
     if (ok && after) after(sub);
+    if (ok && send.some((m) => m.kind === 'chat' || m.kind === 'job')) sub.crewSent = Date.now();
     await this.ctx.storage.put(id, sub);
     return ok;
   }
@@ -347,6 +349,7 @@ export class Store extends DurableObject {
     if (!sub) return [];
     const msgs = sub.inbox || [];
     sub.inbox = [];
+    if (msgs.some((m) => m.kind === 'chat' || m.kind === 'job')) sub.crewGot = Date.now();
     await this.ctx.storage.put(id, sub);
     return msgs;
   }
@@ -393,7 +396,8 @@ export class Store extends DurableObject {
     return {
       found: true, lastCheck, tz: sub.tz, hour: sub.hour, today: now.date, hourNow: now.hour,
       count: upcoming.length, next: upcoming[0] || '', dueToday: upcoming[0] === now.date,
-      sentToday: sub.lastSent === now.date, lastStatus: sub.lastStatus || 0, fails: sub.fails || 0, onFarm: !!sub.farm
+      sentToday: sub.lastSent === now.date, lastStatus: sub.lastStatus || 0, fails: sub.fails || 0, onFarm: !!sub.farm,
+      crewSent: sub.crewSent || 0, crewGot: sub.crewGot || 0, crewWaiting: (sub.inbox || []).filter((m) => m.kind === 'chat' || m.kind === 'job').length
     };
   }
 

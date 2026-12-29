@@ -982,7 +982,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Version 53</p>
+  <p class="version" id="version">Version 54</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -5984,12 +5984,17 @@ window.readLogo = function () {
       try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (e) {}
       if (myEndpoint !== sub.endpoint) { myEndpoint = sub.endpoint; try { localStorage.setItem('sowtracker.v1.endpoint', myEndpoint); } catch (e) {} sharePrefs(); }
       return post('/sync', { endpoint: sub.endpoint, dates: dates, tz: tz, hour: S.hour, farmId: share && share.token ? share.code : '', token: share && share.token ? share.token : '', jobs: S.jobsOn, chat: S.chatOn }).then(function (r) {
-        // The push service will not take this address any more: get a new one (once each time the app is opened)
-        if (!r || !r.renew || renewed) return;
+        if (!r || !r.ok) { pushAt = 0; return; }       // not registered: try again as soon as someone comes back to the app
+        if (renewed) return;
+        // The push service will not take this address any more, or it was made with an old key: get a new one
+        // (once each time the app is opened)
+        return (r.renew ? Promise.resolve(true) : oldKey(sub)).then(function (stale) {
+        if (!stale || renewed) return;
         renewed = true;
         return sub.unsubscribe().then(function () { return post('/off', { endpoint: sub.endpoint }).catch(function () {}); }).then(syncPush);
+        });
       });
-    }).catch(function () {});   // no signal: it will try again on the next save or open
+    }).catch(function () { pushAt = 0; });   // no signal: it will try again on the next save or open
   }
   // Notifications were on, but the phone has lost its alert address (an iPhone can drop it by itself): sign up again,
   // without asking. Turning notifications off on purpose clears myEndpoint, so that is left alone.
@@ -6003,6 +6008,19 @@ window.readLogo = function () {
       throw e;
     });
   }
+  // An address only works with the key it was made with
+  var keyOk = false;
+  function oldKey(sub) {
+    var was = sub.options && sub.options.applicationServerKey;
+    if (keyOk || !was) return Promise.resolve(false);
+    return fetch(PUSH_URL + '/key').then(function (r) { return r.json(); }).then(function (k) {
+      var now = keyBytes(k.key), had = new Uint8Array(was);
+      if (now.length !== 65) return false;
+      keyOk = had.length === 65 && now.every(function (b, i) { return b === had[i]; });
+      return !keyOk;
+    }).catch(function () { return false; });
+  }
+  window.addEventListener('online', function () { if (!NATIVE && !pushAt) syncPushSoon(); });
   function setPushLost(on) {
     if (pushLost === on) return;
     pushLost = on; sharePrefs(); updateMenuNotes(); showHomeAlerts();
@@ -6060,6 +6078,9 @@ window.readLogo = function () {
       }
       if (!r.count) parts.push('No reminder dates on file yet. They are added when a sow or litter has something coming due.');
       parts.push(r.lastCheck ? 'The service last checked ' + agoShort(r.lastCheck) + '.' : 'The service has not run its hourly check yet.');
+      if (r.crewWaiting && r.crewSent && Date.now() - r.crewSent > 180000) parts.unshift('Problem: the last chat or job alert was sent ' + agoShort(r.crewSent) + ' but did not reach this phone. Close the app and open it again to repair it.');
+      else if (r.crewGot) parts.unshift('The last chat or job alert reached this phone ' + agoShort(r.crewGot) + '.');
+      else if (share && share.token) parts.unshift('No chat or job alert has come to this phone yet.');
       if (r.onFarm === false && share && share.token) parts.unshift('Problem: this phone is not on your farm\u2019s alert list, so it does not get chat messages. Close the app, open it again and look here once more.');
       if (r.fails) parts.unshift('Problem: the last ' + (r.fails === 1 ? 'try' : r.fails + ' tries') + ' to reach this phone did not get through. Turn notifications off, then on again.');
       box.textContent = parts.join(' ');
