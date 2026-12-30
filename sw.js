@@ -3,7 +3,7 @@
 // missing or slow (over 3 seconds) it opens the copy saved on the phone.
 const CACHE = 'sow-tracker-v5';
 const DATA = 'sow-tracker-data';   // the reminder list the app saves for notifications
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'app-icon-180.png', 'app-icon-512.png', 'logo.jpg'];
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'farrowly-icon-180.png', 'farrowly-icon-512.png', 'logo.jpg'];
 const WAIT_MS = 3000;
 
 self.addEventListener('install', (e) => {
@@ -55,22 +55,30 @@ self.addEventListener('push', (e) => {
       if (conf) cfg = await conf.json();
     } catch (err) {}
     const post = async (path, body) => {
-      const res = await fetch(cfg.url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      return res.json();
+      // No longer than 8 seconds: a phone that shows nothing in time gets its alerts taken away
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+      try {
+        const res = await fetch(cfg.url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: stop.signal });
+        return await res.json();
+      } finally { clearTimeout(t); }
     };
     let msgs = null;   // null = could not ask the service
     try {
       const sub = await self.registration.pushManager.getSubscription();
-      if (cfg.url && sub) {
-        const out = await post('/inbox', { endpoint: sub.endpoint });
-        if (out && Array.isArray(out.messages)) msgs = out.messages;
+      for (let i = 0; cfg.url && sub && !msgs && i < 2; i++) {
+        try {
+          const out = await post('/inbox', { endpoint: sub.endpoint });
+          // Nothing there on the second try: the first answer may have been lost on the way, so it is not known
+          if (out && Array.isArray(out.messages) && (out.messages.length || !i)) msgs = out.messages;
+          else if (out) break;
+        } catch (err) { if (!i) await new Promise((done) => setTimeout(done, 1000)); }
       }
     } catch (err) {}
 
     const d = new Date();
     const pad = (n) => (n < 10 ? '0' : '') + n;
     const today = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-    const icon = 'app-icon-180.png';
+    const icon = 'farrowly-icon-180.png';
     const shown = [];
     const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const nice = (iso) => { const p = String(iso).split('-'); return p.length === 3 ? MO[+p[1] - 1] + ' ' + (+p[2]) : iso; };
@@ -80,7 +88,7 @@ self.addEventListener('push', (e) => {
       const one = jobs[0];
       const title = jobs.length === 1 ? 'New job: ' + one.text : jobs.length + ' new jobs';
       const body = jobs.length === 1
-        ? [one.who ? 'For ' + one.who : '', one.by ? 'Added by ' + one.by : '', one.due ? 'Due ' + nice(one.due) : ''].filter(Boolean).join(' · ') || 'Open Sow Tracker to see it.'
+        ? [one.who ? 'For ' + one.who : '', one.by ? 'Added by ' + one.by : '', one.due ? 'Due ' + nice(one.due) : ''].filter(Boolean).join(' · ') || 'Open Farrowly to see it.'
         : jobs.map((j) => j.text).join('\n');
       shown.push(self.registration.showNotification(title, { body, tag: 'job-' + Date.now(), icon, data: { open: 'jobs' } }));
     }
@@ -96,7 +104,6 @@ self.addEventListener('push', (e) => {
     // The daily reminder: the days it was sent for (a late push can arrive after midnight)
     const days = [...new Set((msgs || []).filter((m) => m.kind === 'daily').map((m) => m.date || today))].sort();
     const isTest = (msgs || []).some((m) => m.kind === 'test');
-    if (msgs === null) days.push(today);   // could not ask: show what this phone knows is due today
     if (days.length) {
       let due = list.filter((x) => days.includes(x.date));
       if (cfg.farmId && cfg.token) {
@@ -124,11 +131,18 @@ self.addEventListener('push', (e) => {
         body: dueNow.length ? 'Due today: ' + dueNow.map((x) => x.title).join(', ') : 'Nothing is due today.', tag: 'sow-test', icon
       }));
     }
+    // Could not ask what it was for: it may be a message, a job or a reminder, so say only that
+    if (msgs === null) {
+      const due = list.filter((x) => x.date === today && x.open !== 'report');
+      shown.push(self.registration.showNotification('New on your farm', {
+        body: 'Open Farrowly to see it.' + (due.length ? '\nDue today: ' + due.map((x) => x.title).join(', ') : ''), tag: 'sow-unknown', icon
+      }));
+    }
     // A phone must show something for every push. When there is nothing new (another push already
     // showed it), show one quiet note that replaces itself.
     if (!shown.length) {
-      shown.push(self.registration.showNotification('Sow Tracker', {
-        body: msgs === null ? 'Something new on your farm. Open Sow Tracker to see it.' : 'You are up to date.', tag: 'sow-quiet', icon, silent: true
+      shown.push(self.registration.showNotification('Farrowly', {
+        body: 'You are up to date.', tag: 'sow-quiet', icon, silent: true
       }));
     }
     await Promise.all(shown);

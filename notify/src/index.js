@@ -11,6 +11,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { verifyAppleJWS, farmAccountToken, verifyAppleId, revokeAppleId } from './apple.js';
+import { starWords } from './words.js';
 
 // The web app, and the iPhone app (which loads the same app from capacitor://localhost)
 const ALLOWED_ORIGINS = ['https://carsonowens24.github.io', 'capacitor://localhost'];
@@ -57,6 +58,9 @@ function validZone(tz) {
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; }
 }
 
+// A short code for one reminder, the same as remCode in index.html: an iPhone says which reminders it has set for each day
+function remCode(t) { let h = 5381; t = String(t); for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h.toString(36); }
+
 /* ---------- storage and sending (one shared object) ---------- */
 const FARM_PHONES_MAX = 300;   // phones with notifications on, per farm
 const GIVE_UP_STATUS = [400, 403, 404, 410, 413];   // the push service will never take this phone again
@@ -69,7 +73,10 @@ const PHONES_PER_MEMBER = 5;        // phones per person on a farm; the oldest d
 // One key per address for counting. IPv6 addresses are counted by their first half (one home or phone network).
 function ipKey(ip) {
   ip = String(ip || 'local');
-  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+  if (!ip.includes(':')) return ip;
+  const [left, right] = ip.toLowerCase().split('::'), a = left ? left.split(':') : [];
+  if (right !== undefined) { const b = right ? right.split(':') : []; while (a.length + b.length < 8) a.push('0'); a.push(...b); }     // "2001:db8::1" written out in full
+  return a.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':');
 }
 // Counts per address in a time slot, without letting the table grow without end (the oldest are dropped).
 function countTry(map, key, slot, max, add) {
@@ -97,6 +104,24 @@ export class Store extends DurableObject {
   async setIndex(k, v) { await this.ctx.storage.put('ix:' + k, v); }
   async getIndex(k) { return (await this.ctx.storage.get('ix:' + k)) || null; }
   async delIndex(k) { await this.ctx.storage.delete('ix:' + k); }
+
+  // Chat messages people reported. They are kept here and emailed to support (MAIL_TO) as soon as email is set up.
+  async addReport(rep) {
+    await this.ctx.storage.put('report:' + String(Date.now()).padStart(15, '0') + ':' + randomCode(4), rep);
+    const all = [...(await this.ctx.storage.list({ prefix: 'report:' })).keys()];
+    for (const k of all.slice(0, Math.max(0, all.length - 500))) await this.ctx.storage.delete(k);
+    return this.mailReports();
+  }
+  async mailReports() {
+    const env = this.env || {};
+    if (!canMail(env) || !env.MAIL_TO) return false;
+    for (const [k, r] of await this.ctx.storage.list({ prefix: 'report:', limit: 20 })) {
+      const text = 'Farm: ' + r.farm + ' (' + r.farmId + ')\nMessage from: ' + r.by + '\nSent: ' + new Date(r.at).toISOString() + '\nReported by: ' + r.from + '\n\n' + r.text;
+      if (!(await sendMail(env, env.MAIL_TO, 'Reported chat message', text))) return false;
+      await this.ctx.storage.delete(k);
+    }
+    return true;
+  }
 
   // Which phones belong to which farm: fs:<farm fingerprint> -> list of sub ids
   async farmSubs(fp) { return fp ? ((await this.ctx.storage.get('fs:' + fp)) || []) : []; }
@@ -127,10 +152,20 @@ export class Store extends DurableObject {
 
   // farm: { fp, member } when the phone proved it is on a farm (its farm token was checked), else null.
   // jobs / chat: whether this phone wants a notification when someone adds a job / sends a chat message.
-  async saveSub(endpoint, dates, tz, hour, farm, jobs, chat, ip, have) {
+  // more: { ids: the reminders an iPhone has set for each day, hide: people hidden in chat, was: this phone's address until now }
+  async saveSub(endpoint, dates, tz, hour, farm, jobs, chat, ip, have, more = {}) {
     const id = 'sub:' + await hash(endpoint);
-    const existing = await this.ctx.storage.get(id);
-    if (!existing) {
+    let existing = await this.ctx.storage.get(id);
+    const fresh = !existing;
+    // A new address for a phone that had one: what was sent to it already goes along, so nothing comes twice
+    if (more.was && more.was !== endpoint) {
+      const wid = 'sub:' + await hash(more.was), old = (await this.ctx.storage.get(wid)) || (await this.ctx.storage.get('dead:' + wid.slice(4)));
+      if (old && typeof old === 'object' && fresh) {
+        existing = { farm: '', lastSent: old.lastSent || '', crewSent: old.crewSent || 0, crewGot: old.crewGot || 0, moved: Date.now() };
+      }
+      await this.removeSub(more.was);
+    }
+    if (fresh) {
       // A brake on one address signing up lots of made-up phones
       this.newByIp = this.newByIp || new Map();
       if (countTry(this.newByIp, ipKey(ip), Math.floor(Date.now() / 3600000), NEW_PHONES_PER_IP, true)) return 'slow';
@@ -140,14 +175,39 @@ export class Store extends DurableObject {
     }
     const fp = farm ? farm.fp : '';
     if (!(await this.tagSub(id, existing ? existing.farm || '' : '', fp, farm ? farm.member : ''))) return false;
-    // The iPhone app: keep the days worked out for it by the farm, except those it has set itself
-    const words = isApns(endpoint) && have && existing && existing.farm === fp && existing.words ? existing.words : {};
-    if (isApns(endpoint)) { for (const d of have || []) delete words[d]; dates = have ? Object.keys(words).sort() : []; }
-    await this.ctx.storage.put(id, { ...(isApns(endpoint) ? { have: have || null, words } : {}), endpoint, dates, tz, hour, farm: fp, member: farm ? farm.member : '', jobs: jobs !== false, chat: chat !== false, seen: Date.now(),
+    // The iPhone app: keep the reminders worked out for it by the farm, except those it has set itself
+    const words = isApns(endpoint) && have && existing && existing.farm === fp && existing.words ? existing.words : {}, ids = more.ids || null;
+    if (isApns(endpoint)) {
+      for (const d of have || []) {
+        const left = ids && Array.isArray(words[d]) ? words[d].filter((x) => !(ids[d] || []).includes(x.c)) : [];
+        if (left.length) words[d] = left; else delete words[d];
+      }
+      dates = have ? Object.keys(words).sort() : [];
+    }
+    const dead = await this.ctx.storage.get('dead:' + id.slice(4));
+    await this.ctx.storage.put(id, { ...(isApns(endpoint) ? { have: have || null, words, ...(ids ? { ids, idsAt: Date.now() } : {}) } : {}), ...(more.hide && more.hide.length ? { hide: more.hide } : {}), ...(farm && farm.key ? { key: farm.key } : {}),
+      ...(dead ? { dead: true } : {}), ...(existing && existing.moved ? { moved: existing.moved } : {}),
+      endpoint, dates, tz, hour, farm: fp, member: farm ? farm.member : '', jobs: jobs !== false, chat: chat !== false, seen: Date.now(),
       lastSent: existing ? existing.lastSent : '', lastStatus: existing ? existing.lastStatus || 0 : 0, fails: 0,
       crewSent: existing ? existing.crewSent || 0 : 0, crewGot: existing ? existing.crewGot || 0 : 0,
       inbox: existing && existing.inbox ? existing.inbox : [] });
     return true;
+  }
+  // Someone signed out one or more of their phones: those phones stop getting the farm's chat and jobs at once.
+  // keys: the farm keys that person still has. An alert address from before addresses carried their key is let go
+  // too when strict (the phone they are holding signs up again by itself).
+  async keepKeys(fp, member, keys, strict) {
+    const keep = [];
+    for (const id of await this.farmSubs(fp)) {
+      const sub = await this.ctx.storage.get(id);
+      if (!sub) continue;
+      if (sub.member !== member || keys.includes(sub.key) || (!sub.key && !strict)) { keep.push(id); continue; }
+      sub.farm = ''; sub.member = ''; delete sub.key;
+      if (sub.words) { sub.words = {}; sub.dates = []; }
+      sub.inbox = (sub.inbox || []).filter((m) => m.kind !== 'chat' && m.kind !== 'job');
+      await this.ctx.storage.put(id, sub);
+    }
+    await this.setFarmSubs(fp, keep);
   }
   async dropSub(id, sub) {
     await this.ctx.storage.delete(id);
@@ -160,6 +220,7 @@ export class Store extends DurableObject {
   async needsNew(endpoint) {
     const h = await hash(endpoint);
     if (await this.ctx.storage.get('dead:' + h)) return true;
+    if (isApns(endpoint)) return false;
     const sub = await this.ctx.storage.get('sub:' + h);
     return !!sub && sub.lastStatus >= 200 && sub.lastStatus < 300 && (sub.inbox || []).some((m) => Date.now() - (m.at || 0) > UNREAD_MS);
   }
@@ -193,7 +254,14 @@ export class Store extends DurableObject {
       if (isApns(sub.endpoint)) {
         // An iPhone shows its own reminders. Only days it has not set are sent (app versions before 40 do not say which: none)
         const words = {}, all = (wordsOf && wordsOf[sub.member]) || {};
-        if (sub.have) Object.keys(all).sort().filter((d) => d >= today && !sub.have.includes(d)).slice(0, 60).forEach((d) => { words[d] = all[d]; });
+        if (sub.have) Object.keys(all).sort().filter((d) => d >= today).slice(0, 130).forEach((d) => {
+          if (!sub.have.includes(d)) { words[d] = all[d]; return; }
+          if (!sub.ids) return;                            // an app version that does not say which reminders it has
+          // A day the phone has already: only what came up after the phone last looked, and that it does not have
+          const had = sub.ids[d] || [], waiting = Array.isArray((sub.words || {})[d]) ? sub.words[d].map((x) => x.c) : [];
+          const more = all[d].filter((x) => !had.includes(x.c) && (x.first > (sub.idsAt || 0) || waiting.includes(x.c)));
+          if (more.length) words[d] = more;
+        });
         sub.words = words;
         sub.dates = Object.keys(words).sort();
       } else sub.dates = byMember[sub.member].filter((d) => d >= today);
@@ -232,10 +300,10 @@ export class Store extends DurableObject {
     const more = msgs && msgs.length > 1 ? msgs.length - 1 : 0;
     // Cut to a length without splitting an emoji in half
     const clip = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '') + '\u2026' : t; };
-    let title = 'Sow Tracker', text = 'Open the app to see what is new.';
+    let title = 'Farrowly', text = 'Open the app to see what is new.';
     if (m.kind === 'chat') { title = m.by ? clip(m.by, 40) + ' in farm chat' : 'Farm chat'; text = clip(m.text, 180); }
     else if (m.kind === 'job') { title = 'New job' + (m.by ? ' from ' + clip(m.by, 40) : ''); text = clip(m.text, 160) + (m.who ? ' (for ' + clip(m.who, 40) + ')' : ''); }
-    else if (m.kind === 'test') { title = 'Sow Tracker test'; text = 'Alerts from your farm are working on this phone.'; }
+    else if (m.kind === 'test') { title = 'Farrowly test'; text = 'Alerts from your farm are working on this phone.'; }
     else if (m.kind === 'daily') { if (m.title) { title = clip(m.title, 100); text = clip(m.body, 600); } else text = 'You have reminders today. Open the app to see them.'; }
     if (more && msgs.every((x) => x.kind === 'job')) { title = msgs.length + ' new jobs' + (msgs.every((x) => x.by === m.by) && m.by ? ' from ' + clip(m.by, 40) : ''); text = clip(msgs.map((x) => clip(x.text, 80)).join('\n'), 400); }
     // Several chat messages at once: each line says who wrote it
@@ -319,11 +387,12 @@ export class Store extends DurableObject {
     if (GIVE_UP_STATUS.includes(status) || (!ok && (sub.fails || 0) + 1 >= MAX_FAILS)) {
       await this.dropSub(id, sub);
       // The website version keeps handing in the address it has: remember that this one is dead, so the app is told to get a new one
-      if (!apns && [400, 403, 404, 410].includes(status)) await this.ctx.storage.put('dead:' + id.slice(4), Date.now());
+      if (apns ? status === 410 : [400, 403, 404, 410].includes(status)) await this.ctx.storage.put('dead:' + id.slice(4), { at: Date.now(), lastSent: sub.lastSent || '', crewSent: sub.crewSent || 0, crewGot: sub.crewGot || 0 });
       return false;
     }
     sub.fails = ok ? 0 : (sub.fails || 0) + 1;
     if (ok && isApns(sub.endpoint)) sub.inbox = [];   // the words went in the notification itself
+    if (ok && sub.dead) { delete sub.dead; await this.ctx.storage.delete('dead:' + id.slice(4)); }     // it works after all
     if (ok && after) after(sub);
     if (ok && send.some((m) => m.kind === 'chat' || m.kind === 'job')) sub.crewSent = Date.now();
     await this.ctx.storage.put(id, sub);
@@ -365,6 +434,7 @@ export class Store extends DurableObject {
       if (!sub || sub.farm !== fp) continue;
       if (members && !members.includes(sub.member)) continue;
       if (sub[optIn] === false || sub.endpoint === exceptEndpoint) continue;
+      if (kind === 'chat' && items.every((j) => (sub.hide || []).includes(j.byId))) continue;     // this phone hid the person who wrote it
       targets.push(id);
     }
     const msgs = items.map((j) => (kind === 'chat' ? { kind: 'chat', text: j.text, by: j.by } : { kind: 'job', text: j.text, by: j.by, due: j.due, who: j.who }));
@@ -390,11 +460,13 @@ export class Store extends DurableObject {
   async info(endpoint) {
     const sub = await this.ctx.storage.get('sub:' + await hash(endpoint));
     const lastCheck = (await this.ctx.storage.get('lastCheck')) || 0;
-    if (!sub) return { found: false, lastCheck };
+    const apns = isApns(endpoint), env = this.env || {}, ready = !apns || !!(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID);
+    const dead = !!(await this.ctx.storage.get('dead:' + (await hash(endpoint))));      // the push service said this address is no good
+    if (!sub) return { found: false, lastCheck, ready, dead };
     const now = localNow(sub.tz);
     const upcoming = sub.dates.filter((d) => d >= now.date);
     return {
-      found: true, lastCheck, tz: sub.tz, hour: sub.hour, today: now.date, hourNow: now.hour,
+      found: true, lastCheck, ready, dead, moved: sub.moved || 0, tz: sub.tz, hour: sub.hour, today: now.date, hourNow: now.hour,
       count: upcoming.length, next: upcoming[0] || '', dueToday: upcoming[0] === now.date,
       sentToday: sub.lastSent === now.date, lastStatus: sub.lastStatus || 0, fails: sub.fails || 0, onFarm: !!sub.farm,
       crewSent: sub.crewSent || 0, crewGot: sub.crewGot || 0, crewWaiting: (sub.inbox || []).filter((m) => m.kind === 'chat' || m.kind === 'job').length
@@ -419,7 +491,7 @@ export class Store extends DurableObject {
         const now = localNow(sub.tz);
         if (isApns(sub.endpoint) && !(sub.words && sub.words[now.date])) continue;     // an iPhone shows its own reminders
         if (now.hour < sub.hour || sub.lastSent === now.date || !sub.dates.includes(now.date)) continue;
-        due.push([id, now.date, sub.words && sub.words[now.date]]);
+        due.push([id, now.date, sub.words && sub.words[now.date] ? dayWords(sub.words[now.date]) : null]);
       }
       for (let i = 0; i < late.length; i += PUSH_BATCH) await Promise.all(late.slice(i, i + PUSH_BATCH).map((id) => this.pushTo(id, [])));
       for (let i = 0; i < due.length; i += PUSH_BATCH) {
@@ -433,17 +505,26 @@ export class Store extends DurableObject {
       if (page.size < 1000) break;
     }
     await this.ctx.storage.put('subCount', total);
+    try { await this.mailReports(); } catch (e) {}
     return sent;
   }
 }
 
+// One notification for a day's reminders. (Before version 57 the words were kept ready made.)
+function dayWords(l) {
+  if (!Array.isArray(l)) return l;
+  return l.length === 1 ? { title: l[0].title, body: l[0].body, open: l[0].open || '' }
+    : { title: l.length + ' reminders today', body: l.slice(0, 8).map((x) => x.title.slice(0, 60)).join('\n'), open: l.some((x) => x.open === 'report') ? 'report' : '' };
+}
+
 /* ---------- sharing between phones (one object per farm) ---------- */
 // Phones that know the same share code keep one combined set of records here.
-// For each record the newest change wins, and a deleted record is remembered as
+// For each record the newest change wins (shots, doses and sow details are put together, see PARTS), and a deleted record is remembered as
 // deleted so it does not come back from another phone.
 const MAX_RECORDS = 20000;        // what an old app version may send in one go
-const MAX_LIVE = 60000;           // records a farm can hold (deleted ones are not counted)
-const MAX_STORED = 200000;        // records plus remembered deletions
+const MAX_LIVE = 200000;          // records a farm can hold (archived ones count, deleted ones do not)
+const WHOLE_BACKUP = 60000;       // the biggest backup sent in one reply, to old app versions; newer ones get it in parts
+const MAX_STORED = 500000;        // records plus remembered deletions
 const MAX_UPLOAD = 3000;          // records in one request from a phone
 const PAGE_RECORDS = 2000;        // records sent back in one reply
 const PAGE_BYTES = 3000000;       // about 3 MB per reply
@@ -462,6 +543,7 @@ function cleanRecord(r, now) {
   if (typeof r.updated !== 'number' || !isFinite(r.updated) || r.updated < 0) return null;
   if (r.updated > (now || Date.now()) + FUTURE_SLACK) return 'future';
   delete r.sv;
+  for (const k of ['at', 'doses']) if (r[k] != null && (typeof r[k] !== 'object' || Array.isArray(r[k]))) delete r[k];
   if (r.deleted) return { id: r.id, deleted: true, updated: r.updated };
   for (const k of REC_TEXT) {
     if (r[k] == null || typeof r[k] === 'string') continue;
@@ -484,6 +566,63 @@ function isNewer(a, b) {
   const sa = a.updated || 0, sb = b.updated || 0;
   if (sa !== sb) return sa > sb;
   return canon(a) > canon(b);
+}
+// Two people can change different parts of one record before their phones hear about each other: one marks Iron
+// done, the other marks Myco. The newer copy wins as a whole, except these parts, which each keep their own time
+// (r.at) and are put together, so both people's work counts. This is the same text in index.html and notify/src/index.js.
+var PARTS = {
+  litter: { wean: ['weaned', 'weanedCount'] },                                   // and each shot in done, as 'd:<shot>'
+  svacc: { sched: ['date', 'anchor', 'givenFor', 'done', 'mode', 'days', 'repeat'] },   // and each dose given
+  job: { done: ['done'] },
+  sow: { status: ['status'], breed: ['breed'], born: ['born'], notes: ['notes'] }
+};
+function partAt(r, part) {
+  var t = r.at && typeof r.at === 'object' && Object.prototype.hasOwnProperty.call(r.at, part) ? r.at[part] : 0;
+  return typeof t === 'number' && t > 0 ? Math.min(t, r.updated || 0) : 0;
+}
+// Every dose given: the ones with their own id, and plain dates from before doses had ids (or an old app version)
+function dosesOf(r) {
+  var ids = r.doses && typeof r.doses === 'object' && !Array.isArray(r.doses) ? r.doses : {}, left = Object.create(null), known = [], plain = Object.create(null);
+  (Array.isArray(r.given) ? r.given : []).forEach(function (d) { left[d] = (left[d] || 0) + 1; });
+  Object.keys(ids).forEach(function (id) { if (typeof ids[id] !== 'string') return; known.push([ids[id], id]); if (left[ids[id]]) left[ids[id]]--; });
+  Object.keys(left).forEach(function (d) { if (left[d]) plain[d] = left[d]; });
+  return { known: known, plain: plain };
+}
+function mergeRec(a, b) {
+  var first = isNewer(a, b), base = first ? a : b, other = first ? b : a, parts = PARTS[base.kind];
+  if (base.deleted || other.deleted || base.kind !== other.kind || !parts) return base;
+  var out = Object.assign({}, base), at = {};
+  function stamp(part) { var t = Math.max(partAt(base, part), partAt(other, part)); if (t) at[part] = t; }
+  Object.keys(parts).forEach(function (part) {
+    if (partAt(other, part) > partAt(base, part)) parts[part].forEach(function (f) { if (other[f] === undefined) delete out[f]; else out[f] = other[f]; });
+    stamp(part);
+  });
+  if (base.kind === 'litter') {
+    var mine = base.done && typeof base.done === 'object' ? base.done : {}, theirs = other.done && typeof other.done === 'object' ? other.done : {}, done = {}, keys = Object.create(null);
+    Object.keys(mine).concat(Object.keys(theirs)).forEach(function (k) { keys[k] = true; });
+    Object.keys(keys).sort().forEach(function (k) {
+      var tb = partAt(base, 'd:' + k), to = partAt(other, 'd:' + k), v = to > tb || (to === tb && mine[k] === undefined) ? theirs[k] : mine[k];
+      if (v !== undefined) done[k] = v;
+      stamp('d:' + k);
+    });
+    if (base.done || other.done) out.done = done;
+  }
+  if (base.kind === 'svacc') {
+    var x = dosesOf(base), y = dosesOf(other), ids = Object.create(null), all = [], days = Object.create(null);
+    x.known.concat(y.known).forEach(function (d) { ids[d[1]] = d[0]; });
+    Object.keys(ids).forEach(function (id) { all.push([ids[id], id]); });
+    Object.keys(x.plain).concat(Object.keys(y.plain)).forEach(function (d) { days[d] = Math.max(x.plain[d] || 0, y.plain[d] || 0); });
+    Object.keys(days).forEach(function (d) { for (var i = 0; i < days[d]; i++) all.push([d, '']); });
+    all = all.sort(function (p, q) { return p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : p[1] < q[1] ? -1 : p[1] > q[1] ? 1 : 0; }).slice(-40);   // the last 40 doses
+    var doses = {};
+    all.forEach(function (d) { if (d[1]) doses[d[1]] = d[0]; });
+    if (base.given || other.given) out.given = all.map(function (d) { return d[0]; });
+    if (Object.keys(doses).length) out.doses = doses; else delete out.doses;
+  }
+  if (Object.keys(at).length) out.at = at; else delete out.at;
+  if (canon(out) === canon(base)) return base;
+  out.updated = (base.updated || 0) + 1;             // newer than both, so every phone takes it
+  return out;
 }
 const pad15 = (n) => String(n).padStart(15, '0');
 // A record as the phones see it (without the service's own change number)
@@ -509,6 +648,8 @@ function planOf(meta) {
   if (meta.plan === 'farm' && !meta.planProduct) return 'farm';     // set by hand
   return 'free';
 }
+// A farm's payments, for the lookups that say which farm they count for
+const payList = (meta) => Object.entries(meta.pays || {}).map(([k, p]) => ({ otid: p.otid, tok: p.tok, tid: k.split('|')[1] }));
 // Which farm a payment belongs to: where the payer moved it, else the farm it was bought for (the purchase
 // carries a code made from the farm's id), else the farm that first showed this subscription.
 async function payFarm(store, tx) {
@@ -541,6 +682,9 @@ const FREE_SOWS = 3;
 // A deleted farm that was brought back: its codes work again, and its payments count again unless the payer
 // has moved them to another farm in the meantime.
 async function wakeFarm(store, farm, farmId, out) {
+  const off = [];
+  for (const p of out.pays || []) if (p.tid && await store.getIndex('off:' + p.tid)) off.push(p.tid);
+  if (off.length) await farm.markOff(off);
   const mine = await farmAccountToken(farmId);
   await store.setIndex('inv:' + out.invite, farmId);
   await store.setIndex('tok:' + mine, farmId);
@@ -577,9 +721,9 @@ export class Vault extends DurableObject {
     for (const d of old) await this.ctx.storage.delete('bkday:' + d);
   }
   async days() { return [...(await this.ctx.storage.list({ prefix: 'bkday:' })).entries()].map(([k, v]) => ({ date: k.slice(6), count: v.count, parts: v.parts })); }
-  async read(day, from) {
+  async read(day, from, n = VAULT_BATCH) {
     const out = [];
-    for (let i = from; i < from + VAULT_BATCH; i++) { const p = await this.ctx.storage.get('bk:' + day + ':' + i); if (!p) break; out.push(p); }
+    for (let i = from; i < from + n; i++) { const p = await this.ctx.storage.get('bk:' + day + ':' + i); if (!p) break; out.push(p); }
     return out;
   }
   async farm() { return (await this.ctx.storage.get('farm')) || null; }
@@ -638,6 +782,17 @@ export class Account extends DurableObject {
     a.logins = (a.logins || []).filter((k) => k !== key).concat(key);
     if (email) a.email = email; else a.apple = true;
     await this.ctx.storage.put('acct', a);
+  }
+
+  // The address was shown to be theirs (a code sent to it was typed in). Before that anyone could have made this account
+  // with it, so Apple sign-ins added meanwhile are let go. Returns those.
+  async proveEmail(mailKey) {
+    const a = await this.read();
+    if (!a || a.proven) return [];
+    const drop = (a.logins || []).filter((k) => k !== mailKey);
+    a.logins = (a.logins || []).filter((k) => k === mailKey); a.apple = false; a.proven = true;
+    await this.ctx.storage.put('acct', a);
+    return drop;
   }
 
   /* A login is an object of its own, named after the email address or the Apple ID, that points at an account.
@@ -750,6 +905,7 @@ export class Farm extends DurableObject {
     const store = this.env.STORE.get(this.env.STORE.idFromName('main'));
     if (meta.recoveryHash) await store.delIndex('rec:' + meta.recoveryHash);
     if (meta.usedRecovery) await store.delIndex('rec:' + meta.usedRecovery.hash);
+    if (meta.keepRecovery) await store.delIndex('rec:' + meta.keepRecovery);
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
   }
@@ -758,13 +914,13 @@ export class Farm extends DurableObject {
     meta.deletedAt = Date.now(); meta.eraseAt = meta.deletedAt + HOLD_MS;
     await this.ctx.storage.put('meta', meta);
     await this.schedule(meta.eraseAt);
-    return { invite: meta.invite, until: meta.eraseAt, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+    return { invite: meta.invite, until: meta.eraseAt, pays: payList(meta) };
   }
   canWake(meta) { return !!meta && !!meta.deletedAt && !meta.erasing && Date.now() < meta.eraseAt; }
   async wake(meta) {
     delete meta.deletedAt; delete meta.eraseAt;
     await this.ctx.storage.put('meta', meta);
-    return { invite: meta.invite, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+    return { invite: meta.invite, pays: payList(meta) };
   }
   // The owner changed their mind, on the phone that deleted the farm
   async undelete(token) {
@@ -818,6 +974,8 @@ export class Farm extends DurableObject {
     m.more = keep.slice(1);
     if (!m.more.length) delete m.more;
   }
+  // The keys one person still has on this farm, for keeping their other phones' alerts in step
+  keysOf(m) { return { memberId: m.id, keys: this.phonesOf(m).map((x) => x.h) }; }
   async whyOut(token) {
     const h = await hash('tok:' + token);
     for (const m of await this.members()) { const o = (m.out || []).find((x) => x.h === h); if (o) return o.why; }
@@ -840,7 +998,7 @@ export class Farm extends DurableObject {
       await this.ctx.storage.delete('rem:' + gone);
     }
     if (other || keep.acct !== acct) { keep.acct = acct; await this.putMembers(list); }
-    return { memberId: keep.id, role: keep.role, name: (await this.meta()).name, gone };
+    return { memberId: keep.id, role: keep.role, name: (await this.meta()).name, gone, left: this.keysOf(keep) };
   }
   // Someone joined their two accounts into one
   async moveAcct(from, to) {
@@ -866,7 +1024,7 @@ export class Farm extends DurableObject {
       if (!meta) return { error: 'no farm' };
       const { member } = await this.addMember([], name, 'owner');
       const l = await this.members(); l.find((m) => m.id === member.id).acct = acct; await this.putMembers(l);
-      woke = { invite: meta.invite, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+      woke = { invite: meta.invite, pays: payList(meta) };
     }
     const list = await this.members(), m = list.find((x) => x.acct === acct);
     if (!m) return { error: 'not member' };
@@ -877,14 +1035,21 @@ export class Farm extends DurableObject {
     else this.setPhones(m, this.phonesOf(m).concat([it]), 'phone');
     m.lastSeen = Date.now();
     await this.putMembers(list);
-    return { token, memberId: m.id, role: m.role, name: meta.name, ...(meta.deletedAt ? { deleted: true, until: meta.eraseAt } : {}), ...(woke ? { woke } : {}) };
+    return { token, memberId: m.id, role: m.role, name: meta.name, left: this.keysOf(m), ...(meta.deletedAt ? { deleted: true, until: meta.eraseAt } : {}), ...(woke ? { woke } : {}) };
   }
   // Signing out: one phone lets go of the farm (its person stays on it), or every phone of theirs but one
+  // An owner who signs out their other phones gets a new invite code too: a lost phone may still show the old one.
   async letGo(acct, token, others) {
     const list = await this.members(), m = list.find((x) => x.acct === acct), h = await hash('tok:' + token);
-    if (!m) return;
+    if (!m) return null;
     this.setPhones(m, this.phonesOf(m).filter((x) => (x.h === h) === !!others), others ? 'out' : '');
     await this.putMembers(list);
+    const out = this.keysOf(m), meta = others && m.role === 'owner' ? await this.meta() : null;
+    if (meta) {
+      out.oldInvite = meta.invite; meta.invite = randomCode(8); out.invite = meta.invite; meta.legacyOpen = false;
+      await this.ctx.storage.put('meta', meta);
+    }
+    return out;
   }
   async peek(acct) {
     const meta = await this.rawMeta(), m = meta && (await this.members()).find((x) => x.acct === acct);
@@ -945,6 +1110,14 @@ export class Farm extends DurableObject {
     meta.planOtid = best ? best.otid : '';
     meta.planEnv = best ? best.env : '';
   }
+  // Refunds that came while the farm was deleted. tids: the payments that were refunded
+  async markOff(tids) {
+    const meta = await this.meta();
+    if (!meta || !meta.pays) return;
+    Object.keys(meta.pays).forEach((k) => { if (tids.includes(k.split('|')[1])) meta.pays[k].off = true; });
+    this.countPays(meta, meta.pays);
+    await this.ctx.storage.put('meta', meta);
+  }
   async applePlan(token, tx, ownerOnly) {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
@@ -974,11 +1147,22 @@ export class Farm extends DurableObject {
       members: list.map((m) => ({ id: m.id, name: m.name, role: m.role, lastSeen: m.lastSeen, joined: m.joined }))
     };
   }
-  async setup(farmId, farmName, ownerName, plan, invite, recoveryHash) {
+  async setup(farmId, farmName, ownerName, plan, invite, recoveryHash, rid) {
     if (await this.rawMeta()) return { error: 'exists' };
-    await this.ctx.storage.put('meta', { farmId, created: Date.now(), ver: 1, name: cleanName(farmName, 60) || 'My farm', plan, invite, recoveryHash, legacyOpen: false });
+    await this.ctx.storage.put('meta', { ...(rid ? { rid } : {}), farmId, created: Date.now(), ver: 1, name: cleanName(farmName, 60) || 'My farm', plan, invite, recoveryHash, legacyOpen: false });
     const { member, token } = await this.addMember([], ownerName, 'owner');
     return { token, memberId: member.id };
+  }
+  // The answer to "make a farm" got lost and the phone asked again: the same farm, with a new key and recovery code,
+  // as long as nothing has happened on it yet
+  async setupAgain(rid, farmName, ownerName) {
+    const meta = await this.meta(), list = await this.members();
+    if (!meta || !rid || meta.rid !== rid || list.length !== 1 || list[0].acct || meta.ver !== 1 || Date.now() - meta.created > 86400000) return { error: 'no' };
+    meta.name = cleanName(farmName, 60) || meta.name;
+    const rec = await this.newRecovery(meta);
+    await this.ctx.storage.put('meta', meta);
+    const { member, token } = await this.addMember([], ownerName, 'owner');
+    return { token, memberId: member.id, invite: meta.invite, ...rec };
   }
   async join(name, enforce, device, invite) {
     const meta = await this.meta();
@@ -1024,19 +1208,26 @@ export class Farm extends DurableObject {
     // reached that phone (lost signal), the owner can enter the same code again instead of being locked out.
     const used = meta && meta.usedRecovery;
     const again = !!used && used.hash === recoveryHash && Date.now() < used.until;
-    if (!meta || (meta.recoveryHash !== recoveryHash && !again)) return { error: 'bad recovery' };
+    const kept = !!meta && !!meta.keepRecovery && meta.keepRecovery === recoveryHash;       // a newer code was made but never reached the owner
+    if (!meta || (meta.recoveryHash !== recoveryHash && !again && !kept)) return { error: 'bad recovery' };
     if (meta.deletedAt && !this.canWake(meta)) return { error: 'bad recovery' };
-    const woke = meta.deletedAt ? await this.wake(meta) : had ? null : { invite: meta.invite, pays: Object.values(meta.pays || {}).map((p) => ({ otid: p.otid, tok: p.tok })) };
+    const woke = meta.deletedAt ? await this.wake(meta) : had ? null : { invite: meta.invite, pays: payList(meta) };
     // The recovery code is the owner's: the old owner phone is replaced (it is usually the lost phone)
-    const list = (await this.members()).filter((m) => m.role !== 'owner');
+    const all = await this.members(), list = all.filter((m) => m.role !== 'owner'), gone = all.filter((m) => m.role === 'owner').map((m) => m.id);
     const { member, token } = await this.addMember(list, name, 'owner');
+    for (const g of gone) await this.ctx.storage.delete('rem:' + g);
+    // The lost phone may still show the invite code: make a new one so it cannot just join again
+    const oldInvite = meta.invite;
+    meta.invite = randomCode(8); meta.legacyOpen = false;
     // A recovery code works once: the new owner phone gets a new one to write down
     const rec = await this.newRecovery(meta);
     delete meta.pendingRecovery;
+    const drop = [again || kept ? rec.oldRecoveryHash : '', meta.keepRecovery && !kept ? meta.keepRecovery : ''].filter(Boolean);
+    delete meta.keepRecovery;
     meta.usedRecovery = { hash: recoveryHash, until: again ? used.until : Date.now() + 86400000 };
     await this.ctx.storage.put('meta', meta);
     // Only a code nobody ever received is dropped now; the used one goes at the new owner's first sync
-    return { token, memberId: member.id, recovery: rec.recovery, recoveryHash: rec.recoveryHash, oldRecoveryHash: again ? rec.oldRecoveryHash : '', ...(woke ? { woke } : {}) };
+    return { token, memberId: member.id, recovery: rec.recovery, recoveryHash: rec.recoveryHash, drop, gone, oldInvite, invite: meta.invite, ...(woke ? { woke: { ...woke, invite: meta.invite } } : {}) };
   }
   // Owner-only changes. Returns what the Worker needs to update its lookups.
   async admin(token, action, target, value) {
@@ -1064,6 +1255,7 @@ export class Farm extends DurableObject {
       await this.putMembers(list);
       // The old owner's recovery code stops working; the new owner gets their own at their next sync
       const rec = await this.newRecovery(meta);
+      if (meta.keepRecovery) { out.dropRecovery = meta.keepRecovery; delete meta.keepRecovery; }
       if (!t.acct) meta.pendingRecovery = { member: target, code: rec.recovery };   // someone signed in does not need a code
       else delete meta.pendingRecovery;
       delete meta.usedRecovery;
@@ -1076,7 +1268,13 @@ export class Farm extends DurableObject {
     } else if (action === 'newRecovery') {
       const rec = await this.newRecovery(meta);
       delete meta.pendingRecovery; delete meta.usedRecovery;
-      out.recovery = rec.recovery; out.oldRecoveryHash = rec.oldRecoveryHash; out.recoveryHash = rec.recoveryHash;
+      out.recovery = rec.recovery; out.recoveryHash = rec.recoveryHash; out.oldRecoveryHash = rec.oldRecoveryHash;
+      // The code the owner has written down keeps working until the phone says the new one arrived ('gotRecovery')
+      if (value === 'keep') {
+        if (!meta.keepRecovery) { meta.keepRecovery = rec.oldRecoveryHash; out.oldRecoveryHash = ''; }      // (else the one in between never arrived: it is dropped)
+      } else if (meta.keepRecovery) { out.dropRecovery = meta.keepRecovery; delete meta.keepRecovery; }
+    } else if (action === 'gotRecovery') {
+      if (meta.keepRecovery) { out.dropRecovery = meta.keepRecovery; delete meta.keepRecovery; }
     } else if (action === 'rename') {
       meta.name = cleanName(value, 60) || meta.name;
     } else if (action === 'delete') {
@@ -1092,6 +1290,9 @@ export class Farm extends DurableObject {
     if (!me) return { error: 'not member' };
     // No more than 20 messages in any 60 seconds from one person
     this.chatRate = this.chatRate || {};
+    const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
+    const already = await this.ctx.storage.get('cid:' + id);
+    if (already) return { msg: already };                    // sent twice (no signal the first time): keep one, notify once, and it does not count
     const nowMs = Date.now(), sent = (this.chatRate[me.id] || []).filter((t) => nowMs - t < 60000);
     if (sent.length >= 20) { this.chatRate[me.id] = sent; return { error: 'slow down' }; }
     sent.push(nowMs);
@@ -1099,9 +1300,7 @@ export class Farm extends DurableObject {
     let body = (typeof text === 'string' ? text : '').replace(/\r/g, '').trim().slice(0, 1000);
     if (/[\ud800-\udbff]$/.test(body)) body = body.slice(0, -1);        // never cut an emoji in half
     if (!body) return { error: 'empty' };
-    const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
-    const already = await this.ctx.storage.get('cid:' + id);
-    if (already) return { msg: already };                    // sent twice (no signal the first time): keep one, notify once
+    const clean = starWords(body), starred = clean !== body;             // before it is kept, sent or shown in an alert
     // Each message gets a number higher than every message before it, so a phone asking for
     // "everything after number N" never skips one (two messages in the same millisecond, a clock step back).
     if (this.chatSeq === undefined) {
@@ -1112,7 +1311,7 @@ export class Farm extends DurableObject {
     const seq = Math.max(this.chatSeq + 1, Date.now());
     this.chatSeq = seq;
     await this.ctx.storage.put('chatSeq', seq);
-    const msg = { id, at: Date.now(), seq, by: me.name, byId: me.id, text: body };
+    const msg = { id, at: Date.now(), seq, by: me.name, byId: me.id, text: clean };
     const k = 'c:' + pad15(seq) + ':' + id;
     await this.ctx.storage.put(k, msg);
     await this.ctx.storage.put('cid:' + id, msg);
@@ -1123,7 +1322,16 @@ export class Farm extends DurableObject {
         await this.ctx.storage.delete('cid:' + m.id);
       }
     }
-    return { msg, fresh: true };
+    return { msg, fresh: true, starred };
+  }
+  // Someone reported a message: what support needs to know about it
+  async chatReport(token, id) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const m = /^[a-z0-9]{4,40}$/i.test(String(id || '')) ? await this.ctx.storage.get('cid:' + id) : null;
+    if (!m) return { error: 'no message' };
+    const meta = await this.meta();
+    return { report: { farm: meta.name, farmId: meta.farmId || '', by: m.by, byId: m.byId, at: m.at, text: m.text, from: me.name, fromId: me.id } };
   }
   async chatSince(token, since) {
     const me = await this.auth(token);
@@ -1196,10 +1404,11 @@ export class Farm extends DurableObject {
       if (r === 'future') { refused.future++; continue; }
       if (!r) { refused.bad++; continue; }
       const prev = byId.get(r.id);
-      if (!prev || isNewer(r, prev)) byId.set(r.id, r);
+      byId.set(r.id, prev ? mergeRec(prev, r) : r);
     }
     if (!byId.size) return { taken: 0, refused, newJobs };
     const have = await this.getMany([...byId.keys()].map((id) => 'r:' + id));
+    for (const [id, r] of byId) { const old = have.get('r:' + id); if (old) byId.set(id, mergeRec(pub(old), r)); }     // both people's shots count
     // Free plan (when limits are on): records for more than 3 sows are not taken
     const limitSows = enforce && planOf(meta) === 'free';
     const fits = limitSows ? await this.sowRoom([...byId.values()].filter((r) => { const old = have.get('r:' + r.id); return !old || isNewer(r, old); })) : null;
@@ -1251,7 +1460,10 @@ export class Farm extends DurableObject {
       return { all, gone };
     };
     const now = new Map();
-    await this.eachRecord((r) => { const v = line(r); if (v) now.set(r.id, v); });
+    const gone0 = new Set();
+    await this.eachRecord((r) => { const v = line(r); if (v) now.set(r.id, v); else if (r.deleted) gone0.add(r.id); });
+    // A record the farm had before (Undo, a backup) may always come back
+    changes.forEach((r) => { if (gone0.has(r.id)) { const v = line(r); if (v) now.set(r.id, v); } });
     const before = count(now).all.size, ok = new Set();
     const put = (m, r) => { const v = line(r); if (v) m.set(r.id, v); else m.delete(r.id); };
     // First what makes room or adds no sow: deletes, sows that left, records the farm already has
@@ -1381,7 +1593,7 @@ export class Farm extends DurableObject {
   // Who this token belongs to (for tying a phone's notifications to its farm)
   async whoAmI(token) {
     const me = await this.auth(token);
-    return me ? { memberId: me.id } : { error: 'not member' };
+    return me ? { memberId: me.id, key: await hash('tok:' + token) } : { error: 'not member' };
   }
   // Reminders for each member, worked out by a phone on the farm with that member's own settings.
   // lists: { memberId: [{ date, title, body, open }] }. Returns the dates for each member.
@@ -1394,18 +1606,19 @@ export class Farm extends DurableObject {
       const items = Array.isArray(lists && lists[id]) ? lists[id] : null;
       if (!items) continue;
       const clean = items.filter((x) => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.date))).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(0, 400).map((x) => ({
-        date: String(x.date), title: String(x.title || '').slice(0, 200), body: String(x.body || '').slice(0, 400), open: x.open === 'report' ? 'report' : undefined
+        date: String(x.date), title: String(x.title || '').slice(0, 200), body: String(x.body || '').slice(0, 400), open: x.open === 'report' ? 'report' : undefined, c: remCode(x.uid || x.title || '')
       }));
+      // first: when each reminder first showed up, so an iPhone that is closed can be told about just the new ones
+      const had = new Map((((await this.ctx.storage.get('rem:' + id)) || {}).items || []).map((x) => [x.date + '|' + x.c, x.first || 1]));
+      clean.forEach((x) => { x.first = had.get(x.date + '|' + x.c) || Date.now(); });
       await this.ctx.storage.put('rem:' + id, { at: Date.now(), items: clean });
       dates[id] = [...new Set(clean.map((x) => x.date))].sort().slice(0, MAX_DATES);
-      // One notification per day, in words, for iPhones that do not have that day yet
+      // The words for each day, for iPhones that do not have them yet
       const day = {};
       clean.forEach((x) => { (day[x.date] = day[x.date] || []).push(x); });
       words[id] = {};
       dates[id].slice(0, 130).forEach((d) => {
-        const l = day[d];
-        words[id][d] = l.length === 1 ? { title: l[0].title.slice(0, 100), body: l[0].body.slice(0, 200), open: l[0].open || '' }
-          : { title: l.length + ' reminders today', body: l.slice(0, 8).map((x) => x.title.slice(0, 60)).join('\n'), open: l.some((x) => x.open === 'report') ? 'report' : '' };
+        words[id][d] = day[d].slice(0, 40).map((x) => ({ title: x.title.slice(0, 100), body: x.body.slice(0, 200), open: x.open || '', c: x.c, first: x.first }));
       });
     }
     return { dates, words };
@@ -1444,7 +1657,7 @@ export class Farm extends DurableObject {
     // Nothing on the farm yet (or nothing has arrived yet today): no empty backup; try again on a later sync
     if (!count) return;
     await flush();
-    await this.ctx.storage.put('bkday:' + day, { count, parts });
+    await this.ctx.storage.put('bkday:' + day, { count, parts, at: Date.now() });
     meta.backupDay = day;
     await this.ctx.storage.put('meta', meta);
     await this.schedule(Date.now() + 5000);        // the second copy is made right after, without slowing this sync
@@ -1462,22 +1675,26 @@ export class Farm extends DurableObject {
     if (!me) return { error: 'not member' };
     if (me.role !== 'owner') return { error: 'owner only' };
     const list = await this.ctx.storage.list({ prefix: 'bkday:' });
-    const days = new Map([...list.entries()].map(([k, v]) => [k.slice(6), v.count]));
+    const days = new Map([...list.entries()].map(([k, v]) => [k.slice(6), [v.count, v.at || 0]]));
     // Days that are only in the second copy count too
-    try { for (const d of await this.vault((await this.meta()).farmId).days()) if (!days.has(d.date)) days.set(d.date, d.count); } catch (e) {}
-    return { days: [...days].map(([date, count]) => ({ date, count })).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, BACKUP_DAYS) };
+    try { for (const d of await this.vault((await this.meta()).farmId).days()) if (!days.has(d.date)) days.set(d.date, [d.count, 0]); } catch (e) {}
+    return { days: [...days].map(([date, [count, at]]) => ({ date, count, at })).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, BACKUP_DAYS) };
   }
-  async backupGet(token, day) {
+  // from: the stored piece to start at (the app asks again with `next` until there is none), or null for the whole day at once
+  async backupGet(token, day, from) {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
     if (me.role !== 'owner') return { error: 'owner only' };
     const info = await this.ctx.storage.get('bkday:' + day);
+    if (from !== null) return this.backupPart(day, info, from);
+    if (info && info.count > WHOLE_BACKUP) return { error: 'too big' };
     let records = [], whole = !!info;
     for (let i = 0; info && i < info.parts; i++) { const p = await this.ctx.storage.get('bk:' + day + ':' + i); if (p) records = records.concat(p); else whole = false; }
     if (whole) return { records };
     // Missing or damaged here: read the second copy
     try {
       const v = this.vault((await this.meta()).farmId), d = (await v.days()).find((x) => x.date === day);
+      if (d && d.count > WHOLE_BACKUP) return { error: 'too big' };
       if (d) {
         records = [];
         for (let i = 0; i < d.parts; i += VAULT_BATCH) (await v.read(day, i)).forEach((p) => { records = records.concat(p); });
@@ -1485,6 +1702,22 @@ export class Farm extends DurableObject {
       }
     } catch (e) {}
     return info ? { records } : { error: 'no backup' };
+  }
+  async backupPart(day, info, from) {
+    let v = null, d = info;
+    if (!d) {
+      try { v = this.vault((await this.meta()).farmId); d = (await v.days()).find((x) => x.date === day); } catch (e) {}
+      if (!d) return { error: 'no backup' };
+    }
+    let records = [], bytes = 0, i = from;
+    while (i < d.parts && records.length < PAGE_RECORDS && bytes < PAGE_BYTES) {
+      let p = info ? await this.ctx.storage.get('bk:' + day + ':' + i) : null;
+      // Missing here: the second copy has the same pieces
+      if (!p) { try { v = v || this.vault((await this.meta()).farmId); p = (await v.read(day, i, 1))[0]; } catch (e) {} }
+      if (p) { records = records.concat(p); bytes += JSON.stringify(p).length; }
+      i++;
+    }
+    return i < d.parts ? { records, next: i, parts: d.parts } : { records };
   }
   // Before farm accounts: create an empty shared space for a share code
   async create() {
@@ -1524,6 +1757,13 @@ const ipOf = (request) => ipKey(request.headers.get('CF-Connecting-IP'));
 const trySlot = () => Math.floor(Date.now() / 600000);
 function tooMany(request) { return countTry(tries, ipOf(request), trySlot(), 19, false); }
 function noteTry(request) { countTry(tries, ipOf(request), trySlot(), 19, true); }
+// The reminders an iPhone says it has set: { day: [codes] }
+function remIds(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const out = {};
+  for (const d of Object.keys(v).slice(0, 130)) if (isISO(d) && Array.isArray(v[d])) out[d] = v[d].filter((x) => typeof x === 'string' && /^[a-z0-9]{1,8}$/.test(x)).slice(0, 200);
+  return out;
+}
 function reply(request, data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...cors(request) } });
 }
@@ -1573,6 +1813,9 @@ export default {
             const tx = await verifyAppleJWS(d.signedTransactionInfo);
             let renewal = null;
             try { if (d.signedRenewalInfo) renewal = await verifyAppleJWS(d.signedRenewalInfo); } catch (e) {}
+            // A refund is remembered by itself, so the payment cannot be used again on another farm
+            const tid = String(tx.transactionId || '');
+            if (tid && tx.bundleId === BUNDLE_ID) { if (tx.revocationDate) await store.setIndex('off:' + tid, '1'); else if (note.notificationType === 'REFUND_REVERSED') await store.delIndex('off:' + tid); }
             const farmId = tx.originalTransactionId ? await payFarm(store, tx) : null;
             if (farmId && tx.bundleId === BUNDLE_ID && PLAN_PRODUCTS.includes(tx.productId)) {
               await env.FARM.get(env.FARM.idFromName('farm:' + farmId)).applyApple(tx, renewal);
@@ -1587,6 +1830,13 @@ export default {
         const acctOf = (id) => env.ACCOUNT.get(env.ACCOUNT.idFromName('acct:' + id));
         const loginOf = (key) => env.ACCOUNT.get(env.ACCOUNT.idFromName('login:' + key));
         const signedIn = async (id, name) => { const a = await acctOf(id).signIn(name); return { ok: true, session: id + '.' + a.token, name: a.name, email: a.email, isNew: a.isNew }; };
+        // Takes farm keys away from someone's phones (all but the one with this token when others is true), and their alerts with them
+        const cutPhones = async (farmId, who, token, others) => {
+          const left = await farmOf(farmId).letGo(who, token, others);
+          if (!left) return;
+          if (left.invite) { await store.delIndex('inv:' + left.oldInvite); await store.setIndex('inv:' + left.invite, farmId); }
+          await store.keepKeys(await hash('farm:' + farmId), left.memberId, left.keys, others);
+        };
         const auds = [BUNDLE_ID].concat(env.APPLE_WEB_ID ? [env.APPLE_WEB_ID] : []);
         if (what === 'signin') {
           if (tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
@@ -1626,17 +1876,18 @@ export default {
             if (!canMail(env)) return reply(request, { error: 'no mail' }, 503);
             noteTry(request);
             const code = await loginOf(mailKey).resetStart();
-            if (code) ctx.waitUntil(sendMail(env, email, 'Your Sow Tracker code', 'Your code to set a new password is ' + code.slice(0, 4) + '-' + code.slice(4) + '\n\nIt works for 30 minutes. If you did not ask for it, you can ignore this email.'));
+            if (code) ctx.waitUntil(sendMail(env, email, 'Your Farrowly code', 'Your code to set a new password is ' + code.slice(0, 4) + '-' + code.slice(4) + '\n\nIt works for 30 minutes. If you did not ask for it, you can ignore this email.'));
             return reply(request, { ok: true });
           }
           if (!goodKey(body.password)) return reply(request, { error: 'bad password' }, 400);
           const r = await loginOf(mailKey).resetUse(String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), body.password);
           if (r.error) { noteTry(request); return reply(request, { error: r.error }, 403); }
-          // Whoever knew the old password is signed out everywhere
-          const had = await acctOf(r.to).allFarms();
-          for (const farmId of had) await farmOf(farmId).letGo(r.to, '', true);
+          // Whoever knew the old password is signed out everywhere, and an Apple sign-in added before the address was proven is let go
+          for (const farmId of await acctOf(r.to).allFarms()) await cutPhones(farmId, r.to, '', true);
           await acctOf(r.to).signOut('', false, true);
-          return reply(request, await signedIn(r.to, ''));
+          const drop = await acctOf(r.to).proveEmail(mailKey);
+          for (const k of drop) await loginOf(k).wipe();
+          return reply(request, { ...(await signedIn(r.to, '')), appleOff: drop.length > 0 });
         }
         // Everything else comes from a phone that is signed in
         const [id, ses] = String(body.session || '').split('.');
@@ -1651,6 +1902,7 @@ export default {
             const r = await farmOf(f.farmId).claim(f.token, id);
             if (r.error) { if (r.error === 'taken') taken.push(f.farmId); continue; }
             if (r.gone) await store.clearFarm(await hash('farm:' + f.farmId), [r.gone]);
+            await store.keepKeys(await hash('farm:' + f.farmId), r.left.memberId, r.left.keys, false);
             linked.push({ farmId: f.farmId, memberId: r.memberId, role: r.role, name: r.name });
           }
           for (const farmId of body.only === true ? [] : me.farms) {      // only: just tie this phone's farms
@@ -1659,6 +1911,8 @@ export default {
             if (r.error === 'closed') continue;              // deleted, and may still be brought back by its owner
             if (r.error) { gone.push(farmId); continue; }
             if (r.woke) { await wakeFarm(store, farmOf(farmId), farmId, r.woke); delete r.woke; }
+            await store.keepKeys(await hash('farm:' + farmId), r.left.memberId, r.left.keys, false);
+            delete r.left;
             farms.push({ farmId, ...r });
           }
           await acct.change(linked.map((f) => f.farmId), gone);
@@ -1725,13 +1979,20 @@ export default {
           const p = await prove();
           if (p.error) return reply(request, { error: p.error }, 403);
           await loginOf(await hash('email:' + mine.email)).loginSet(body.next);
-          return reply(request, { ok: true, email: mine.email });
+          // Someone who knew the old password must not stay in: every other phone is signed out
+          // (an app version before 57 does not say which phone is asking, so there only the sessions end)
+          await acct.signOut(ses, true);
+          if (Array.isArray(body.have)) for (const farmId of new Set(me.farms.concat(have.map((f) => f.farmId)))) {
+            const mine = have.find((f) => f.farmId === farmId);
+            await cutPhones(farmId, id, mine ? mine.token : '', true);
+          }
+          return reply(request, { ok: true, email: mine.email, others: true });
         }
         if (what === 'signout' || what === 'others') {
           const others = what === 'others';
           for (const farmId of new Set(me.farms.concat(have.map((f) => f.farmId)))) {
             const mine = have.find((f) => f.farmId === farmId);
-            if (mine || others) await farmOf(farmId).letGo(id, mine ? mine.token : '', others);
+            if (mine || others) await cutPhones(farmId, id, mine ? mine.token : '', others);
           }
           await acct.signOut(ses, others);
           return reply(request, { ok: true });
@@ -1763,13 +2024,24 @@ export default {
         const name = cleanName(body.name, 40);
         if (['create', 'join', 'recover', 'upgrade'].includes(action) && tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
         if (action === 'create') {
+          // rid: made up by the phone for this one farm, so asking again after a lost answer does not make a second farm
+          const rid = typeof body.rid === 'string' && /^[a-z0-9]{20,40}$/i.test(body.rid) ? await hash('rid:' + body.rid) : '';
+          const before = rid ? await store.getIndex('mk:' + rid) : null;
+          if (before) {
+            const a = await farmOf(before).setupAgain(rid, body.farmName, name);
+            if (!a.error) {
+              await store.delIndex('rec:' + a.oldRecoveryHash); await store.setIndex('rec:' + a.recoveryHash, before);
+              return reply(request, { ok: true, farmId: before, invite: a.invite, recovery: a.recovery, token: a.token, memberId: a.memberId });
+            }
+          }
           const farmId = randomCode(12), invite = randomCode(8), recovery = randomCode(16);
           const rh = await hash('rec:' + recovery);
-          const out = await farmOf(farmId).setup(farmId, body.farmName, name, 'free', invite, rh);
+          const out = await farmOf(farmId).setup(farmId, body.farmName, name, 'free', invite, rh, before ? '' : rid);
           noteTry(request);
           if (out.error) return reply(request, out, 409);
           await store.setIndex('inv:' + invite, farmId);
           await store.setIndex('rec:' + rh, farmId);
+          if (rid && !before) await store.setIndex('mk:' + rid, farmId);
           await store.setIndex('tok:' + await farmAccountToken(farmId), farmId);   // so Apple's first notice finds this farm
           return reply(request, { ok: true, farmId, invite, recovery, ...out });
         }
@@ -1788,8 +2060,10 @@ export default {
           if (!farmId) { noteTry(request); return reply(request, { error: 'bad recovery' }, 404); }
           const out = await farmOf(farmId).recover(rh, name, farmId);
           if (out.error) { noteTry(request); return reply(request, out, 404); }
-          if (out.oldRecoveryHash) await store.delIndex('rec:' + out.oldRecoveryHash);
+          for (const h of out.drop) await store.delIndex('rec:' + h);
           await store.setIndex('rec:' + out.recoveryHash, farmId);
+          await store.delIndex('inv:' + out.oldInvite); await store.setIndex('inv:' + out.invite, farmId);
+          if (out.gone.length) await store.clearFarm(await hash('farm:' + farmId), out.gone);
           if (out.woke) await wakeFarm(store, farmOf(farmId), farmId, out.woke);
           return reply(request, { ok: true, farmId, token: out.token, memberId: out.memberId, recovery: out.recovery });
         }
@@ -1826,6 +2100,8 @@ export default {
           if (tx.bundleId !== BUNDLE_ID || !PLAN_PRODUCTS.includes(tx.productId)) return reply(request, { error: 'bad purchase' }, 400);
           const otid = String(tx.originalTransactionId || '');
           if (!otid) return reply(request, { error: 'bad purchase' }, 400);
+          if (tx.revocationDate) await store.setIndex('off:' + String(tx.transactionId || ''), '1');
+          else if (await store.getIndex('off:' + String(tx.transactionId || ''))) tx.revocationDate = Date.now();      // refunded since this record was made
           const mine = await farmAccountToken(farmId), tok = String(tx.appAccountToken || '').toLowerCase(), token = String(body.token || '');
           let from = await payFarm(store, tx);
           if (from === farmId || (!from && tok === mine)) from = '';
@@ -1862,6 +2138,7 @@ export default {
           if (out.error) return reply(request, out, 403);
           if (out.oldInvite) await store.delIndex('inv:' + out.oldInvite);
           if (out.invite && !out.deleted) await store.setIndex('inv:' + out.invite, farmId);
+          if (out.dropRecovery) await store.delIndex('rec:' + out.dropRecovery);
           if (out.recoveryHash && !out.deleted) {
             if (out.oldRecoveryHash) await store.delIndex('rec:' + out.oldRecoveryHash);
             await store.setIndex('rec:' + out.recoveryHash, farmId);
@@ -1887,7 +2164,7 @@ export default {
         }
         if (action === 'backup') {
           const day = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date)) ? String(body.date) : '';
-          const out = await farm.backupGet(String(body.token || ''), day);
+          const out = await farm.backupGet(String(body.token || ''), day, Number.isInteger(body.from) && body.from >= 0 ? body.from : null);
           return out.error ? reply(request, out, 404) : reply(request, { ok: true, ...out });
         }
         if (action === 'chat') {
@@ -1900,10 +2177,15 @@ export default {
             const from = typeof body.endpoint === 'string' ? body.endpoint : '';
             const members = await farm.memberIds();
             const short = out.msg.text.slice(0, 200).replace(/[\ud800-\udbff]$/, '');
-            await later(store.notifyFarm(fp, [{ text: short, by: out.msg.by }], from, 'chat', members));
+            await later(store.notifyFarm(fp, [{ text: short, by: out.msg.by, byId: out.msg.byId }], from, 'chat', members));
           }
           delete out.fresh;
           return reply(request, { ok: true, ...out });
+        }
+        if (action === 'report') {
+          const out = await farm.chatReport(String(body.token || ''), body.id);
+          if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
+          return reply(request, { ok: true, mailed: await store.addReport(out.report) });
         }
         if (action === 'leave') {
           const out = await farm.leave(String(body.token || ''));
@@ -1933,12 +2215,13 @@ export default {
         const farmCode = shareCode(body.farmId);
         if (farmCode && body.token) {
           const who = await env.FARM.get(env.FARM.idFromName('farm:' + farmCode)).whoAmI(String(body.token));
-          if (who.memberId) farmTag = { fp: await hash('farm:' + farmCode), member: who.memberId };
+          if (who.memberId) farmTag = { fp: await hash('farm:' + farmCode), member: who.memberId, key: who.key };
         }
         const ok = await store.saveSub(endpoint, dates, tz, hour, farmTag, body.jobs !== false, body.chat !== false, request.headers.get('CF-Connecting-IP'),
-          Array.isArray(body.have) ? [...new Set(body.have.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0, 130) : null);
+          Array.isArray(body.have) ? [...new Set(body.have.filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0, 130) : null,
+          { ids: remIds(body.ids), hide: (Array.isArray(body.hide) ? body.hide : []).filter((x) => typeof x === 'string' && /^[A-Z0-9]{4,20}$/i.test(x)).slice(0, 100), was: typeof body.was === 'string' && body.was.length < 2000 && validEndpoint(body.was) ? body.was : '' });
         if (ok === 'slow') return reply(request, { error: 'too many' }, 429);
-        return ok ? reply(request, { ok: true, dates: dates.length, ...(!isApns(endpoint) && await store.needsNew(endpoint) ? { renew: true } : {}) }) : reply(request, { error: 'full' }, 429);
+        return ok ? reply(request, { ok: true, dates: dates.length, ...(await store.needsNew(endpoint) ? { renew: true } : {}) }) : reply(request, { error: 'full' }, 429);
       }
       if (url.pathname === '/test') {
         const status = await store.test(endpoint);

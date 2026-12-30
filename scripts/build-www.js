@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
 const out = path.join(root, 'www');
-const files = ['index.html', 'manifest.webmanifest', 'logo.jpg', 'app-icon-180.png', 'app-icon-512.png'];
+const files = ['index.html', 'manifest.webmanifest', 'logo.jpg', 'farrowly-icon-180.png', 'farrowly-icon-512.png'];
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out);
 for (const f of files) fs.copyFileSync(path.join(root, f), path.join(out, f));
