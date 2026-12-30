@@ -200,6 +200,9 @@ h2, h3 { overflow-wrap: anywhere; }
 .tabs.two { grid-template-columns: 1fr 1fr; }
 .tabs.two .tab { font-size: 18px; min-height: 60px; }
 .stages { display: flex; flex-direction: column; gap: 8px; }
+.stages.two { flex-direction: row; }
+.stages.two .stage { flex: 1 1 0; min-width: 0; padding: 0 8px; text-align: center; }
+#parts + input:not([hidden]) { margin-top: 8px; }
 .stage { min-height: var(--tap); border-radius: 14px; border: 2px solid var(--line); background: var(--surface); font-weight: 700; font-size: 19px; text-align: left; padding: 0 16px; }
 .stage.on, .chip.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .stages.missing .stage { border-color: var(--danger); }
@@ -456,6 +459,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .lnum { display: inline-block; min-width: 52px; max-width: 110px; padding: 8px 10px; border-radius: 10px; background: var(--ink); color: var(--bg); font-weight: 800; font-size: 20px; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .lnum.big { font-size: 30px; padding: 12px 16px; flex: none; }
 .dates b.plain { font-weight: 600; overflow-wrap: anywhere; }
+.dates div.tapline { padding: 0; }
+#hlRows .who small { display: block; }
+.tapline button { flex: 1; min-height: 60px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.tapline b { color: var(--soon); }
 .row.done { opacity: 0.86; }   /* still readable: the done date keeps 4.5:1 contrast */
 .due .colhead { margin: 0 0 -2px; }
 .colhead { margin: 0 0 -8px; padding: 0 16px; color: var(--muted); font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
@@ -516,6 +523,12 @@ body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 
 .field label { font-weight: 700; font-size: 16px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .field input.missing { border-color: var(--danger); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.didmean { margin-top: 10px; padding: 14px; border: 2px solid var(--go); border-radius: 18px; display: flex; flex-direction: column; gap: 8px; }
+.didmean p { margin: 0 0 2px; font-size: 17px; overflow-wrap: anywhere; }
+.didmean p b { display: block; font-size: 20px; }
+.didmean .btn { text-align: left; min-height: 60px; overflow-wrap: anywhere; }
+.didmean .btn small { display: block; font-weight: 500; font-size: 15px; color: var(--muted); }
+.didmean .btn.nope { text-align: center; min-height: 52px; }
 .chip {
   min-height: 48px; padding: 0 16px;
   border-radius: 24px; border: 2px solid var(--line);
@@ -849,9 +862,8 @@ window.readLogo = function () {
   <div class="empty" id="emptyHeat" hidden>
     <p>No heat records yet. Tap Add heat, or go to Home, tap the microphone and say:</p>
     <ul>
-      <li>&ldquo;Sow 118 showing heat signs today&rdquo;</li>
-      <li>&ldquo;Sow 118 first standing this morning&rdquo;</li>
-      <li>&ldquo;118 went out yesterday&rdquo;</li>
+      <li>&ldquo;Sow 118 is standing this morning&rdquo;</li>
+      <li>&ldquo;118 was standing last night&rdquo;</li>
     </ul>
   </div>
   <div class="due" id="farrowView" hidden>
@@ -1229,7 +1241,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 57</p>
+  <p class="version" id="version">Farrowly, Version 58</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1249,15 +1261,9 @@ window.readLogo = function () {
       <label for="fSow">Sow (number, name or ear notch)</label>
       <input type="text" id="fSow" autocorrect="off" spellcheck="false" maxlength="60" autocomplete="off" autocapitalize="words">
       <p class="hint newname" id="sowNewHint" hidden>New sow: not in your records yet. Check the name is right.</p>
+      <div class="didmean" id="sowGuess" role="group" aria-label="Did you mean one of these sows?" hidden></div>
     </div>
-    <div class="field" id="stageField">
-      <label id="stageLabel">Heat stage</label>
-      <div class="stages" id="stages" role="group" aria-labelledby="stageLabel">
-        <button type="button" class="stage" data-stage="signs"><span class="dot dot-signs"></span>Heat signs noticed</button>
-        <button type="button" class="stage" data-stage="standing"><span class="dot dot-standing"></span>First standing</button>
-        <button type="button" class="stage" data-stage="out"><span class="dot dot-out"></span>Went out</button>
-      </div>
-    </div>
+    <p class="hint" id="oldStage" hidden></p>
     <div class="field" id="boarField">
       <label for="fBoar">Boar</label>
       <input type="text" id="fBoar" autocorrect="off" spellcheck="false" maxlength="60" autocomplete="off" autocapitalize="words">
@@ -1278,14 +1284,13 @@ window.readLogo = function () {
       <p class="hint" id="dueHint"></p>
     </div>
     <div class="field" id="timeField">
-      <label for="fTime">Time (optional)</label>
-      <input type="time" id="fTime">
-      <div class="chips" id="partChips">
-        <button type="button" class="chip" data-part="morning">Morning</button>
-        <button type="button" class="chip" data-part="afternoon">Afternoon</button>
-        <button type="button" class="chip" data-part="evening">Evening</button>
-        <button type="button" class="chip" data-part="">No time</button>
+      <label id="partLabel">Morning or night?</label>
+      <div class="stages two" id="parts" role="group" aria-labelledby="partLabel">
+        <button type="button" class="stage" data-part="morning">Morning</button>
+        <button type="button" class="stage" data-part="afternoon" id="partNoon" hidden>Afternoon</button>
+        <button type="button" class="stage" data-part="evening">Night</button>
       </div>
+      <input type="time" id="fTime" aria-label="Exact time" hidden>
     </div>
     <div class="actions">
       <button type="submit" class="btn go save" id="saveBtn">Save</button>
@@ -1333,10 +1338,6 @@ window.readLogo = function () {
     </div>
     <div class="tools-group" id="herdSow" hidden>
       <div class="dates" id="hsStats"></div>
-      <h3>Money made</h3>
-      <p class="moneytotal" id="hsMoney"></p>
-      <ul class="list" id="hsSales"></ul>
-      <button type="button" class="btn go wide" id="hsAddSale">Add money made</button>
       <h3>Details</h3>
       <div class="field">
         <label for="hsStatus">Status</label>
@@ -1365,6 +1366,12 @@ window.readLogo = function () {
       <button type="button" class="btn wide" id="hsHistory">See her breeding history</button>
       <button type="button" class="btn danger wide" id="hsDelete" hidden>Remove from the herd list</button>
     </div>
+    <div class="tools-group" id="herdLitters" hidden>
+      <p class="hint" id="hlSummary"></p>
+      <ul class="list" id="hlRows"></ul>
+      <button type="button" class="linkbtn" id="hlOther" aria-expanded="false" hidden></button>
+      <ul class="list" id="hlOld" hidden></ul>
+    </div>
     <div class="tools-group" id="herdReport" hidden>
       <div class="field">
         <label for="hrPeriod">Report for</label>
@@ -1378,30 +1385,6 @@ window.readLogo = function () {
       <div id="hrBody" class="tools-group"></div>
     </div>
   </div>
-</div>
-
-<div class="sheet" id="saleSheet" hidden>
-  <form id="saleForm" novalidate>
-    <h2 id="saleTitle">Money made</h2>
-    <p class="heard" id="saleSow"></p>
-    <div class="field">
-      <label for="saleAmount">Amount ($)</label>
-      <input type="text" id="saleAmount" inputmode="decimal" autocomplete="off" placeholder="0.00">
-    </div>
-    <div class="field">
-      <label for="saleNote">What for</label>
-      <input type="text" id="saleNote" autocomplete="off" autocapitalize="sentences" maxlength="120" placeholder="For example: 3 barrows sold at county show">
-    </div>
-    <div class="field">
-      <label for="saleDate">Date</label>
-      <input type="date" min="1950-01-01" max="2100-12-31" id="saleDate">
-    </div>
-    <div class="actions">
-      <button type="submit" class="btn go save" id="saleSave">Save</button>
-      <button type="button" class="btn" id="saleCancel">Cancel</button>
-      <button type="button" class="btn danger" id="saleDelete" hidden>Delete this entry</button>
-    </div>
-  </form>
 </div>
 
 <div class="sheet" id="sowNewSheet" hidden>
@@ -1700,9 +1683,37 @@ window.readLogo = function () {
       <p><b id="lvPed"></b>Litter</p>
     </div>
     <div class="dates" id="lvLines"></div>
+    <h3>Money made</h3>
+    <p class="moneytotal" id="lvMoney"></p>
+    <ul class="list" id="lvSales"></ul>
+    <button type="button" class="btn go wide" id="lvAddSale">Add money made</button>
     <div class="actions">
       <button type="button" class="btn go save" id="lvEdit">Edit litter</button>
       <button type="button" class="btn" id="lvDam">See the dam's history</button>
+    </div>
+  </form>
+</div>
+
+<div class="sheet" id="saleSheet" hidden>
+  <form id="saleForm" novalidate>
+    <h2 id="saleTitle">Money made</h2>
+    <p class="heard" id="saleSow"></p>
+    <div class="field">
+      <label for="saleAmount">Amount ($)</label>
+      <input type="text" id="saleAmount" inputmode="decimal" autocomplete="off" placeholder="0.00">
+    </div>
+    <div class="field">
+      <label for="saleNote">What for</label>
+      <input type="text" id="saleNote" autocomplete="off" autocapitalize="sentences" maxlength="120" placeholder="For example: 3 barrows sold at county show">
+    </div>
+    <div class="field">
+      <label for="saleDate">Date</label>
+      <input type="date" min="1950-01-01" max="2100-12-31" id="saleDate">
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn go save" id="saleSave">Save</button>
+      <button type="button" class="btn" id="saleCancel">Cancel</button>
+      <button type="button" class="btn danger" id="saleDelete" hidden>Delete this entry</button>
     </div>
   </form>
 </div>
@@ -2126,7 +2137,8 @@ window.readLogo = function () {
     return { time: time, part: part, rest: text, guess: guess && !!time };
   }
 
-  var STAGES = { signs: 'Heat signs noticed', standing: 'First standing', out: 'Went out' };
+  var STAGES = { signs: 'Heat signs noticed', standing: 'First standing', out: 'Went out' };      // the words in the spreadsheet, kept so older ones still load
+  function heatName(type) { return type === 'standing' ? 'Standing heat' : STAGES[type] || 'Heat'; }
   var PHRASES = [
     ['out', ['went out of heat', 'out of standing heat', 'out of heat', 'went out', 'gone out', 'is out', 'was out',
       'went off heat', 'went off', 'stopped standing', 'quit standing', 'done standing', 'no longer standing',
@@ -2338,24 +2350,24 @@ window.readLogo = function () {
         base.kind = 'heat'; base.type = hitType; base.sow = cleanSow(sow); base.weak = hitType === 'out' && WEAK.test(hit[0]);
         base.left = before ? after : '';
         var NOT = "(?:\\b(?:not|never|ain't|cannot|no)\\b|n't\\b)", gone = /\bany\s?more\b|\bno\s+longer\b/i.test(t);
-        if (unsure) base.warn = 'I am not sure that is about heat. Pick a stage only if it is.';
+        if (unsure) base.warn = 'I am not sure that is about heat.';
         else if (dueHeat) { base.type = ''; base.warn = 'That sounds like when she should come in, not a heat you saw. The app works those dates out by itself.'; }
         else if (new RegExp(NOT + '\\s+(?:\\w+\\s+){0,3}?(?:in\\s+(?:\\w+\\s+)?heat|heat|signs|standing|stand|stood|cycling|cycled|coming\\s+in|come\\s+in|came\\s+in|showing|showed)\\b', 'i').test(t)) {
           // "not in heat", "wouldn't stand": nothing to record, unless it is over ("not in heat anymore")
           if (gone) base.type = 'out';
           else {
             base.type = '';
-            base.warn = 'Sounds like she is not in heat yet. Pick a stage only if you want to save something.';
+            base.warn = 'Sounds like she is not in heat yet.';
           }
         } else if (new RegExp(NOT + '\\s+(?:\\w+\\s+){0,2}?(?:go|gone|went|goes|going)?\\s*out\\b', 'i').test(t)) {
           base.type = '';
-          base.warn = 'It sounds like she has not gone out. Pick a stage only if you want to save something.';
+          base.warn = 'It sounds like she has not gone out.';
         } else if (/\b(?:not|isn't|wasn't|no)\b[^,.]*\byet\b|\bstill\s+not\b/i.test(t)) {
           base.type = '';
-          base.warn = 'Sounds like she is not in heat yet. Pick a stage only if you want to save something.';
+          base.warn = 'Sounds like she is not in heat yet.';
         } else if (/\b(?:will|should|supposed\s+to|ought\s+to|going\s+to|gonna)\s+(?:be\s+|come\s+|start\s+)?(?:\w+\s+)?(?:in|into|standing|stand|cycl\w+|heat|out)\b/i.test(raw)) {
-          base.type = ''; base.warn = 'That sounds like something still to come. Pick a stage only if it has happened.';
-        } else if (/\b(?:might|maybe|may\s+be|possibly|probably|could\s+be|looks\s+like|think)\b/i.test(raw)) base.warn = 'You were not sure about her. Check the stage.';
+          base.type = ''; base.warn = 'That sounds like something still to come.';
+        } else if (/\b(?:might|maybe|may\s+be|possibly|probably|could\s+be|looks\s+like|think)\b/i.test(raw)) base.warn = 'You were not sure about her. Check before you save.';
         if (!base.type) base.left = '';
         // Another sow later on ("118 standing, 120 went out")
         if (before && /(?:^|[\s,])(?:sow\s+|gilt\s+)?\d{1,4}(?:-\d{1,3})?\b/.test(after) && findPhrase(after, PHRASES[0][1].concat(PHRASES[1][1], PHRASES[2][1]))) base.many = true;
@@ -2468,6 +2480,7 @@ window.readLogo = function () {
   // For VoiceOver: what is behind an open page cannot be reached, and the page says its own title
   Array.prototype.forEach.call(document.querySelectorAll('.sheet, .chatsheet'), function (sh) {
     var h = sh.querySelector('h1, h2');
+    if (sh.id === 'litterView') h = document.getElementById('lvPed');   // named by its pigs' parents, not by the Money made heading
     sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true');
     if (h) { if (!h.id) h.id = sh.id + 'Title_'; h.tabIndex = -1; sh.setAttribute('aria-labelledby', h.id); }
   });
@@ -2906,7 +2919,7 @@ window.readLogo = function () {
     if (/^(?:bred|bread|breed|brad)$/i.test(p.sow)) p.sow = '';
     // "The heat lamp is out": not a sow on file, no number, and only a word that can mean anything
     if (p.kind === 'heat' && p.weak && p.type && !/\d/.test(p.sow) && !knownSow(p.sow)) {
-      p.type = ''; warn.push('I do not know a sow called “' + (p.sow || 'that') + '”. Pick a stage only if this is about heat.');
+      p.type = ''; warn.push('I do not know a sow called “' + (p.sow || 'that') + '”.');
     }
     if (/^(?:sows?\s+|gilts?\s+)?[\w-]+(?:\s*(?:,|&|\b(?:and|through|thru|plus)\b)\s*(?:sows?\s+|gilts?\s+)?[\w-]+)+$/i.test(p.sow) && /\d/.test(p.sow) && /,|&|\b(?:and|through|thru|plus)\b/i.test(p.sow)) p.many = true;
     if (/^\d{3,4}(?:\s+\d{1,4})+$|^\d{1,4}(?:\s+\d{1,4}){2,}$/.test(p.sow)) p.many = true;
@@ -2999,7 +3012,7 @@ window.readLogo = function () {
       var p = r.time.split(':'), h = +p[0];
       return (h % 12 || 12) + ':' + p[1] + (h < 12 ? ' AM' : ' PM');
     }
-    return r.part ? r.part.charAt(0).toUpperCase() + r.part.slice(1) : '';
+    return r.part === 'evening' ? 'Night' : r.part ? r.part.charAt(0).toUpperCase() + r.part.slice(1) : '';
   }
 
   // For the search boxes: "12 4" finds 12-4, and "sow 118" finds 118
@@ -3256,7 +3269,7 @@ window.readLogo = function () {
     var label = el('b');
     label.appendChild(el('span', 'dot dot-' + (isHeat(r) ? r.type : 'bred')));
     if (isHeat(r)) {
-      label.appendChild(document.createTextNode(STAGES[r.type] || 'Heat'));
+      label.appendChild(document.createTextNode(heatName(r.type)));
       who.appendChild(label);
       var tt = niceTime(r);
       if (tt) who.appendChild(el('small', '', tt));
@@ -3317,10 +3330,9 @@ window.readLogo = function () {
     if (!rows.length) { closeSow(); return; }
     $('sowTag').textContent = rows[0].sow;
     var breds = rows.filter(function (r) { return !isHeat(r); });
-    var heats = rows.length - breds.length;
     var sum = $('sowSummary');
     sum.textContent = '';
-    sum.appendChild(el('b', '', plural(breds.length, 'breeding') + ', ' + plural(heats, 'heat record')));
+    sum.appendChild(el('b', '', plural(breds.length, 'breeding')));
     sum.appendChild(document.createTextNode(breds.length
       ? 'Last bred ' + agoText(breds[0].date).toLowerCase() + ' to ' + breds[0].boar
       : 'Not bred yet'));
@@ -3346,8 +3358,9 @@ window.readLogo = function () {
     }
     var list = $('sowList');
     list.textContent = '';
-    rows.forEach(function (r) {
-      list.appendChild(makeRow(r, false, function () { openSheet(isHeat(r) ? 'heat' : 'breeding', r, null); }));
+    // Breedings only: her heats are on the Heat page
+    breds.forEach(function (r) {
+      list.appendChild(makeRow(r, false, function () { openSheet('breeding', r, null); }));
     });
   }
   $('backBtn').addEventListener('click', function () {
@@ -3360,7 +3373,7 @@ window.readLogo = function () {
   });
   $('sowHerdBtn').addEventListener('click', function () { if (currentSow != null) openHerdSow($('sowTag').textContent); });
   $('sowHeatBtn').addEventListener('click', function () {
-    openSheet('heat', { sow: $('sowTag').textContent, type: '', date: toISO(new Date()) }, null);
+    openSheet('heat', { sow: $('sowTag').textContent, type: 'standing', date: toISO(new Date()) }, null);
   });
 
   /* ---------- Litters: a numbered list with each litter's pedigree ---------- */
@@ -3426,7 +3439,8 @@ window.readLogo = function () {
   function openLitterView(l, archived) {
     viewing = l;
     $('lvEdit').hidden = !!archived;   // archived litters are view-only
-    $('lvBack').textContent = archived ? '\u2039 Back to archive' : '\u2039 All litters';
+    var fromHerd = !$('herdSheet').hidden;
+    $('lvBack').textContent = fromHerd ? '\u2039 Back to her litters' : archived ? '\u2039 Back to archive' : '\u2039 All litters';
     $('lvNum').textContent = l.num;
     $('lvPed').textContent = pedigree(l);
     var box = $('lvLines');
@@ -3457,10 +3471,18 @@ window.readLogo = function () {
       box.lastChild.appendChild(go);
     });
     line('Notes', l.notes);
-    $('lvDam').hidden = !!archived || !damSow(l);
+    drawLitterMoney();
+    $('lvDam').hidden = !!archived || fromHerd || !damSow(l);
     $('litterView').hidden = false;
     $('litterView').scrollTop = 0;
   }
+  function drawLitterMoney() {
+    var sold = litterSales(viewing), list = $('lvSales');
+    $('lvMoney').textContent = sold.length ? money(sumSales(sold)) : '$0';
+    list.textContent = '';
+    sold.forEach(function (x) { list.appendChild(saleRow(x)); });
+  }
+  $('lvAddSale').addEventListener('click', function () { if (viewing) openSale(null, viewing); });
   function closeLitterView() { $('litterView').hidden = true; viewing = null; }
   $('lvBack').addEventListener('click', closeLitterView);
   var litterBack = null;   // the litter page to go back to after Edit litter
@@ -3536,6 +3558,8 @@ window.readLogo = function () {
     l.date = $('lDate').value || '';
     l.notes = trimmed($('lNotes').value).slice(0, 300);
     l.updated = tick();
+    // The dam was changed: money made from this litter follows it to the right sow
+    data.sales.forEach(function (x) { if (x.litter === l.id && key(x.sow) !== key(litterSow(l))) { x.sow = litterSow(l); x.updated = tick(); } });
     var ok = save();
     closeLitter();
     render();
@@ -4544,9 +4568,10 @@ window.readLogo = function () {
     $('herdList').hidden = v !== 'list';
     $('herdSow').hidden = v !== 'sow';
     $('herdReport').hidden = v !== 'report';
+    $('herdLitters').hidden = v !== 'litters';
     $('herdBack').hidden = v === 'list';
     $('herdSheet').scrollTop = 0;
-    glide($(v === 'list' ? 'herdList' : v === 'sow' ? 'herdSow' : 'herdReport'), v === 'list' ? 'back' : 'side');
+    glide($(v === 'list' ? 'herdList' : v === 'sow' ? 'herdSow' : v === 'litters' ? 'herdLitters' : 'herdReport'), v === 'list' ? 'back' : 'side');
   }
   function openHerd() {
     closeDrawer();
@@ -4560,7 +4585,9 @@ window.readLogo = function () {
   function hsLeave() { var a = document.activeElement; if (a && a.blur && $('herdSheet').contains(a)) a.blur(); }
   function closeHerd() { hsLeave(); $('herdSheet').hidden = true; herdSowName = null; herdFromMenu = false; }
   $('herdClose').addEventListener('click', function () { var back = herdFromMenu; closeHerd(); if (back) openDrawer(); });
-  $('herdBack').addEventListener('click', function () { hsLeave(); renderHerdList(); showHerdView('list'); fitLines(); });
+  $('herdBack').addEventListener('click', function () {
+    if (herdView === 'litters') { renderHerdSow(false); showHerdView('sow'); return; }      // back to her page
+    hsLeave(); renderHerdList(); showHerdView('list'); fitLines(); });
   var herdSearchTimer;
   $('herdSearch').addEventListener('input', function () { clearTimeout(herdSearchTimer); herdSearchTimer = setTimeout(renderHerdList, 200); });
 
@@ -4607,7 +4634,16 @@ window.readLogo = function () {
       box.appendChild(d);
     }
     line('Last litter', s.lastLitter ? niceDate(s.lastLitter) + ' (' + monthsAgo(s.lastLitter) + ')' : 'None yet');
-    line('Litters', String(s.litters));
+    var loose = s.sales.some(function (x) { return !x.litter; });
+    if (!s.litters && !loose) line('Litters', 'None yet');
+    else {
+      var tl = el('div', 'tapline'), tb = el('button');
+      tb.type = 'button';
+      tb.appendChild(el('span', '', 'Litters'));
+      tb.appendChild(el('b', '', (!s.litters ? 'None yet' : 'See ' + (s.litters === 1 ? 'her litter' : 'all ' + s.litters)) + ' \u203a'));
+      tb.addEventListener('click', function () { hsLeave(); showOldMoney(false); renderHerdLitters(); showHerdView('litters'); });
+      tl.appendChild(tb); box.appendChild(tl);
+    }
     line('Times bred', String(s.timesBred) + (s.lastBred ? ', last ' + shortDate(s.lastBred) : ''));
     line('Pigs born', s.pigsBorn ? s.pigsBorn + (s.avgLitter ? ' (average ' + s.avgLitter + ' a litter)' : '') : 'Not entered');
     line('Pigs weaned', s.pigsWeaned ? String(s.pigsWeaned) : 'Not entered');
@@ -4615,26 +4651,7 @@ window.readLogo = function () {
       var mo = Math.max(0, monthsBetween(s.profile.born, toISO(new Date())));
       line('Age', mo >= 12 ? plural(Math.floor(mo / 12), 'year') + (mo % 12 ? ', ' + plural(mo % 12, 'month') : '') : plural(mo, 'month'));
     }
-    var mbox = $('hsMoney');
-    mbox.textContent = money(s.money);
-    mbox.appendChild(el('small', '', s.sales.length ? 'from ' + plural(s.sales.length, 'entry').replace('entrys', 'entries') : 'Nothing entered yet'));
-    var list = $('hsSales');
-    list.textContent = '';
-    s.sales.forEach(function (x) {
-      var li = el('li');
-      var b = el('button', 'row plain');
-      b.type = 'button';
-      var who = el('span', 'who');
-      who.appendChild(el('b', '', money(x.amount)));
-      if (x.note) who.appendChild(el('small', '', x.note));
-      b.appendChild(who);
-      var when = el('span', 'when');
-      when.appendChild(el('b', '', shortDate(x.date)));
-      b.appendChild(when);
-      b.addEventListener('click', function () { openSale(x); });
-      li.appendChild(b);
-      list.appendChild(li);
-    });
+    line('Money made', s.sales.length ? money(s.money) : 'None yet');
     if (fillInputs) {
       var p = s.profile || {};
       $('hsName').value = s.name; disarmRename();
@@ -4655,6 +4672,61 @@ window.readLogo = function () {
     var hasRecords = s.timesBred || s.litters || s.sales.length || data.svaccs.some(function (v) { return key(v.sow) === key(s.name); }) || allHeatsEver().some(function (r) { return key(r.sow) === key(s.name); });
     $('hsDelete').hidden = !s.profile || !!hasRecords;
     $('hsHistory').hidden = !everything().some(function (r) { return key(r.sow) === key(s.name); });
+  }
+  // One line of money. withLitter: say which litter it came from
+  function saleRow(x, withLitter) {
+    var li = el('li'), b = el('button', 'row plain'), who = el('span', 'who'), when = el('span', 'when');
+    b.type = 'button';
+    who.appendChild(el('b', '', money(x.amount)));
+    var from = withLitter && x.litter ? litterById(x.litter) : null, more = [from ? 'Litter ' + from.num : '', x.note || ''].filter(Boolean).join(', ');
+    if (more) who.appendChild(el('small', '', more));
+    b.appendChild(who);
+    when.appendChild(el('b', '', shortDate(x.date)));
+    b.appendChild(when);
+    b.addEventListener('click', function () { openSale(x); });
+    li.appendChild(b);
+    return li;
+  }
+  function litterById(id) { return allLittersEver().filter(function (l) { return l.id === id; })[0] || null; }
+  function litterSales(l) { return data.sales.filter(function (x) { return x.litter === l.id; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
+  function sumSales(list) { return Math.round(list.reduce(function (t, x) { return t + (Number(x.amount) || 0); }, 0) * 100) / 100; }
+  // The sow a litter's money goes to: the sow on file for its dam
+  function litterSow(l) { return ownerOf(l.dam, sowNames()) || l.dam; }
+  function pigsIn(l) {
+    var m = l.males !== '' && l.males != null, f = l.females !== '' && l.females != null;
+    if (!m && !f) return 'Pigs not entered';
+    return plural((Number(l.males) || 0) + (Number(l.females) || 0), 'pig') + ' (' + [m ? plural(Number(l.males), 'male') : '', f ? plural(Number(l.females), 'female') : ''].filter(Boolean).join(', ') + ')';
+  }
+  function showOldMoney(on) { $('hlOld').hidden = !on; $('hlOther').setAttribute('aria-expanded', on); }
+  $('hlOther').addEventListener('click', function () { showOldMoney($('hlOld').hidden); });
+  // Every litter of one sow, newest first
+  function renderHerdLitters() {
+    var s = sowStats(herdSowName), rows = $('hlRows'), shown = [];
+    var mine = (littersBySow()[key(herdSowName)] || []).slice().sort(function (a, b) { return (a.date || '') < (b.date || '') ? 1 : (a.date || '') > (b.date || '') ? -1 : byNumber.compare(String(b.num), String(a.num)); });
+    $('herdTitle').textContent = s.name;
+    rows.textContent = '';
+    mine.forEach(function (l) {
+      var sold = litterSales(l), li = el('li'), b = el('button', 'row plain'), who = el('span', 'who'), when = el('span', 'when');
+      shown = shown.concat(sold);
+      b.type = 'button';
+      who.appendChild(el('b', '', l.date ? niceDate(l.date) : 'No farrowing date'));
+      who.appendChild(el('small', '', 'Litter ' + l.num + ', bred to ' + l.sire));
+      who.appendChild(el('small', '', pigsIn(l)));
+      b.appendChild(who);
+      when.appendChild(el('b', '', sold.length ? money(sumSales(sold)) : ''));
+      b.appendChild(when);
+      b.addEventListener('click', function () { openLitterView(l, data.archived.indexOf(l) >= 0); });
+      li.appendChild(b);
+      rows.appendChild(li);
+    });
+    $('hlSummary').textContent = plural(mine.length, 'litter') + (s.pigsBorn ? ', ' + plural(s.pigsBorn, 'pig') : '') + (shown.length ? ', ' + money(sumSales(shown)) : '') + (mine.length ? '. Tap a litter to open it or add money.' : '');
+    var rest = s.sales.filter(function (x) { return shown.indexOf(x) < 0; });
+    $('hlOther').hidden = !rest.length;
+    // Money from before litters had their own: out of the way behind one line, so it can still be fixed or deleted
+    $('hlOther').textContent = rest.length ? money(sumSales(rest)) + ' is not from a litter' : '';
+    if (!rest.length) showOldMoney(false);
+    $('hlOld').textContent = '';
+    rest.forEach(function (x) { $('hlOld').appendChild(saleRow(x, true)); });
   }
   // Details save as soon as they are changed
   function profileFor(name) {
@@ -4787,10 +4859,18 @@ window.readLogo = function () {
   // Money made: one entry per sale or payment
   var editingSale = null, saleArmed = false, saleTimer;
   function disarmSale() { saleArmed = false; clearTimeout(saleTimer); $('saleDelete').classList.remove('armed'); $('saleDelete').textContent = 'Delete this entry'; }
-  function openSale(x) {
+  var saleFor = null;      // the litter new money is for, when it was opened from a litter
+  // The pages behind the money form
+  function showMoney() {
+    if (viewing) drawLitterMoney();
+    if (!$('herdSheet').hidden && herdSowName) { if (herdView === 'litters') renderHerdLitters(); else if (herdView === 'sow') renderHerdSow(false); }
+  }
+  function openSale(x, l) {
     editingSale = x && x.id ? x : null;
+    saleFor = editingSale ? null : l || null;
+    var from = saleFor || (editingSale && editingSale.litter ? litterById(editingSale.litter) : null);
     $('saleTitle').textContent = editingSale ? 'Money made' : 'Add money made';
-    $('saleSow').textContent = 'Sow: ' + herdSowName;
+    $('saleSow').textContent = 'Sow: ' + (editingSale ? editingSale.sow : saleFor ? litterSow(saleFor) : herdSowName) + (from ? ', litter ' + from.num : '');
     $('saleAmount').value = editingSale ? String(editingSale.amount) : '';
     $('saleNote').value = editingSale ? editingSale.note || '' : '';
     $('saleDate').value = editingSale ? editingSale.date : toISO(new Date());
@@ -4815,7 +4895,6 @@ window.readLogo = function () {
     }
     return /^-?\d*\.?\d+$|^-?\d+\.$/.test(t) ? parseFloat(t) : NaN;
   }
-  $('hsAddSale').addEventListener('click', function () { openSale(null); });
   $('saleCancel').addEventListener('click', function () { $('saleSheet').hidden = true; editingSale = null; });
   $('saleForm').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -4824,14 +4903,14 @@ window.readLogo = function () {
     $('saleAmount').classList.toggle('missing', !ok);
     if (!ok) { toast('Type the amount, like 450 or 1250.50'); return; }
     var x = editingSale;
-    if (!x) { x = { id: newId(), kind: 'sale', sow: herdSowName, created: Date.now() }; data.sales.push(x); }
+    if (!x) { x = { id: newId(), kind: 'sale', sow: saleFor ? litterSow(saleFor) : herdSowName, created: Date.now() }; if (saleFor) x.litter = saleFor.id; data.sales.push(x); }
     x.amount = Math.round(amount * 100) / 100;
     x.note = trimmed($('saleNote').value).slice(0, 120);
     x.date = $('saleDate').value || toISO(new Date());
     x.updated = tick();
     var saved = save();
-    $('saleSheet').hidden = true; editingSale = null;
-    renderHerdSow(false);
+    $('saleSheet').hidden = true; editingSale = null; saleFor = null;
+    showMoney();
     if (saved) { flashSaved(); toast('Saved ' + money(x.amount)); }
   });
   $('saleDelete').addEventListener('click', function () {
@@ -4844,7 +4923,7 @@ window.readLogo = function () {
     var id = editingSale.id, was = editingSale;
     data.sales = data.sales.filter(function (x) { return x.id !== id; });
     data.gone.push({ id: id, updated: tick() });
-    save(); $('saleSheet').hidden = true; editingSale = null; renderHerdSow(false); toastDeleted(was, 'Sale deleted');
+    save(); $('saleSheet').hidden = true; editingSale = null; showMoney(); toastDeleted(was, 'Sale deleted', showMoney);
   });
 
   // Herd report
@@ -5140,7 +5219,7 @@ window.readLogo = function () {
     $('choiceTag').textContent = r.sow;
     var w = $('choiceWhat');
     w.textContent = '';
-    w.appendChild(el('b', '', heat ? STAGES[r.type] : 'Bred to ' + r.boar));
+    w.appendChild(el('b', '', heat ? heatName(r.type) : 'Bred to ' + r.boar));
     w.appendChild(document.createTextNode(niceDate(r.date) + (heat && niceTime(r) ? ', ' + niceTime(r) : '')));
     $('choiceEdit').textContent = heat ? 'Edit heat record' : 'Edit breeding';
     $('choice').hidden = false;
@@ -5725,6 +5804,10 @@ window.readLogo = function () {
         else if (document.activeElement && /^hs(Notes|Breed|Born)$/.test(document.activeElement.id)) { /* being typed in: saveDetail says what happened */ }
         else { renderHerdList(); showHerdView('list'); fitLines(); }
       }
+      else if (herdView === 'litters' && herdSowName) {
+        if (herdNames().some(function (n) { return key(n) === key(herdSowName); })) renderHerdLitters();
+        else { renderHerdList(); showHerdView('list'); fitLines(); }      // renamed or removed on another phone
+      }
       else if (herdView === 'report') renderReport();
     }
     var near = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; });
@@ -5891,14 +5974,13 @@ window.readLogo = function () {
 
   /* ---------- Confirm / edit sheet (breedings and heat records) ---------- */
   var editing = null, sheetKind = 'breeding', stage = '', part = '';
+  // Heat is one thing now: the day she stands. An older "heat signs" or "went out" record keeps what it was when it is edited.
   function setStage(v) {
-    stage = v;
-    Array.prototype.forEach.call(document.querySelectorAll('.stage'), function (b) {
-      b.classList.toggle('on', b.getAttribute('data-stage') === v);
-      b.setAttribute('aria-pressed', b.getAttribute('data-stage') === v);
-    });
-    if (v) $('stages').classList.remove('missing');
+    stage = v || 'standing';
+    $('oldStage').hidden = sheetKind !== 'heat' || stage === 'standing';
+    $('oldStage').textContent = 'An older record, saved as “' + heatName(stage) + '”.';
   }
+  var partAsked = false;          // Save was tapped once with no morning or night picked
   function setPart(v) {
     part = v;
     Array.prototype.forEach.call(document.querySelectorAll('[data-part]'), function (b) {
@@ -5907,11 +5989,8 @@ window.readLogo = function () {
       b.setAttribute('aria-pressed', p !== '' && p === v);
     });
   }
-  Array.prototype.forEach.call(document.querySelectorAll('.stage'), function (b) {
-    b.addEventListener('click', function () { setStage(b.getAttribute('data-stage')); });
-  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-part]'), function (b) {
-    b.addEventListener('click', function () { $('fTime').value = ''; setPart(b.getAttribute('data-part')); });
+    b.addEventListener('click', function () { var v = b.getAttribute('data-part'); $('fTime').value = ''; $('parts').classList.remove('missing'); setPart(v === part ? '' : v); });      // a second tap takes it off again
   });
   $('fTime').addEventListener('input', function () { if ($('fTime').value) setPart(''); });
 
@@ -5933,13 +6012,14 @@ window.readLogo = function () {
     $('fTime').value = record && record.time ? record.time : '';
     setPart(record && !record.time && record.part ? record.part : '');
     setStage(record && record.type ? record.type : '');
-    $('stages').classList.remove('missing');
     $('fSow').classList.remove('missing');
     $('fBoar').classList.remove('missing');
     $('boarField').hidden = heat;
-    $('stageField').hidden = !heat;
     $('timeField').hidden = !heat;
-    $('dateLabel').textContent = heat ? 'Date' : 'Date bred';
+    $('parts').classList.remove('missing'); partAsked = false;
+    $('partNoon').hidden = !(record && record.part === 'afternoon');      // only when it was said or saved
+    $('fTime').hidden = !(record && record.time);
+    $('dateLabel').textContent = heat ? 'Date she was standing' : 'Date bred';
     $('dueField').hidden = heat;
     syncDue('bred');
     $('deleteBtn').hidden = !editing;
@@ -5956,14 +6036,129 @@ window.readLogo = function () {
     var any = data.breedings.length + data.heats.length + data.archived.length + data.sows.length + data.litters.length > 0;
     $('sowNewHint').hidden = !(heardText && any && record && record.sow && !knownSow(record.sow));
     $('boarNewHint').hidden = !(heardText && !heat && any && record && record.boar && !knownBoar(record.boar));
+    askedName = ''; fromSentence = !!heardText && !heat;
+    drawGuess();
     $('sheet').hidden = false;
     $('sheet').scrollTop = 0;
+  }
+  // ---- "Did you mean": the closest names on file when a name is not an exact match. It only suggests; the person picks.
+  // A name in pieces: its words, its numbers (an ear notch like 35-2 stays whole), and how the words sound
+  function nameParts(s) {
+    var words = [], nums = [];
+    (String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/['’.]/g, '').match(/\d+(?:-\d+)*|[^\W\d_]+|[\u00c0-\uffff]+/g) || []).forEach(function (w) {
+      if (/^\d/.test(w)) nums.push(w);
+      else if (!/^(?:the|a|sow|sows|gilt|boar|litter|litters|number|no|from|out|of)$/.test(w)) words.push(w);
+    });
+    return { words: words, nums: nums, all: words.join(''), sound: words.map(soundOf).join('') };
+  }
+  function soundOf(w) {
+    return w.replace(/ph/g, 'f').replace(/ck|c(?![eiyh])|q/g, 'k').replace(/z/g, 's').replace(/(?:ie|ey|ee|ea|y|i)$/, 'i').replace(/(.)\1+/g, '$1').replace(/([^aeiou])e$/, '$1');
+  }
+  // How alike two words are, 0 to 1 (letters to change, against the length of the longer one)
+  function alike(a, b) {
+    if (a === b) return 1;
+    var n = a.length, m = b.length, top = Math.max(n, m);
+    if (!n || !m || Math.abs(n - m) / top > 0.4) return 0;
+    var row = [], i, j;
+    for (j = 0; j <= m; j++) row[j] = j;
+    for (i = 1; i <= n; i++) {
+      var diag = row[0]; row[0] = i;
+      for (j = 1; j <= m; j++) {
+        var was = row[j];
+        row[j] = Math.min(was + 1, row[j - 1] + 1, diag + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1));
+        diag = was;
+      }
+    }
+    return 1 - row[m] / top;
+  }
+  // The same number, or "35" and the ear notch "35-2" (the same litter)
+  function sharesNumber(a, b) {
+    return a.nums.some(function (n) { return b.nums.some(function (o) { return o === n || o.indexOf(n + '-') === 0 || n.indexOf(o + '-') === 0; }); });
+  }
+  function closeness(said, on) {
+    var w = 0, sameNum = said.nums.some(function (n) { return on.nums.indexOf(n) >= 0; }), litter = !sameNum && sharesNumber(said, on);
+    if (said.all && on.all) {
+      w = Math.max(alike(said.all, on.all), said.sound.length > 2 ? alike(said.sound, on.sound) : 0);
+      if (w < 0.7) w = 0;
+      // One name inside the other: "Powertrip" and "Powertrip Red"
+      var a = said.all.length < on.all.length ? said : on, b = a === said ? on : said;
+      if (w < 0.8 && a.all.length > 2 && (a.words.every(function (x) { return b.words.indexOf(x) >= 0; }) || (a.all.length > 4 && b.all.indexOf(a.all) === 0))) w = 0.8;
+      if (!w) return sameNum && said.nums.some(function (n) { return n.indexOf('-') > 0 && on.nums.indexOf(n) >= 0; }) ? 0.6 : 0;     // the same ear notch with another name
+      if (sameNum) return w + 0.2;
+      if (litter) return w + 0.1;
+      return said.nums.length && on.nums.length ? w - 0.2 : w;      // the same name with another number is likely a littermate
+    }
+    // One of them is only a number
+    if (sameNum) return said.nums.join(' ') === on.nums.join(' ') || !said.all ? 0.75 : 0;
+    return litter && !said.all ? 0.55 : 0;
+  }
+  function closest(name, names) {
+    var said = nameParts(name), exact = false;
+    if (!said.all && !said.nums.length) return [];
+    var out = [], k = key(name);
+    names.forEach(function (n) {
+      if (key(n) === k) exact = true;
+      if (exact) return;
+      var on = nameParts(n), c = closeness(said, on);
+      if (c >= 0.5) out.push({ name: n, c: c, other: !!(said.all && on.all && said.nums.length && on.nums.length && !sharesNumber(said, on)) });
+    });
+    if (exact) return [];
+    // The same name with another number ("36 Powertrip" for "35 Powertrip"): only when nothing is closer, and not a whole list of them
+    var near = out.filter(function (g) { return !g.other; });
+    return near.length || out.length > 2 ? near : out;
+  }
+  function closestSows(name) {
+    var files = Object.create(null);
+    data.sows.forEach(function (p) { var k = key(p.name); if (!files[k]) files[k] = p; });
+    return closest(name, herdNames()).map(function (g) {
+      var p = files[key(g.name)];
+      g.status = p && p.status || 'in'; g.breed = p && p.breed || '';
+      if (g.status !== 'in') g.c -= 0.3;                            // sold, culled or died: last
+      return g;
+    }).sort(function (a, b) { return b.c - a.c || a.name.length - b.name.length; }).slice(0, 4);
+  }
+  // Only for a breeding that was spoken or typed as a sentence; the forms and the heat page stay plain
+  var askedName = '', fromSentence = false;                         // the name already answered "No, she's new"
+  function drawGuess() {
+    var box = $('sowGuess'), name = nameIn($('fSow').value);
+    box.textContent = ''; box.hidden = true;
+    if (!name || !fromSentence || askedName === key(name)) return false;
+    var list = closestSows(name);
+    if (!list.length) return false;
+    $('sowNewHint').hidden = true;
+    var head = el('p', '', '“' + name + '” is not in your records.');
+    head.insertBefore(el('b', '', 'Did you mean?'), head.firstChild);
+    box.appendChild(head);
+    list.forEach(function (g) {
+      var b = el('button', 'btn', g.name), more = [], last = sowStats(g.name).lastBred;
+      b.type = 'button';
+      if (g.status !== 'in') more.push(SOW_STATUS.filter(function (x) { return x[0] === g.status; }).map(function (x) { return x[1]; })[0] || '');
+      if (g.breed) more.push(g.breed);
+      if (last) more.push('last bred ' + shortDate(last));
+      more = more.filter(Boolean);
+      if (more.length) b.appendChild(el('small', '', more.join(' · ')));
+      b.addEventListener('click', function () { $('fSow').value = g.name; $('fSow').classList.remove('missing'); box.hidden = true; });
+      box.appendChild(b);
+    });
+    var no = el('button', 'btn nope', 'No, she’s a new sow');
+    no.type = 'button';
+    no.addEventListener('click', function () { askedName = key(name); box.hidden = true; });
+    box.appendChild(no);
+    box.hidden = false;
+    return true;
+  }
+  // Save with the question still open: go to it, so one sow does not end up with two files
+  function guessOpen() {
+    if (!drawGuess()) return false;
+    toast('Which sow is it? Tap her name, or tap “No, she’s a new sow”.', 5000);
+    $('sowGuess').scrollIntoView({ block: 'center' });
+    return true;
   }
   function knownSow(name) {
     var k = key(name);
     return everything().concat(data.archived, data.sows.map(function (p) { return { sow: p.name }; })).some(function (r) { return key(r.sow) === k || key(r.dam) === k; });
   }
-  $('fSow').addEventListener('input', function () { $('sowNewHint').hidden = true; });
+  $('fSow').addEventListener('input', function () { $('sowNewHint').hidden = true; $('sowGuess').hidden = true; });
   $('fBoar').addEventListener('input', function () { $('boarNewHint').hidden = true; });
   // Changed to another name that is not on file either: the note comes back
   function hintAgain(field, hint, known) {
@@ -5971,6 +6166,7 @@ window.readLogo = function () {
   }
   hintAgain('fSow', 'sowNewHint', knownSow);
   hintAgain('fBoar', 'boarNewHint', knownBoar);
+  $('fSow').addEventListener('change', function () { drawGuess(); });
   // The date was picked by hand: warnings about the date are done with
   function dateFixed() {
     var w = $('heardWarn');
@@ -6028,14 +6224,18 @@ window.readLogo = function () {
     var sow = nameIn($('fSow').value).slice(0, 60), boar = nameIn($('fBoar').value).slice(0, 60), date = $('fDate').value, time = $('fTime').value;
     $('fSow').classList.toggle('missing', !sow);
     if (!sow) { toast('Add the sow first'); $('fSow').focus(); return; }
-    if (heat) {
-      $('stages').classList.toggle('missing', !stage);
-      if (!stage) { toast('Pick the heat stage'); return; }
-    } else {
+    if (!heat) {
       $('fBoar').classList.toggle('missing', !boar);
       if (!boar) { toast('Add the boar first'); $('fBoar').focus(); return; }
     }
     if (!date) { toast('Pick a date'); return; }
+    // Morning or night decides when she is bred, so it is asked for once; it can still be left blank
+    if (heat && !editing && !time && !part && !partAsked) {
+      partAsked = true; $('parts').classList.add('missing');
+      toast('Morning or night? Tap one. If you do not know, tap Save again.', 5000);
+      return;
+    }
+    if (guessOpen()) return;
     if (!editing && sowLimitHit(sow)) return;
     var odd = '', off = dayDiff(toISO(new Date()), date);
     if (!editing || editing.date !== date) {
@@ -6077,7 +6277,7 @@ window.readLogo = function () {
     render();
     if (ok) flashSaved();
     toast(!ok ? 'Could not save to this phone. Check storage settings.'
-      : heat ? 'Saved: ' + sow + ', ' + STAGES[stage].toLowerCase()
+      : heat ? 'Saved: ' + sow + ', ' + heatName(stage).toLowerCase() + (niceTime(rec) ? ', ' + niceTime(rec).replace(/^[A-Z]/, function (c) { return c.toLowerCase(); }) : '')
       : 'Saved: ' + sow + ' bred to ' + boar);
   }
 
@@ -6105,7 +6305,7 @@ window.readLogo = function () {
 
   /* ---------- Taking an entry (voice or typed) ---------- */
   var statusEl = $('status');
-  var HINT = 'Say: “Sow 118 bred to Hang Time today” or “118 first standing this morning”';
+  var HINT = 'Say: “Sow 118 bred to Hang Time today” or “118 is standing this morning”';
   function setStatus(msg, cls) { statusEl.textContent = msg; statusEl.className = 'status' + (cls ? ' ' + cls : '') + (msg === HINT ? ' idle' : ''); if (cls === 'err') showTyping(true); }
 
   // first: the phone's own first guess, when another of its guesses was used
@@ -6116,8 +6316,17 @@ window.readLogo = function () {
     var p = understand(said, new Date());
     if (p.kind === 'none') { setStatus('OK, nothing was logged.'); return; }        // "never mind"
     var shown = text.slice(0, 300) + (first && key(first) !== key(text) ? '” (the phone first wrote: “' + first.slice(0, 200) + '”)' : '');
+    // Only the day she stands is kept. "Went out", "not in heat yet" or something else: say so and save nothing
+    if (p.kind === 'heat' && (p.type === 'out' || !p.type)) {
+      var why = (p.type ? 'The app only keeps the day she stands.' : p.warn || 'I am not sure that is about heat.') + ' Nothing was saved.';
+      if (!p.type) $('typedText').value = heardRaw.slice(0, 200);
+      heardRaw = '';
+      setStatus(why, p.type ? '' : 'err');
+      toast(why, 7000);
+      return;
+    }
     if (p.kind === 'heat') {
-      openSheet('heat', { sow: p.sow, type: p.type, date: p.date, time: p.time, part: p.part }, shown, p.warn);
+      openSheet('heat', { sow: p.sow, type: 'standing', date: p.date, time: p.time, part: p.part }, shown, p.warn);
     } else {
       openSheet('breeding', { sow: p.sow, boar: p.boar, date: p.date }, shown, p.warn);
     }
@@ -6316,7 +6525,7 @@ window.readLogo = function () {
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Notify', 'Age (days)', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount', 'Given for', 'ID'];
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Notify', 'Age (days)', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount', 'Given for', 'ID', 'Litter ID'];
   function csvCell(v) {
     v = String(v == null ? '' : v);
     if (/^[=+\-@\t\r]/.test(v) && !/^-?\d+(\.\d+)?$/.test(v)) v = "'" + v;   // so a spreadsheet never runs text as a formula
@@ -6360,7 +6569,7 @@ window.readLogo = function () {
     var heat = isHeat(r);
     set('Type', heat ? 'Heat' : 'Breeding'); set('Sow', r.sow); set('Date', r.date);
     if (heat) {
-      set('Time', niceTime(r)); set('Heat stage', STAGES[r.type]);
+      set('Time', !r.time && r.part === 'evening' ? 'Evening' : niceTime(r)); set('Heat stage', STAGES[r.type]);
       if (r.type === 'standing') set('Next heat expected', plusDays(r.date, HEAT_DAYS));
     } else {
       set('Boar', r.boar); set('Next heat expected', plusDays(r.date, HEAT_DAYS)); set('Expected farrowing', plusDays(r.date, FARROW_DAYS));
@@ -6382,9 +6591,12 @@ window.readLogo = function () {
       put(row, 'Status', (SOW_STATUS.filter(function (x) { return x[0] === (sw.status || 'in'); })[0] || SOW_STATUS[0])[1]); put(row, 'Notes', sw.notes);
       rows.push(row);
     });
+    var litNum = Object.create(null);
+    allLittersEver().forEach(function (l) { litNum[l.id] = l.num; });
     data.sales.forEach(function (x) {
       var row = blank();
       put(row, 'Type', 'Money made'); put(row, 'ID', x.id); put(row, 'Sow', x.sow); put(row, 'Date', x.date); put(row, 'Amount', x.amount); put(row, 'Notes', x.note);
+      if (x.litter) { put(row, 'Litter ID', x.litter); put(row, 'Litter number', litNum[x.litter]); }
       rows.push(row);
     });
     data.lsched.forEach(function (v) {
@@ -6467,8 +6679,8 @@ window.readLogo = function () {
   }
   function readTime(v) {
     v = String(v).trim();
-    var m = /^(morning|afternoon|evening)$/i.exec(v);
-    if (m) return { time: '', part: m[1].toLowerCase() };
+    var m = /^(morning|afternoon|evening|night)$/i.exec(v);
+    if (m) return { time: '', part: m[1].toLowerCase().replace('night', 'evening') };
     m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/i.exec(v);
     if (!m) return { time: '', part: '' };
     var h = +m[1];
@@ -6564,7 +6776,9 @@ window.readLogo = function () {
         if (!sow || !date || !isFinite(amt)) { bad++; return; }
         var note = trimmed(get(r, 'Notes'));
         if (!useId && data.sales.some(function (o) { return key(o.sow) === key(sow) && o.date === date && Number(o.amount) === amt && (o.note || '') === note; })) { skipped++; return; }
-        data.sales.push({ id: pickId(), kind: 'sale', sow: sow, date: date, amount: amt, note: note, created: stamp, updated: stamp++ });
+        var sale = { id: pickId(), kind: 'sale', sow: sow, date: date, amount: amt, note: note, created: stamp, updated: stamp++ };
+        if (/^[a-z0-9]{4,40}$/i.test(get(r, 'Litter ID'))) sale.litter = get(r, 'Litter ID');
+        data.sales.push(sale);
         added++;
         return;
       }
@@ -7223,7 +7437,7 @@ window.readLogo = function () {
   // A record from another phone, checked before it is used: wrong kinds of values (a broken or tampered
   // phone) are fixed or the record is left out, so one bad record cannot stop the screens working.
   var REC_DATES = ['date', 'due', 'farrowed', 'settled', 'weaned', 'born'];
-  var REC_TEXT = ['sow', 'boar', 'name', 'text', 'dam', 'sire', 'num', 'note', 'notes', 'by', 'who', 'what', 'breed', 'status', 'tab', 'time', 'part', 'type', 'kind', 'line', 'givenFor', 'arch', 'farArch', 'mode', 'repeat', 'member'];
+  var REC_TEXT = ['sow', 'boar', 'name', 'text', 'dam', 'sire', 'num', 'note', 'notes', 'by', 'who', 'what', 'breed', 'status', 'tab', 'time', 'part', 'type', 'kind', 'line', 'givenFor', 'arch', 'farArch', 'mode', 'repeat', 'member', 'litter'];
   var REC_NUMS = ['males', 'females', 'weanedCount', 'amount', 'age', 'days', 'hour'];
   function cleanIn(r) {
     if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.id !== 'string' || !r.id || r.id === '__proto__') return null;
@@ -9303,7 +9517,7 @@ window.readLogo = function () {
     if (r.kind === 'svacc') return ['Vaccine: ' + (r.what || ''), on];
     if (r.kind === 'job') return [r.text || 'Job', r.done ? 'Done ' + shortDate(r.done) : r.due ? 'Due ' + shortDate(r.due) : 'No date'];
     if (r.kind === 'lsched') return [r.wean ? 'Weaning' : r.name || 'Vaccine', 'At ' + r.age + ' days old'];
-    return [isHeat(r) ? STAGES[r.type] || 'Heat' : 'Bred to ' + r.boar, on];
+    return [isHeat(r) ? heatName(r.type) : 'Bred to ' + r.boar, on];
   }
   function pickGroups(records) {
     var have = Object.create(null), goneAt = Object.create(null), arch = Object.create(null), list = [], names = Object.create(null), by = Object.create(null), out = [];
