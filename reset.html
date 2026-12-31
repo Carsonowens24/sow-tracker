@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Farrowly</title>
+<style>
+:root { --bg: #f4f4f6; --card: #ffffff; --ink: #0b0b0c; --muted: #5a5a60; --line: #c9c9cf; --go: #ff8a2b; --bad: #b3261e; color-scheme: light; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 18px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 460px; margin: 0 auto; padding: 32px 16px 48px; }
+.brand { font-weight: 800; font-size: 20px; margin: 0 0 20px; }
+.card { background: var(--card); border-radius: 22px; padding: 22px 18px; box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
+h1 { font-size: 27px; line-height: 1.2; margin: 0 0 8px; }
+p { margin: 0 0 14px; overflow-wrap: anywhere; }
+label { display: block; font-weight: 700; margin: 0 0 6px; }
+.pw { position: relative; margin-bottom: 14px; }
+input { width: 100%; font: inherit; height: 54px; border: 1px solid var(--line); border-radius: 14px; padding: 0 78px 0 14px; background: #fff; color: var(--ink); }
+.pw button { position: absolute; right: 4px; top: 0; bottom: 0; padding: 0 14px; font: inherit; font-size: 16px; font-weight: 700; background: none; border: 0; color: var(--ink); cursor: pointer; }
+.go { width: 100%; min-height: 56px; font: inherit; font-weight: 800; border: 0; border-radius: 16px; background: var(--go); color: var(--ink); cursor: pointer; }
+.go:disabled { opacity: .55; }
+#msg { min-height: 27px; margin: 0 0 10px; color: var(--muted); }
+#msg.bad { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<p class="brand">Farrowly</p>
+<div class="card">
+<h1 id="title">One moment…</h1>
+<p id="text"></p>
+<form id="form" novalidate hidden>
+<input type="email" id="mail" name="email" autocomplete="username" hidden readonly>
+<label for="pass">New password</label>
+<div class="pw"><input type="password" id="pass" name="password" autocomplete="new-password" maxlength="200" placeholder="At least 8 characters"><button type="button" id="show">Show</button></div>
+<p id="msg" role="status"></p>
+<button type="submit" class="go" id="go">Save new password</button>
+</form>
+</div>
+</main>
+<script>
+(function () {
+  // Opened from an emailed link: reset.html#<who>.<secret> sets a new password, reset.html#m.<who>.<secret> confirms a new email.
+  // The part after # is never sent to the website. Looking at the page does not use the link up; only the button does.
+  var SERVICE = 'https://sow-tracker.carsonowens24.workers.dev';
+  var $ = function (id) { return document.getElementById(id); };
+  var hash = location.hash.slice(1), change = hash.indexOf('m.') === 0, link = change ? hash.slice(2) : hash, email = '', busy = false;
+  function post(path, body) {
+    var c = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (c) c.abort(); }, 20000);
+    return fetch(SERVICE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: c ? c.signal : undefined })
+      .then(function (r) { return r.json(); }).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+  }
+  // The same as in index.html: the password itself never leaves this phone
+  function hexOf(bytes) { return Array.prototype.map.call(new Uint8Array(bytes), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function stretch(password, email) {
+    var te = new TextEncoder(), p = String(password); if (p.normalize) p = p.normalize('NFKC');
+    return crypto.subtle.importKey('raw', te.encode(p), 'PBKDF2', false, ['deriveBits']).then(function (k) {
+      return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: te.encode('sow-tracker:' + email), iterations: 600000 }, k, 256);
+    }).then(hexOf);
+  }
+  function weakPassword(p, email) {
+    var low = p.toLowerCase();
+    if (p.length < 8) return 'Use at least 8 characters for the password.';
+    if (/^(.)\1+$/.test(p) || ['password', 'password1', '12345678', '123456789', '1234567890', 'qwertyui', 'qwerty123', 'iloveyou', email, email.split('@')[0]].indexOf(low) !== -1) return 'That password is too easy to guess. Try a few words together.';
+    return '';
+  }
+  function page(title, text) { $('title').textContent = title; $('text').textContent = text; }
+  function say(t, bad) { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
+  function dead() {
+    $('form').hidden = true;
+    page('This link does not work any more', 'It may be over an hour old or already used. Open the app and ask for a new one' + (change ? ' in Options, Farm account, Your account.' : ': tap Forgot password on the sign-in page.'));
+  }
+  function done(title, text) { $('form').hidden = true; page(title, text); try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+  function look() {
+    if (!/^[\w-]{32}\.[\w-]{43}$/.test(link)) { dead(); return; }
+    post('/account/link', { link: link, change: change }).then(function (r) {
+      if (r && r.error === 'too many tries') { page('Too many tries', 'Wait 10 minutes, then tap the link in the email again.'); return; }
+      if (!r || !r.ok) { if (r && r.error === 'bad link') dead(); else again(); return; }
+      email = r.email; $('mail').value = email; $('form').hidden = false;
+      if (change) {
+        page('Use this email?', 'From now on you sign in to Farrowly with ' + email + '. Your password stays the same.');
+        document.querySelector('label').hidden = document.querySelector('.pw').hidden = true;
+        $('go').textContent = 'Use this email';
+      } else page('Set a new password', 'For ' + email);
+    }).catch(again);
+  }
+  function again() {
+    page('No answer', 'Check your connection. This page tries again by itself.');
+    setTimeout(look, 6000);
+  }
+  $('show').addEventListener('click', function () { var on = $('pass').type === 'password'; $('pass').type = on ? 'text' : 'password'; $('show').textContent = on ? 'Hide' : 'Show'; });
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (busy) return;
+    var pass = $('pass').value, weak = change ? '' : !pass ? 'Type a new password.' : weakPassword(pass, email);
+    if (weak) { say(weak, true); return; }
+    busy = true; $('go').disabled = true; say('One moment…');
+    (change ? Promise.resolve('') : stretch(pass, email)).then(function (k) {
+      return post(change ? '/account/mailok' : '/account/reset', { link: link, password: k });
+    }).then(function (r) {
+      if (r && r.ok && change) { done('Your email is changed', 'Sign in with ' + r.email + ' from now on. If the app is open, it is already signed in.'); return; }
+      if (r && r.ok) { done('Your new password is set', 'Open the app and sign in with ' + email + ' and your new password. Every phone was signed out, to be safe.' + (r.appleOff ? ' Sign in with Apple was taken off your account too. You can add it again in Options, Farm account.' : '')); return; }
+      if (r && r.error === 'exists') { done('That email is taken', 'Another account already uses ' + email + '. Nothing was changed.'); return; }
+      if (r && r.error === 'bad link') { dead(); return; }
+      say(r && r.error === 'too many tries' ? 'Too many tries. Wait 10 minutes and try again.' : 'That did not work. Try again in a moment.', true);
+    }).catch(function () { say('No answer came back. Check your connection and try again. If the link has stopped working, your change went through.', true); }).then(function () { busy = false; $('go').disabled = false; });
+  });
+  look();
+})();
+</script>
+</body>
+</html>

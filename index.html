@@ -79,7 +79,8 @@ h2 { font-size: 20px; margin: 0; }
 .count { color: var(--muted); font-size: 16px; font-variant-numeric: tabular-nums; text-align: right; }
 
 button, input { font: inherit; color: inherit; }
-button { cursor: pointer; touch-action: manipulation; }
+button { cursor: pointer; }
+* { touch-action: manipulation; }                  /* a double tap never zooms the page; two fingers still can */
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
 .btn {
@@ -336,7 +337,7 @@ select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var
 @media (prefers-reduced-motion: reduce) { .drawer, .drawer.open { transition: none; } }
 .tools .hint { margin: 0 0 6px; }
 .tools-group { display: flex; flex-direction: column; gap: 10px; }
-.farmname { margin: 0; font-size: 26px; font-weight: 800; }
+.farmname { overflow-wrap: anywhere; margin: 0; font-size: 26px; font-weight: 800; }
 /* The sign-in pages look like any other app's: a centered title, plain labels, one big button */
 #gate.acc h2, #gate.acc #gateText { text-align: center; }
 #gate.acc h2 { font-size: 32px; margin-top: 24px; }
@@ -473,9 +474,10 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .row.line b { font-weight: 800; }
 .row.line .sep { color: var(--muted); }
 /* Names too long for one line at a size that can be read go onto a second line */
-.row.line.wrap .main { flex-wrap: wrap; white-space: normal; }
-.row.line.wrap .main > * { flex: 0 1 auto; overflow-wrap: anywhere; }
-.row.line.wrap small { white-space: normal; }
+.row.line.twoline .main { flex-wrap: wrap; white-space: normal; }   /* not called "wrap": that is the whole page's own style */
+.row.line.twoline .main > * { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.row.line.twoline .main > b { white-space: normal; }
+.row.line.twoline small { white-space: normal; }
 .row.line small { display: block; color: var(--muted); font-size: 15px; }
 .row.line .nw { white-space: nowrap; }
 .row.line.late small { color: var(--danger); font-weight: 700; }
@@ -495,7 +497,7 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .sheet {
   position: fixed; inset: 0; z-index: 20;
   background: var(--bg);
-  overflow-y: auto;
+  overflow-x: hidden; overflow-y: auto;   /* up and down only, never sideways */
   padding-top: calc(16px + env(safe-area-inset-top, 0px));
   padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   padding-left: max(16px, env(safe-area-inset-left, 0px));
@@ -511,7 +513,7 @@ body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 
   height: env(safe-area-inset-top, 0px); background: var(--bg);
 }
 /* My herd: Back and Close stay at the top while the list scrolls */
-#herdSheet .drawerhead {
+:is(#herdSheet, #litterView, #archSheet) .drawerhead {
   position: sticky; z-index: 3; top: -16px; background: var(--bg);
   margin: -16px -16px 0; padding: 16px 16px 8px; border-bottom: 2px solid var(--line);
 }
@@ -544,13 +546,14 @@ body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 
 [data-signmsg].bad { color: var(--danger); font-weight: 600; }
 .sheet h2:focus { outline: none; }
 
-/* Messages: a card that slides in from the top, then slides away. A tap or a swipe up clears it. */
+/* Messages: a card that slides up from the bottom, above the tabs and above the keyboard, so it never covers
+   a title or the Back button. A tap or a swipe down clears it. --kb: how much the keyboard covers. */
 .toast {
-  position: fixed; z-index: 30; top: calc(10px + env(safe-area-inset-top, 0px)); left: 12px; right: 12px;
+  position: fixed; z-index: 30; bottom: max(calc(92px + env(safe-area-inset-bottom, 0px)), calc(12px + var(--kb, 0px))); left: 12px; right: 12px;
   max-width: 460px; margin: 0 auto; display: flex; align-items: center; gap: 12px;
   padding: 11px 16px 11px 12px; border-radius: 24px; background: #ffffff; color: #0b0b0c;
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.05);
-  transform: translateY(calc(-130% - 20px - env(safe-area-inset-top, 0px))); visibility: hidden;
+  transform: translateY(calc(100% + 190px + var(--kb, 0px) + env(safe-area-inset-bottom, 0px))); visibility: hidden;
   transition: transform 0.3s ease-in, visibility 0s linear 0.3s;
 }
 .toast.in { transform: none; visibility: visible; transition: transform 0.45s cubic-bezier(0.2, 1.1, 0.35, 1); }
@@ -594,7 +597,9 @@ body.page, .sheet, .drawer, .chatsheet { --bg: #f4f4f6; --fill: #e7e7eb; --card:
 .row.late { background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
 .row.soon { background: color-mix(in srgb, var(--go) 10%, var(--surface)); }
 .drawer { border-left: 0; }
-.drawer > .drawerhead, #herdSheet .drawerhead { border-bottom: 0; }
+.drawer > .drawerhead, :is(#herdSheet, #litterView, #archSheet) .drawerhead { border-bottom: 0; }
+.backbar { position: sticky; z-index: 3; top: env(safe-area-inset-top, 0px); margin: 0 -16px; padding: 8px 16px; background: var(--bg); }
+.backbar .btn { min-height: 52px; padding: 0 16px; }
 .chathead, .chatalerts, #pickBar { border-bottom-width: 1px; }
 .chatbar { border-top-width: 1px; }
 .msg .bubble { border-color: transparent; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10); }
@@ -630,9 +635,14 @@ body.page, .sheet, .drawer, .chatsheet { --bg: #f4f4f6; --fill: #e7e7eb; --card:
 .sheet.pull::before { top: 0; height: 30px; margin: 0 -16px 0; background: linear-gradient(var(--grab, #c9c9cf), var(--grab, #c9c9cf)) center 11px / 44px 5px no-repeat, var(--bg); }
 .sheet.pull[style*="z-index"] { box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.42); }
 
-#herdSheet.pull .drawerhead { top: 30px; margin-top: 0; padding-top: 0; }
+:is(#herdSheet, #litterView, #archSheet).pull .drawerhead { top: 30px; margin-top: 0; padding-top: 0; }
 
 .list > .more { height: 1px; }
+body.home:not(.quiet) .toast { bottom: max(calc(176px + env(safe-area-inset-bottom, 0px)), calc(12px + var(--kb, 0px))); }      /* clear of Tap to speak */
+.row small.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* A very long name or note stops after three lines in a list; tapping the row shows all of it */
+.row:not(.line) .who > b, .row:not(.line) .who > small:not(.two) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+#lvLines b.late { color: var(--danger); }
 /* ---------- Home: your week. A day with nothing due turns orange with one big speak button (body.quiet). ---------- */
 html, body { overflow-x: clip; }                  /* a screen gliding in sideways never makes the page wider */
 body.quiet { --bg: var(--go); transition: background-color 0.3s ease; }
@@ -690,10 +700,10 @@ body.home:not(.quiet) .mic svg { width: 32px; height: 32px; }
 body.home:not(.quiet) #keyBtn { display: grid; place-items: center; min-height: 64px; padding: 0; border: 0; border-radius: 21px; background: var(--surface); box-shadow: var(--card); }
 #keyBtn svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #keyBtn[aria-expanded="true"] { background: var(--tag) !important; color: var(--tag-ink); }
-body.home:not(.quiet) .status, body.home:not(.quiet) .typed { grid-column: 1 / -1; order: -1; }
-body.home:not(.quiet) .status.idle, body.home:not(.quiet):not(.typing) .typed { display: none; }
-body.home .typed input { border-color: transparent; border-radius: 20px; box-shadow: var(--card); }
-body.home .typed .btn { border-radius: 20px; }
+body.home:not(.quiet) .status, body.home:not(.quiet) #typedForm { grid-column: 1 / -1; order: -1; }
+body.home:not(.quiet) .status.idle, body.home:not(.quiet):not(.typing) #typedForm { display: none; }
+body.home #typedForm input { border-color: transparent; border-radius: 20px; box-shadow: var(--card); }
+body.home #typedForm .btn { border-radius: 20px; }
 /* Nothing due */
 body.quiet .homeday h2 { text-align: center; }
 body.quiet .status { color: var(--ink); }
@@ -711,7 +721,7 @@ body.quiet .status.err { padding: 8px 14px; border-radius: 14px; background: #ff
   body.quiet .status { font-size: 15px; line-height: 1.25; }
   body.home .wrap { gap: 9px; }
 }
-body.quiet .typed .btn.go { background: #0b0b0c; border-color: #0b0b0c; color: #ffffff; }
+body.quiet #typedForm .btn.go { background: #0b0b0c; border-color: #0b0b0c; color: #ffffff; }
 
 
 /* ---------- Movement ---------- */
@@ -803,7 +813,7 @@ window.readLogo = function () {
   </section>
   <button type="button" class="hrow" id="homeNext" hidden></button>
 
-  <section class="speak" id="speak" aria-label="Log by voice">
+  <section class="speak" id="speak" aria-label="Add by voice">
     <button type="button" class="mic" id="micBtn" aria-label="Tap and speak a breeding">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6-3.5a1 1 0 0 0-2 0 4 4 0 0 1-8 0 1 1 0 0 0-2 0 6 6 0 0 0 5 5.9V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.6a6 6 0 0 0 5-5.9z"/></svg>
       <span id="micLabel">Tap to speak</span>
@@ -842,7 +852,7 @@ window.readLogo = function () {
     <button type="button" class="btn wide" id="vaccSchedBtn">Litter vaccination schedule</button>
     <input type="search" id="search" placeholder="Find a sow" autocomplete="off" aria-label="Find a sow">
   </section>
-  <p class="colhead" id="breedHead" hidden>Dam &ndash; Boar &ndash; Date bred</p>
+  <p class="colhead" id="breedHead" hidden>Sow &ndash; Boar &ndash; Date bred</p>
   <ul class="list" id="list"></ul>
   <div class="empty" id="empty" hidden>
     <p>No breedings logged yet. Tap Add breeding, or go to Home, tap the microphone and say:</p>
@@ -869,7 +879,7 @@ window.readLogo = function () {
   <div class="due" id="farrowView" hidden>
     <h2>Due to farrow</h2>
     <p class="none" id="farSoon" hidden></p>
-    <p class="colhead" id="farHead">Dam &ndash; Boar &ndash; Due date</p>
+    <p class="colhead" id="farHead">Sow &ndash; Boar &ndash; Due date</p>
     <ul class="list" id="farDue"></ul>
     <p class="none" id="farDueNone">No bred sows waiting to farrow. Sows show here once they have a breeding. Tap one when she farrows.</p>
     <h2>Farrowed</h2>
@@ -906,15 +916,15 @@ window.readLogo = function () {
 </div>
 
 <div class="wrap" id="sowView" hidden>
-  <button type="button" class="btn" id="backBtn">&lsaquo; All breedings</button>
+  <div class="backbar"><button type="button" class="btn" id="backBtn">&lsaquo; Back</button></div>
   <div class="sowhead">
     <span class="tag" id="sowTag"></span>
     <p id="sowSummary"></p>
   </div>
   <div class="dates" id="sowDates"></div>
   <div class="pair">
-    <button type="button" class="btn go" id="sowAddBtn">Log breeding</button>
-    <button type="button" class="btn go" id="sowHeatBtn">Log heat</button>
+    <button type="button" class="btn go" id="sowAddBtn">Add breeding</button>
+    <button type="button" class="btn go" id="sowHeatBtn">Add heat</button>
   </div>
   <button type="button" class="btn wide" id="sowHerdBtn">Her herd page: litters and money made</button>
   <h2>History</h2>
@@ -1142,12 +1152,13 @@ window.readLogo = function () {
         <h3>Your account</h3>
         <p class="hint" id="acctWho"></p>
         <button type="button" class="btn wide" id="acctMailBtn">Add an email and password</button>
+        <button type="button" class="btn wide" id="acctNewMailBtn">Change my email</button>
         <button type="button" class="btn wide" id="acctPassBtn">Change my password</button>
         <button type="button" class="btn wide" id="acctAppleBtn">Add Sign in with Apple</button>
         <button type="button" class="btn wide" id="signOutBtn">Sign out on this phone</button>
         <button type="button" class="btn wide" id="signOthersBtn">Sign out my other phones</button>
         <button type="button" class="btn danger wide" id="acctDeleteBtn">Delete my account</button>
-        <p class="hint">Deleting your account takes you off farms where you are crew. Farms you own have to be deleted or handed to someone else first.</p>
+        <p class="hint">Deleting your account takes you off farms where you are crew. Farms you own have to be deleted or handed to someone else first.<span id="acctDelMore"></span></p>
         <p class="hint" id="acctMsg" role="status"></p>
       </div>
     </div>
@@ -1182,8 +1193,11 @@ window.readLogo = function () {
       <p class="hint">Reminders before a sow is due back in heat. Add as many as you like.</p>
       <div id="remHeat"></div>
       <h3>Farrowing</h3>
-      <p class="hint">Reminders before a sow is due to farrow. Add a note to say what to do, like "Put her in a crate".</p>
+      <p class="hint">Reminders before a sow is due to farrow.</p>
       <div id="remFarrow"></div>
+      <label class="sublabel" for="setCrate">Put her in a crate</label>
+      <select id="setCrate"></select>
+      <p class="hint">Comes in as a job that day and stays until someone taps Done.</p>
       </div>
       <div class="tools-group" data-fp="shots">
       <h3 id="litterSchedHead">Litter vaccination schedule</h3>
@@ -1241,7 +1255,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 58</p>
+  <p class="version" id="version">Farrowly, Version 59</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1332,7 +1346,8 @@ window.readLogo = function () {
       <input type="search" id="herdSearch" placeholder="Find a sow" autocomplete="off" aria-label="Find a sow">
       <p class="hint" id="herdSummary"></p>
       <ul class="list" id="herdRows"></ul>
-      <p class="none" id="herdNone" hidden>No sows yet. Every sow you log a breeding, heat or litter for shows up here, or tap Add a sow.</p>
+      <p class="none" id="herdNone" hidden>No sows yet. Every sow you add a breeding, heat or litter for shows up here, or tap Add a sow.</p>
+      <p class="none" id="herdNoMatch" hidden>No sow matches that.</p>
       <h3 id="herdGoneHead" hidden>No longer in the herd</h3>
       <ul class="list" id="herdGoneRows"></ul>
     </div>
@@ -1415,8 +1430,7 @@ window.readLogo = function () {
     <p class="heard" id="gateText"></p>
     <form id="accForm" novalidate hidden>
       <div class="field" id="afNameBox"><label for="afName">Your name</label><input type="text" id="afName" autocomplete="name" autocapitalize="words" maxlength="40" placeholder="Shown on chat and jobs"></div>
-      <div class="field" id="afMailBox"><label for="afMail">Email</label><input type="email" id="afMail" name="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="120" placeholder="you@example.com"></div>
-      <div class="field" id="afCodeBox"><label for="afCode">Code from the email</label><input type="text" id="afCode" autocorrect="off" spellcheck="false" autocomplete="one-time-code" autocapitalize="characters" maxlength="12" placeholder="ABCD-EFGH"></div>
+      <div class="field" id="afMailBox"><label for="afMail" id="afMailLabel">Email</label><input type="email" id="afMail" name="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="120" placeholder="you@example.com"></div>
       <div class="field" id="afOldBox"><label for="afOld">Your password now</label><div class="pwbox"><input type="password" id="afOld" autocomplete="current-password" maxlength="200"><button type="button" data-show="afOld">Show</button></div></div>
       <div class="field" id="afPassBox"><label for="afPass" id="afPassLabel">Password</label><div class="pwbox"><input type="password" id="afPass" name="password" maxlength="200"><button type="button" data-show="afPass">Show</button></div></div>
       <button type="button" class="linkbtn end" id="afForgot">Forgot password?</button>
@@ -1537,6 +1551,22 @@ window.readLogo = function () {
   </form>
 </div>
 
+<div class="sheet" id="svNextSheet" hidden>
+  <form id="svNextForm" novalidate>
+    <h2 id="svNextTitle">Given today</h2>
+    <p class="heard" id="svNextInfo"></p>
+    <div class="field">
+      <label for="svNextDate">Next one due</label>
+      <input type="date" min="1950-01-01" max="2100-12-31" id="svNextDate">
+      <p class="hint" id="svNextHint"></p>
+    </div>
+    <div class="actions">
+      <button type="submit" class="btn go save" id="svNextSave">Save</button>
+      <button type="button" class="btn" id="svNextCancel">Cancel</button>
+    </div>
+  </form>
+</div>
+
 <div class="chatsheet" id="chatSheet" hidden>
   <div class="chathead">
     <button type="button" class="btn" id="chatClose">&lsaquo; Back</button>
@@ -1587,8 +1617,10 @@ window.readLogo = function () {
 
 <div class="sheet" id="archSheet" hidden>
   <div class="sheetbody">
-    <button type="button" class="btn" id="archBack">&lsaquo; Back</button>
-    <h2 id="archTitle">Archives</h2>
+    <div class="drawerhead">
+      <button type="button" class="btn" id="archBack">&lsaquo; Back</button>
+      <h2 id="archTitle">Archives</h2>
+    </div>
     <div class="tools-group" id="archListWrap">
       <ul class="list" id="archList"></ul>
       <p class="hint" id="archNone">No archives yet. When a season is finished, open Breeding, Heat or Litters, tap the three dots, and archive it under a name.</p>
@@ -1611,6 +1643,18 @@ window.readLogo = function () {
   </div>
 </div>
 
+<div class="sheet" id="crateSheet" hidden>
+  <form onsubmit="return false">
+    <h2 id="crTitle">Put her in a crate</h2>
+    <p class="heard" id="crInfo"></p>
+    <div class="actions">
+      <button type="button" class="btn go save" id="crDone">Done</button>
+      <button type="button" class="btn" id="crSow">See her history</button>
+      <button type="button" class="btn" id="crCancel">Cancel</button>
+    </div>
+  </form>
+</div>
+
 <div class="sheet" id="settleSheet" hidden>
   <form onsubmit="return false">
     <div class="sowhead">
@@ -1621,7 +1665,7 @@ window.readLogo = function () {
       <button type="button" class="btn go save" id="stMark">She did not come back in heat</button>
       <p class="hint">Stops her heat reminders and takes her off Coming in. She stays on the Farrowing side with her due date.</p>
       <button type="button" class="btn" id="stHeat">She came back in heat</button>
-      <p class="hint">Opens a new heat record for her so you can log it or breed her again.</p>
+      <p class="hint">Opens a new heat record for her so you can add it or breed her again.</p>
       <button type="button" class="btn" id="stSow">See her history</button>
       <button type="button" class="btn" id="stCancel">Cancel</button>
     </div>
@@ -1651,6 +1695,25 @@ window.readLogo = function () {
   </form>
 </div>
 
+<div class="sheet" id="litterView" hidden>
+  <form onsubmit="return false">
+    <div class="drawerhead"><button type="button" class="btn" id="lvBack">&lsaquo; Back</button></div>
+    <div class="sowhead">
+      <span class="lnum big" id="lvNum"></span>
+      <p><b id="lvPed"></b>Litter</p>
+    </div>
+    <div class="dates" id="lvLines"></div>
+    <h3>Money made</h3>
+    <p class="moneytotal" id="lvMoney"></p>
+    <ul class="list" id="lvSales"></ul>
+    <button type="button" class="btn go wide" id="lvAddSale">Add money made</button>
+    <div class="actions">
+      <button type="button" class="btn" id="lvEdit">Edit litter</button>
+      <button type="button" class="btn" id="lvDam">See the sow's history</button>
+    </div>
+  </form>
+</div>
+
 <div class="sheet" id="taskSheet" hidden>
   <form id="taskForm" novalidate>
     <h2 id="taskTitle">Litter</h2>
@@ -1671,25 +1734,6 @@ window.readLogo = function () {
       <button type="submit" class="btn go save" id="tSave">Mark done</button>
       <button type="button" class="btn" id="tCancel">Cancel</button>
       <button type="button" class="btn danger" id="tUndo" hidden>Mark as not done</button>
-    </div>
-  </form>
-</div>
-
-<div class="sheet" id="litterView" hidden>
-  <form onsubmit="return false">
-    <button type="button" class="btn" id="lvBack">&lsaquo; All litters</button>
-    <div class="sowhead">
-      <span class="lnum big" id="lvNum"></span>
-      <p><b id="lvPed"></b>Litter</p>
-    </div>
-    <div class="dates" id="lvLines"></div>
-    <h3>Money made</h3>
-    <p class="moneytotal" id="lvMoney"></p>
-    <ul class="list" id="lvSales"></ul>
-    <button type="button" class="btn go wide" id="lvAddSale">Add money made</button>
-    <div class="actions">
-      <button type="button" class="btn go save" id="lvEdit">Edit litter</button>
-      <button type="button" class="btn" id="lvDam">See the dam's history</button>
     </div>
   </form>
 </div>
@@ -1720,7 +1764,7 @@ window.readLogo = function () {
 
 <div class="sheet" id="jobSheet" hidden>
   <form id="jobForm" novalidate>
-    <h2 id="jobTitle">New job</h2>
+    <h2 id="jobTitle">Add job</h2>
     <p class="heard" id="jInfo" hidden></p>
     <div class="field">
       <label for="jText">Job</label>
@@ -1750,18 +1794,18 @@ window.readLogo = function () {
 
 <div class="sheet" id="litterSheet" hidden>
   <form id="litterForm" novalidate>
-    <h2 id="litterTitle">New litter</h2>
+    <h2 id="litterTitle">Add litter</h2>
     <div class="field">
       <label for="lNum">Litter number</label>
       <input type="text" id="lNum" maxlength="12" autocomplete="off" inputmode="numeric">
     </div>
     <div class="field">
-      <label for="lSire">Sire (boar)</label>
+      <label for="lSire">Boar</label>
       <input type="text" id="lSire" autocorrect="off" spellcheck="false" maxlength="60" autocomplete="off" autocapitalize="words">
       <div class="chips" id="lSireChips"></div>
     </div>
     <div class="field">
-      <label for="lDam">Dam</label>
+      <label for="lDam">Sow</label>
       <input type="text" id="lDam" autocorrect="off" spellcheck="false" maxlength="60" autocomplete="off" autocapitalize="words" placeholder="10-7 QF">
     </div>
     <div class="pair">
@@ -1818,7 +1862,7 @@ window.readLogo = function () {
     <p id="heatWarnText"></p>
     <div class="actions">
       <button type="button" class="btn go save" id="heatWarnCancel">Go back</button>
-      <button type="button" class="btn" id="heatWarnOk">Log the heat anyway</button>
+      <button type="button" class="btn" id="heatWarnOk">Add the heat anyway</button>
     </div>
   </form>
 </div>
@@ -2054,6 +2098,10 @@ window.readLogo = function () {
     // Take the date out of the words, and any other sure date; a day name that is left may be part of a name
     var rest = text;
     groups.slice().reverse().forEach(function (g) {
+      // "Saturday and Sunday": the second day goes too, it is not part of a boar's name
+      var beside = g !== pick && /^[\s,]*(?:and|or|&)\s+(?:on\s+)?$/i.test(g.at > pick.at ? text.slice(pick.end, g.at) : text.slice(g.end, pick.at));
+      if (beside && g.at > pick.at) { rest = rest.slice(0, pick.end) + ' ' + rest.slice(g.end); return; }
+      if (beside) { rest = rest.slice(0, g.at) + ' ' + rest.slice(pick.at); return; }
       if (g === pick || !/^(?:weekday|name)$/.test(g.main.kind)) rest = rest.slice(0, g.at) + ' ' + rest.slice(g.end);
     });
     rest = rest.replace(/\b(?:this|in the)\s+(?:morning|afternoon|evening)\b/i, ' ');   // a leftover "this morning" once the day is known
@@ -2398,8 +2446,8 @@ window.readLogo = function () {
         sowB = sowB.replace(new RegExp('^(?:i\\s+|we\\s+)?' + BRED + '\\s+', 'i'), '');
       }
       // "Bred 118 Hang Time", "118 Hang Time": a number, then a name
-      else if ((mm = new RegExp('^(?:(?:i|we)\\s+)?(?:' + BRED + '\\s+)?((?:sow\\s+|gilt\\s+)?\\d{1,4}(?:-\\d{1,3})?)\\s+(?:' + BRED + '\\s+)?([a-z].*)$', 'i').exec(t))) { sowB = mm[1]; boar = mm[2]; }
-      else { sowB = t.replace(new RegExp('\\b(?:was\\s+)?' + BRED + '\\b', 'i'), ''); }
+      else if ((mm = new RegExp('^(?:(?:i|we)\\s+)?(?:' + BRED + '\\s+)?((?:sow\\s+|gilt\\s+)?\\d{1,4}(?:-\\d{1,3})?)\\s+(?:' + BRED + '\\s+)?(?!(?:(?:is|was|were|got|gets|has|had|been|be|just|now|finally|already)\\s+)+' + BRED + '\\b)([a-z].*)$', 'i').exec(t))) { sowB = mm[1]; boar = mm[2]; }
+      else { sowB = tidy(t.replace(new RegExp('\\b(?:was\\s+)?' + BRED + '\\b', 'i'), '')).replace(/(?:\s+(?:is|was|were|got|gets|has|had|been|be|just|now|finally|already))+$/i, ''); }
     }
     sowB = sowB.replace(/[,;]?\s*\b(?:is\s+|was\s+)?(?:(?:in\s+)?(?:standing\s+)?heat|standing|stood|locked(?:\s+up)?|in\s+estrus)\b[,;]?/gi, ' ')
       .replace(/\s+(?:is|was|got|has|been|and)$/i, '');
@@ -2759,7 +2807,7 @@ window.readLogo = function () {
       });
       return hits.length === 1 && !knownSow(value) ? hits[0] : value;
     }
-    if (k.length < 5) return value;
+    if (field === 'sow' || k.length < 5) return value;      // Molly is not a slip for Dolly: a sow's near spellings are left to "Did you mean"
     hits = list.filter(function (n) {
       var nk = nameKey(n.name);
       return /[a-z]/.test(nk) && !/\d/.test(nk) && k.indexOf(nk) < 0 &&     // "Hang Time Jr" is its own boar, not a slip for "Hang Time"
@@ -2850,7 +2898,7 @@ window.readLogo = function () {
   function meaning(text, now, names) {
     var prot = protectNames(scrub(text), names.concat(guessNames(text, names))), found = prot.found;
     var p = parseEntry(prot.text, now);
-    var warn = [], plain = text.replace(/[\u2018\u2019]/g, "'");
+    var warn = [], swapped = '', plain = text.replace(/[\u2018\u2019]/g, "'");
     function tokens(s) { var out = [], m, re = /zq(\d+)zq/gi; while ((m = re.exec(s || ''))) out.push(found[+m[1]]); return out; }
     function restore(s) { return nameIn(String(s || '').replace(/zq(\d+)zq/gi, function (a, i) { return found[+i] ? found[+i].name : ''; })); }
     var st = tokens(p.sow), bt = tokens(p.boar);
@@ -2894,15 +2942,15 @@ window.readLogo = function () {
       if (!new RegExp('\\b(?:' + BRED + '|mated|covered|serviced|inseminated|ai)\\b', 'i').test(plain) && !/\ba\.?\s?i\.?'?d\b/i.test(plain)) {
         var doing = /^(?:died|dead|sold|culled|weaned|moved|vaccinated|wormed|dewormed|treated|gave|given|gets?|got\s+(?:her|a|sick|hurt|loose|out)|is|was|has|had|needs?|lost|ate|eating|limping|lame|sick|bleeding|laid|killed|aborted|weighs?|weighed)\b/i;
         var act = new RegExp('^(.+?)\\s+(' + doing.source.slice(1) + '.*)$', 'i');
-        if (!bt.length && doing.test(p.boar)) { p.boar = ''; warn.push('Voice can log breedings and heat only. Use the buttons below for anything else.'); }
-        else if (!p.boar && act.test(p.sow)) { p.sow = act.exec(p.sow)[1]; warn.push('Voice can log breedings and heat only. Use the buttons below for anything else.'); }
+        if (!bt.length && doing.test(p.boar)) { p.boar = ''; warn.push('Voice can add breedings and heat only. Use the buttons below for anything else.'); }
+        else if (!p.boar && act.test(p.sow)) { p.sow = act.exec(p.sow)[1]; warn.push('Voice can add breedings and heat only. Use the buttons below for anything else.'); }
       }
       // No word about breeding, and not a boar on file ("118 got penicillin"): nothing is filled in as a boar
       if (p.boar && !warn.length && !bt.some(function (n) { return n.boar; }) && !p.dueSaid && !st.some(function (n) { return n.boar && !n.sow; }) && !knownBoarName(p.sow, names)
         && !new RegExp('\\b(?:' + BRED + '|x|boar)\\b', 'i').test(normalise(plain)) && !knownBoarName(closeKnown(p.boar, 'boar', names), names)) {
         p.boar = '';
         if (!/\d/.test(p.sow) && !st.length && !knownSow(p.sow)) p.sow = '';
-        warn.push('Voice can log breedings and heat only. If she was bred, add the boar.');
+        warn.push('Voice can add breedings and heat only. If she was bred, add the boar.');
       }
       // "118 bred to Hang Time twelve fifteen": taken as a time, but it may be the date
       if (p.time && !p.dateSaid && !/\b(?:at|around|about)\s+(?:\d|[a-z]+teen|[a-z]+ty|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|[ap]\.?\s?m\b|o'?clock|\bnoon\b|\bmidnight\b|\bmidday\b/i.test(plain)) {
@@ -2913,7 +2961,9 @@ window.readLogo = function () {
       var sowIsBoar = st.length === 1 ? st[0].boar && !st[0].sow : !st.length && knownBoarName(p.sow, names);
       var boarIsSow = bt.length === 1 ? bt[0].sow && !bt[0].boar : !bt.length && /^(?:sow\s+|gilt\s+)?\d/i.test(p.boar);
       if (p.swapOk && sowIsBoar && boarIsSow) { var x = p.sow; p.sow = cleanSow(p.boar); p.boar = x; }
+      var boarSaid = p.boar;
       p.boar = closeKnown(p.boar, 'boar', names);
+      if (p.boar && nameKey(p.boar) !== nameKey(boarSaid)) swapped = 'I used the boar “' + p.boar + '” for “' + boarSaid + '”. Check the boar.';
     }
     p.sow = closeKnown(p.sow, 'sow', names);
     if (/^(?:bred|bread|breed|brad)$/i.test(p.sow)) p.sow = '';
@@ -2950,6 +3000,7 @@ window.readLogo = function () {
     else if (p.noDue) warn.push('I did not catch the due date. Pick the date.');
     else if (p.date && p.date > toISO(now)) warn.push(p.kind === 'heat' ? 'That date is in the future. Check it.' : 'That breeding date is in the future. Check it.');
     else if (p.date && dayDiff(toISO(now), p.date) > 150) warn.push('That date is ' + monthsAgo(p.date) + '. Check it.');
+    if (swapped && p.boar) warn.push(swapped);
     p.sow = p.sow.slice(0, 60); if (p.boar) p.boar = p.boar.slice(0, 60);
     return { kind: p.kind, sow: p.sow, boar: p.boar || '', type: p.type || '', date: p.date, time: p.time, part: p.part, warn: warn.join(' '), careful: warn.length > 0, many: !!p.many, dateSaid: p.dateSaid, dueSaid: p.dueSaid };
   }
@@ -3019,7 +3070,7 @@ window.readLogo = function () {
   function seek(s, asked) { s = key(s).replace(/[\s-]+/g, ' '); return asked ? s.replace(/^(?:sow|gilt)\s+(?=\S)/, '') : s; }
 
   /* ---------- Helpful dates ---------- */
-  var HEAT_DAYS = 20, FARROW_DAYS = 114, LOOK_AHEAD = 14, KEEP_OVERDUE = 7, KEEP_FARROW_OVERDUE = 30, HEAT_BADGE_DAYS = 3;
+  var HEAT_DAYS = 20, FARROW_DAYS = 114, LOOK_AHEAD = 14, KEEP_OVERDUE = 7, KEEP_FARROW_OVERDUE = 30, CRATE_SOON = 7;
   var HEAT_LOOK_AHEAD = HEAT_DAYS;   // so a sow shows on Coming in from the day she is bred
   function plusDays(iso, n) { return toISO(addDays(fromISO(iso), n)); }
   function daysUntil(iso) { return dayDiff(iso, toISO(new Date())); }
@@ -3209,10 +3260,10 @@ window.readLogo = function () {
   }
   // Keep each Breeding and Farrowing entry on a single line: make the lettering smaller until it all fits.
   // Nothing is ever cut off with "...".
-  function fitLines() {
+  function fitLines(rows) {
     // Measure every line first, then shrink only the ones that do not fit (one layout, not one per row)
     var nodes = [];
-    Array.prototype.forEach.call(document.querySelectorAll('.row.line'), function (row) {
+    Array.prototype.forEach.call(rows || document.querySelectorAll('.row.line'), function (row) {
       var a = row.querySelector('.main'), b = row.querySelector('small');
       if (a) nodes.push([a, 19]);
       if (b) nodes.push([b, 15]);
@@ -3225,7 +3276,7 @@ window.readLogo = function () {
       var size = parseFloat(n[0].style.fontSize);
       while (n[0].scrollWidth > n[0].clientWidth + 1 && size > (n[1] > 16 ? 16 : 13)) { size -= 0.5; n[0].style.fontSize = size + 'px'; }
     });
-    over.filter(function (n) { return n[0].scrollWidth > n[0].clientWidth + 1; }).forEach(function (n) { var row = n[0].closest('.row'); if (row) row.classList.add('wrap'); });
+    over.filter(function (n) { return n[0].scrollWidth > n[0].clientWidth + 1; }).forEach(function (n) { var row = n[0].closest('.row'); if (row) row.classList.add('twoline'); });
   }
   window.addEventListener('resize', fitLines);
   function dateShort(iso) { return shortDate(iso); }
@@ -3245,8 +3296,10 @@ window.readLogo = function () {
     function more(to) {
       var bit = document.createDocumentFragment();
       for (; at < to && at < items.length; at++) bit.appendChild(make(items[at]));
+      var rows = Array.prototype.slice.call(bit.querySelectorAll('.row.line'));
       ul.insertBefore(bit, end);
       drawn[name] = at;
+      return rows;
     }
     if (!window.IntersectionObserver || items.length <= ROWS) { more(items.length); return; }
     end = el('li', 'more'); end.setAttribute('aria-hidden', 'true');
@@ -3254,10 +3307,10 @@ window.readLogo = function () {
     more(Math.max(ROWS, drawn[name] || 0));
     var io = rowWatch[name] = new IntersectionObserver(function (seen) {
       if (!seen.some(function (x) { return x.isIntersecting; })) return;
-      more(at + ROWS);
+      fitLines(more(at + ROWS));
       io.unobserve(end);
       if (at < items.length) io.observe(end); else { io.disconnect(); end.remove(); }
-    }, { rootMargin: '1500px 0px' });
+    }, { root: ul.closest('.sheet'), rootMargin: '1500px 0px' });      // a page that scrolls by itself is measured by its own window
     if (at < items.length) io.observe(end); else end.remove();
   }
   function makeRow(r, withTag, onTap) {
@@ -3305,7 +3358,7 @@ window.readLogo = function () {
     mainScroll = window.scrollY || 0;
     currentSow = name;
     sowFromHerd = fromHerd || null;
-    $('backBtn').textContent = '\u2039 Back to ' + (sowFromHerd ? 'My herd' : BACK_TO[tab] || 'list');
+    $('backBtn').setAttribute('aria-label', 'Back to ' + (sowFromHerd ? 'My herd' : BACK_TO[tab] || 'list'));
     $('mainView').hidden = true;
     $('sowView').hidden = false;
     clearToast();
@@ -3326,7 +3379,7 @@ window.readLogo = function () {
   function renderSow() {
     if (currentSow == null) return;
     var k = key(currentSow);
-    var rows = sorted(everything().filter(function (r) { return key(r.sow) === k; }));
+    var rows = sorted(allBreedingsEver().concat(allHeatsEver()).filter(function (r) { return key(r.sow) === k; }));      // archived ones are part of her history
     if (!rows.length) { closeSow(); return; }
     $('sowTag').textContent = rows[0].sow;
     var breds = rows.filter(function (r) { return !isHeat(r); });
@@ -3360,7 +3413,8 @@ window.readLogo = function () {
     list.textContent = '';
     // Breedings only: her heats are on the Heat page
     breds.forEach(function (r) {
-      list.appendChild(makeRow(r, false, function () { openSheet('breeding', r, null); }));
+      var li = makeRow(r, false, function () { openSheet('breeding', r, null); });
+      list.appendChild(r.arch ? frozenRow(li) : li);
     });
   }
   $('backBtn').addEventListener('click', function () {
@@ -3381,7 +3435,7 @@ window.readLogo = function () {
   // Earlier versions kept the dam's breeding in its own box. It now lives in the Dam box.
   function tidyLitters() {
     data.litters.forEach(function (l) {
-      if (l.line) { l.dam = nameIn(l.dam + ' ' + l.line); l.line = ''; l.updated = tick(); }
+      if (l.line) { var was = litSnap(l); l.dam = nameIn(l.dam + ' ' + l.line); l.line = ''; litMark(l, was, tick()); }
     });
   }
   function count(v) { var n = parseInt(v, 10); return isNaN(n) || n < 0 ? '' : n; }
@@ -3425,7 +3479,7 @@ window.readLogo = function () {
     var who = el('span', 'who');
     who.appendChild(el('b', '', pedigree(l)));
     var sub = [pigCounts(l), l.notes].filter(function (x) { return x; }).join(' · ');
-    if (sub) who.appendChild(el('small', '', sub));
+    if (sub) who.appendChild(el('small', 'two', sub));
     b.appendChild(who);
     var when = el('span', 'when');
     if (l.date) { when.appendChild(el('b', '', shortDate(l.date))); when.appendChild(document.createTextNode('Farrowed')); }
@@ -3435,46 +3489,53 @@ window.readLogo = function () {
     return li;
   }
   // One litter, with everything about it spelled out
-  var viewing = null;
+  var viewing = null, viewArch = false;
   function openLitterView(l, archived) {
-    viewing = l;
-    $('lvEdit').hidden = !!archived;   // archived litters are view-only
-    var fromHerd = !$('herdSheet').hidden;
-    $('lvBack').textContent = fromHerd ? '\u2039 Back to her litters' : archived ? '\u2039 Back to archive' : '\u2039 All litters';
+    viewing = l; viewArch = !!archived;
+    $('lvBack').setAttribute('aria-label', !$('herdSheet').hidden ? 'Back to her litters' : archived ? 'Back to archive' : 'Back to all litters');
+    drawLitterView();
+    $('litterView').hidden = false;
+    $('litterView').scrollTop = 0;
+  }
+  // Drawn again when something changed while it is open: a shot marked here, or a change from another phone
+  function freshLitterView() {
+    var now = litterById(viewing.id);
+    if (!now) { closeLitterView(); toast('That litter is not here any more', 0, { kind: 'ask' }); return; }
+    viewing = now; viewArch = data.archived.indexOf(now) >= 0;
+    drawLitterView();
+  }
+  function drawLitterView() {
+    var l = viewing, archived = viewArch, fromHerd = !$('herdSheet').hidden;
+    $('lvEdit').hidden = archived;   // archived litters are view-only
     $('lvNum').textContent = l.num;
     $('lvPed').textContent = pedigree(l);
     var box = $('lvLines');
     box.textContent = '';
-    function line(label, value) {
+    function line(label, value, late) {
       var d = el('div');
       d.appendChild(el('span', '', label));
-      d.appendChild(el('b', 'plain', value || 'Not entered'));
+      d.appendChild(el('b', 'plain' + (late ? ' late' : ''), value || 'Not entered'));
       box.appendChild(d);
     }
-    line('Litter number', l.num);
-    line('Sire (boar)', l.sire);
-    line('Dam', l.dam);
-    line('Males', l.males === '' || l.males == null ? '' : String(l.males));
-    line('Females', l.females === '' || l.females == null ? '' : String(l.females));
-    if (l.males !== '' && l.males != null && l.females !== '' && l.females != null) line('Total pigs', String(l.males + l.females));
+    line('Sow', l.dam);
+    line('Boar', l.sire);
+    line('Pigs', pigsIn(l).replace('Pigs not entered', ''));
     line('Farrowed', l.date ? niceDate(l.date) : '');
     TASKS.forEach(function (t) {
-      var done = taskDone(l, t.k);
+      var done = taskDone(l, t.k), due = l.date ? plusDays(l.date, t.day) : '', over = !!due && !done && !archived && daysUntil(due) < 0;
       var text = !l.date ? 'Needs a farrowing date'
         : done ? (t.k === 'wean' ? 'Weaned ' : 'Given ') + shortDate(done) + (t.k === 'wean' && l.weanedCount !== '' && l.weanedCount != null ? ', ' + l.weanedCount + ' pigs' : '')
-        : 'Due ' + niceDate(plusDays(l.date, t.day));
-      line(t.label + ' (' + t.age + ')', text);
+        : (over ? 'Overdue, was due ' : 'Due ') + niceDate(due);
+      line(t.label + ' (' + t.age + ')', text, over);
       if (archived || !l.date) return;
       var go = el('button', 'linkbtn', done ? 'Change' : t.k === 'wean' ? 'Mark weaned' : 'Mark done');
       go.type = 'button'; go.setAttribute('aria-label', go.textContent + ': ' + t.label);
-      go.addEventListener('click', function () { closeLitterView(); openTask({ l: l, t: t, due: plusDays(l.date, t.day), done: done }); });
+      go.addEventListener('click', function () { openTask({ l: l, t: t, due: due, done: done }); });      // this page stays open underneath
       box.lastChild.appendChild(go);
     });
     line('Notes', l.notes);
     drawLitterMoney();
-    $('lvDam').hidden = !!archived || fromHerd || !damSow(l);
-    $('litterView').hidden = false;
-    $('litterView').scrollTop = 0;
+    $('lvDam').hidden = archived || fromHerd || !damSow(l);
   }
   function drawLitterMoney() {
     var sold = litterSales(viewing), list = $('lvSales');
@@ -3496,7 +3557,7 @@ window.readLogo = function () {
   }
   function openLitter(l) {
     editingLitter = l && l.id ? l : null;
-    $('litterTitle').textContent = editingLitter ? 'Edit litter' : 'New litter';
+    $('litterTitle').textContent = editingLitter ? 'Edit litter' : 'Add litter';
     $('lNum').value = l && l.num != null ? l.num : nextLitterNumber();
     $('lSire').value = l && l.sire ? l.sire : '';
     $('lDam').value = l && l.dam ? l.dam : '';
@@ -3531,8 +3592,8 @@ window.readLogo = function () {
     $('lSire').classList.toggle('missing', !sire);
     $('lDam').classList.toggle('missing', !dam);
     if (!num) { toast('Add the litter number'); $('lNum').focus(); return; }
-    if (!sire) { toast('Add the sire'); $('lSire').focus(); return; }
-    if (!dam) { toast('Add the dam'); $('lDam').focus(); return; }
+    if (!sire) { toast('Add the boar'); $('lSire').focus(); return; }
+    if (!dam) { toast('Add the sow'); $('lDam').focus(); return; }
     if (badCount('lMales', 'males') || badCount('lFemales', 'females')) return;
     var l = editingLitter, on = $('lDate').value || '', had = l ? l.date || '' : '';
     if (on && on !== had && litterSaid !== 'd' + on) {
@@ -3549,6 +3610,7 @@ window.readLogo = function () {
       }
     }
     if (!l) { l = { id: newId(), kind: 'litter', created: Date.now() }; data.litters.push(l); }
+    var litWas = litSnap(l);
     l.num = num;
     l.sire = editingLitter ? sire : matchKnown(sire, 'boar');
     l.dam = dam;
@@ -3557,16 +3619,29 @@ window.readLogo = function () {
     l.females = count($('lFemales').value);
     l.date = $('lDate').value || '';
     l.notes = trimmed($('lNotes').value).slice(0, 300);
-    l.updated = tick();
+    litMark(l, litWas, tick());
     // The dam was changed: money made from this litter follows it to the right sow
-    data.sales.forEach(function (x) { if (x.litter === l.id && key(x.sow) !== key(litterSow(l))) { x.sow = litterSow(l); x.updated = tick(); } });
-    var ok = save();
+    settleMoney([l]);
+    var ok = save(), back = litterBack;
     closeLitter();
     render();
+    if (back) openLitterView(l);                       // edited from its own page: back to that page
     if (ok) flashSaved();
     toast(ok ? 'Saved: litter ' + l.num + ', ' + pedigree(l) : 'Could not save to this phone. Check storage settings.');
     if (ok && on !== had) offerFarrowed(l);
   });
+  // Writes the litter's own sow on its money, so the money is still hers if the litter is ever deleted. Returns how much there is.
+  function settleMoney(litters) {
+    var sowOf = saleSows(), here = Object.create(null), sum = [];
+    litters.forEach(function (l) { here[l.id] = true; });
+    data.sales.forEach(function (x) {
+      if (!x.litter || !here[x.litter]) return;
+      sum.push(x);
+      var to = sowOf(x);
+      if (key(x.sow) !== key(to)) { x.sow = to; x.updated = tick(); }
+    });
+    return sumSales(sum);
+  }
   // A litter was saved for a sow still waiting to farrow: ask if she should be marked farrowed. Nothing changes unless it is tapped.
   function offerFarrowed(l) {
     if (!l.date || daysUntil(l.date) > 0) return;
@@ -3589,10 +3664,13 @@ window.readLogo = function () {
       litterArmed = true;
       $('lDelete').classList.add('armed');
       $('lDelete').textContent = 'Tap again to delete';
-      litterArmTimer = setTimeout(disarmLitterDelete, 4000);
+      var hers = sumSales(litterSales(editingLitter));
+      if (hers) toast('This litter has ' + money(hers) + '. If you delete it, the money stays on ' + litterSow(editingLitter) + '’s page.', 6000, { kind: 'ask' });
+      litterArmTimer = setTimeout(disarmLitterDelete, hers ? 7000 : 4000);
       return;
     }
     var id = editingLitter.id, was = editingLitter;
+    settleMoney([was]);
     data.litters = data.litters.filter(function (l) { return l.id !== id; });
     data.gone.push({ id: id, updated: tick() });
     save(); closeLitter(); render(); toastDeleted(was, 'Litter deleted');
@@ -3718,7 +3796,16 @@ window.readLogo = function () {
       + TASKS.filter(function (t) { return t.k !== 'wean'; }).map(function (t) { return t.label + ' at ' + t.age; }).join(', ')
       + '. Tap one to mark it done. Weaning is on the Jobs side. Add or change them with Litter vaccination schedule.';
   }
-  // The crate heads-up in days (from a farrowing reminder whose note mentions a crate), for the Farrowing list
+  // Putting a sow in a crate is a job: on the day of this person's own crate reminder, or on her due date when they have none.
+  // It stays until someone marks it done (r.crated on the breeding, so it clears for the whole farm) or she farrows.
+  function crateJobs() {
+    var ahead = crateDaysSetting();
+    return outlook().filter(function (o) { return o.farrow && daysUntil(o.farrow) >= -KEEP_FARROW_OVERDUE; }).map(function (o) {
+      return { o: o, due: plusDays(o.farrow, -ahead), done: o.bred.crated || '' };
+    });
+  }
+  function crateJobsOpen() { return crateJobs().filter(function (x) { return !x.done && daysUntil(x.due) <= CRATE_SOON; }); }
+  // The crate heads-up in days (from a farrowing reminder whose note mentions a crate)
   function crateDaysSetting() {
     return S.farrowRem.filter(function (e) { return /crate/i.test(e.t || ''); }).reduce(function (m, e) { return Math.max(m, e.d); }, 0);
   }
@@ -3728,8 +3815,9 @@ window.readLogo = function () {
   var SET_DEFAULTS = {
     name: '', hour: 8,
     // Reminder lists: as many as you like, each { d: days before, date: or a date, t: note }
-    heatRem: [{ d: 5, date: '', t: '' }, { d: 0, date: '', t: '' }],
-    farrowRem: [{ d: 5, date: '', t: 'Put her in a crate' }, { d: 0, date: '', t: '' }],
+    // Everyone starts with the day itself: back in heat, and due to farrow
+    heatRem: [{ d: 0, date: '', t: '' }],
+    farrowRem: [{ d: 0, date: '', t: '' }],
     lrem: {},                             // your reminders for each litter vaccination (and 'wean')
     // Only used once, to start the farm's shared litter schedule from this phone's older settings
     vaccines: [{ id: 'parasail', name: 'Parasail', age: 10, on: true }, { id: 'vacc', name: 'Vaccinations', age: 21, on: true }],
@@ -3744,9 +3832,13 @@ window.readLogo = function () {
   function hourLabel(h) { return (h % 12 || 12) + ' ' + (h < 12 ? 'AM' : 'PM'); }
   function vaccName(v) { return trimmed(v.name || '') || 'Vaccination'; }
   function applySettings() { buildTasks(); }
-  function loadSettings() {
+  function loadSettings(fresh) {
     var got = {};
-    try { got = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {}; } catch (e) {}
+    var brandNew = !!fresh;
+    if (!fresh) try {
+      brandNew = localStorage.getItem(SET_KEY) == null && localStorage.getItem('sowtracker.v1') == null;      // nothing on this phone yet
+      got = JSON.parse(localStorage.getItem(SET_KEY) || '{}') || {};
+    } catch (e) {}
     S = {};
     Object.keys(SET_DEFAULTS).forEach(function (k) {
       S[k] = got[k] !== undefined && typeof got[k] === typeof SET_DEFAULTS[k] ? got[k] : JSON.parse(JSON.stringify(SET_DEFAULTS[k]));
@@ -3763,13 +3855,13 @@ window.readLogo = function () {
     });
     // Before reminder lists: one heads-up and an on-the-day choice each; carry those choices over
     var none = { d: 0, date: '', t: '' };
-    if (!Array.isArray(got.heatRem)) {
+    if (!Array.isArray(got.heatRem) && !brandNew) {
       S.heatRem = [];
       var he = typeof got.heatEarly === 'number' ? got.heatEarly : 5;
       if (he) S.heatRem.push({ d: he, date: '', t: '' });
       if (got.heatDay !== false) S.heatRem.push(none);
     }
-    if (!Array.isArray(got.farrowRem)) {
+    if (!Array.isArray(got.farrowRem) && !brandNew) {
       S.farrowRem = [];
       var cd = typeof got.crateDays === 'number' ? got.crateDays : 5;
       if (cd) S.farrowRem.push({ d: cd, date: '', t: 'Put her in a crate' });
@@ -3783,6 +3875,7 @@ window.readLogo = function () {
     S.heatRem = cleanRem(S.heatRem);
     S.farrowRem = cleanRem(S.farrowRem);
     Object.keys(S.lrem).forEach(function (k) { S.lrem[k] = cleanRem(S.lrem[k]); });
+    if (brandNew) { try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} }     // so it is not mistaken for an older phone next time
     applySettings();
   }
   function saveSettings() {
@@ -3794,10 +3887,20 @@ window.readLogo = function () {
   // On a farm, this phone's notification settings are shared with the farm's other phones, so any of them can
   // work out this phone's reminders when something changes (even if this phone's app is not opened).
   var PREF_FIELDS = ['name', 'hour', 'heatRem', 'farrowRem', 'lrem', 'sowVaccOn', 'reportEvery', 'jobsOn', 'chatOn'];
+  var FRESH_KEY = 'sowtracker.v1.fresh';       // set at sign out: these settings are the standard ones, not anyone's choice
   function sharePrefs() {
     if (!share || !share.token || !share.memberId) return;
     var id = 'pf' + String(share.memberId).toLowerCase();
     var p = data.prefs.filter(function (x) { return x.id === id; })[0];
+    if (readKey(FRESH_KEY)) {
+      if (!share.ver) return;                  // the farm's records are not here yet
+      writeKey(FRESH_KEY, null);
+      if (p) {
+        PREF_FIELDS.forEach(function (k) { if (typeof p[k] === typeof SET_DEFAULTS[k] && (k !== 'name' || !S.name)) S[k] = JSON.parse(JSON.stringify(p[k])); });
+        try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {}
+        savePhoneSoon(); applySettings(); render(); syncPushSoon();
+      }
+    }
     var want = { member: share.memberId, notify: !!myEndpoint && !pushLost };
     PREF_FIELDS.forEach(function (k) { want[k] = S[k]; });
     if (p && PREF_FIELDS.concat(['member', 'notify']).every(function (k) { return JSON.stringify(p[k]) === JSON.stringify(want[k]); })) return;
@@ -3817,13 +3920,13 @@ window.readLogo = function () {
       ids.forEach(function (id) {
         var p = data.prefs.filter(function (x) { return x.member === id; })[0];
         if (!p || !p.notify) return;
-        S = JSON.parse(JSON.stringify(mine));
+        S = JSON.parse(JSON.stringify(mine)); remMember = id;
         PREF_FIELDS.forEach(function (k) { if (p[k] !== undefined) S[k] = p[k]; });
         // The nearest 400, by date (not the order they were made in, which put jobs and the report last)
         lists[id] = reminderList().filter(function (x) { return x.date >= from && x.date <= until; })
           .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).slice(0, 400);
       });
-    } finally { S = mine; remGrace = 0; buildTasks(); }
+    } finally { S = mine; remMember = ''; remGrace = 0; buildTasks(); }
     return lists;
   }
   function sendFarmReminders() {
@@ -4016,7 +4119,7 @@ window.readLogo = function () {
     if (!list.length) return 0;
     var a = makeArchive(name, t), now = tick();
     if (t === 'farrow') { list.forEach(function (r) { r.farArch = a.id; r.updated = now; }); return list.length; }
-    list.forEach(function (r) { r.arch = a.id; r.updated = now; data.archived.push(r); });
+    list.forEach(function (r) { var was = litSnap(r); r.arch = a.id; litMark(r, was, now); data.archived.push(r); });
     if (t === 'breeding') { var gone = {}; list.forEach(function (r) { gone[r.id] = true; }); data.breedings = data.breedings.filter(function (r) { return !gone[r.id]; }); } else if (t === 'heat') { var hg = {}; list.forEach(function (r) { hg[r.id] = true; }); data.heats = data.heats.filter(function (r) { return !hg[r.id]; }); } else data.litters = [];
     return list.length;
   }
@@ -4032,11 +4135,13 @@ window.readLogo = function () {
     var used = Object.create(null);
     data.litters.forEach(function (l) { used[String(l.num)] = 1; });
     archiveItems(a).sort(function (x, y) { return (x.date || '') < (y.date || '') ? -1 : (x.date || '') > (y.date || '') ? 1 : 0; }).forEach(function (r) {
-      delete r.arch; r.updated = now; n++;
+      var was = litSnap(r);
+      delete r.arch; n++;
       if (r.kind === 'litter') {
         if (r.num != null && r.num !== '' && used[String(r.num)]) r.num = nextLitterNumber();
         used[String(r.num)] = 1;
       }
+      litMark(r, was, now);
       (r.kind === 'litter' ? data.litters : isHeat(r) ? data.heats : data.breedings).push(r);
     });
     data.archived = data.archived.filter(function (r) { return r.arch; });
@@ -4053,6 +4158,7 @@ window.readLogo = function () {
       data.gone.push({ id: a.id, updated: now });
       return;
     }
+    settleMoney(archiveItems(a).filter(function (r) { return r.kind === 'litter'; }));
     archiveItems(a).forEach(function (r) { data.gone.push({ id: r.id, updated: now }); });
     data.archived = data.archived.filter(function (r) { return r.arch !== a.id; });
     data.archives = data.archives.filter(function (x) { return x.id !== a.id; });
@@ -4120,7 +4226,7 @@ window.readLogo = function () {
   function openArchives() {
     archNow = null;
     $('archTitle').textContent = 'Archives';
-    $('archBack').textContent = '‹ Back';
+    $('archBack').setAttribute('aria-label', 'Back');
     $('archListWrap').hidden = false;
     $('archDetail').hidden = true;
     var list = $('archList');
@@ -4155,7 +4261,7 @@ window.readLogo = function () {
     archNow = a;
     var items = archiveItems(a), w = TAB_WORDS[a.tab] || TAB_WORDS.breeding;
     $('archTitle').textContent = a.name;
-    $('archBack').textContent = '‹ All archives';
+    $('archBack').setAttribute('aria-label', 'Back to all archives');
     $('archListWrap').hidden = true;
     $('archDetail').hidden = false;
     $('archName').value = a.name;
@@ -4205,7 +4311,9 @@ window.readLogo = function () {
       archArmed = true;
       $('archDelete').classList.add('armed');
       $('archDelete').textContent = 'Tap again to delete for good';
-      archArmTimer = setTimeout(disarmArchDelete, 4000);
+      var earned = archNow.tab === 'litters' ? sumSales([].concat.apply([], archiveItems(archNow).map(litterSales))) : 0;
+      if (earned) toast('These litters have ' + money(earned) + '. If you delete them, the money stays on each sow’s page.', 6000, { kind: 'ask' });
+      archArmTimer = setTimeout(disarmArchDelete, earned ? 7000 : 4000);
       return;
     }
     deleteArchive(archNow);
@@ -4220,7 +4328,7 @@ window.readLogo = function () {
     var done = o.farrowedOn, left = daysUntil(o.due);
     return lineRow(
       [o.sow, o.bred.boar, done ? 'Farrowed ' + dateShort(done) : dateShort(o.due)],
-      done ? 'Bred ' + shortDate(o.bred.date) : dueText(o.due) + ' \u00B7 bred ' + shortDate(o.bred.date) + (o.bred.settled ? ' \u00B7 marked bred' : '') + (crateDaysSetting() && left <= crateDaysSetting() ? ' \u00B7 crate her' : ''),
+      done ? 'Bred ' + shortDate(o.bred.date) : dueText(o.due) + ' \u00B7 bred ' + shortDate(o.bred.date) + (o.bred.settled ? ' \u00B7 marked bred' : '') + (o.bred.crated ? ' \u00B7 in a crate' : left <= crateDaysSetting() ? ' \u00B7 crate her' : ''),
       done ? 'done' : left < 0 ? 'late' : left <= 1 ? 'soon' : '',
       function () { openFarrow(o); });
   }
@@ -4243,7 +4351,13 @@ window.readLogo = function () {
   }
   function closeFarrow() { $('farrowSheet').hidden = true; farrowNow = null; }
   $('farCancel').addEventListener('click', closeFarrow);
-  $('farSow').addEventListener('click', function () { var o = farrowNow; closeFarrow(); if (o) openSow(o.sow); });
+  $('farSow').addEventListener('click', function () { 
+    var o = farrowNow, from = $('herdSheet').hidden || !herdSowName ? null : { name: herdSowName, menu: herdFromMenu };
+    closeFarrow();
+    if (!o) return;
+    if (!$('herdSheet').hidden) closeHerd();      // her history is a page underneath My herd
+    openSow(o.sow, from);
+  });
   Array.prototype.forEach.call(document.querySelectorAll('[data-fday]'), function (c) {
     c.addEventListener('click', function () { $('farDate').value = toISO(addDays(new Date(), +c.getAttribute('data-fday'))); });
   });
@@ -4285,7 +4399,7 @@ window.readLogo = function () {
   });
   $('farrowAddBtn').addEventListener('click', function () {
     openSheet('breeding', null, null);
-    $('sheetTitle').textContent = 'New sow by due date';
+    $('sheetTitle').textContent = 'Add a sow by due date';
     $('fDate').value = ''; $('fDue').value = ''; syncDue('bred');
     $('fDue').focus();
   });
@@ -4324,6 +4438,44 @@ window.readLogo = function () {
     return li;
   }
   // Weaning shows on the Jobs side, written like a job: "Wean litter 7"
+  function makeCrateRow(x) {
+    var left = daysUntil(x.due), li = el('li');
+    var b = el('button', 'row plain' + (x.done ? ' done' : left < 0 ? ' late' : left <= 1 ? ' soon' : ''));
+    b.type = 'button';
+    var who = el('span', 'who'), when = el('span', 'when');
+    who.appendChild(el('b', '', 'Put ' + x.o.sow + ' in a crate'));
+    who.appendChild(el('small', '', 'Due to farrow ' + shortDate(x.o.farrow)));
+    b.appendChild(who);
+    when.appendChild(el('b', x.done ? '' : left < 0 ? 'late' : left <= 1 ? 'soon' : '', x.done ? 'Done' : listDate(x.due)));
+    when.appendChild(document.createTextNode(x.done ? shortDate(x.done) : dueText(x.due)));
+    b.appendChild(when);
+    b.addEventListener('click', function () { openCrate(x); });
+    li.appendChild(b);
+    return li;
+  }
+  var crateNow = null;
+  function openCrate(x) {
+    crateNow = x;
+    $('crTitle').textContent = 'Put ' + x.o.sow + ' in a crate';
+    $('crInfo').textContent = 'Due to farrow ' + niceDate(x.o.farrow) + '.' + (x.done ? ' Done ' + niceDate(x.done) + '.' : '');
+    $('crDone').textContent = x.done ? 'Not done yet' : 'Done';
+    $('crateSheet').hidden = false;
+    $('crateSheet').scrollTop = 0;
+  }
+  function closeCrate() { $('crateSheet').hidden = true; crateNow = null; }
+  $('crCancel').addEventListener('click', closeCrate);
+  $('crSow').addEventListener('click', function () { var x = crateNow; closeCrate(); if (x) openSow(x.o.sow); });
+  $('crDone').addEventListener('click', function () {
+    var x = crateNow;
+    if (!x) return;
+    var r = data.breedings.filter(function (b) { return b.id === x.o.bred.id; })[0] || x.o.bred;     // another phone's copy may have come in meanwhile
+    r.crated = x.done ? '' : toISO(new Date());
+    r.updated = tick();
+    var ok = save();
+    closeCrate();
+    render();
+    if (ok) { flashSaved(); toast(x.done ? 'Back on the job list' : x.o.sow + ' is in a crate'); }
+  });
   function makeWeanRow(x) {
     var left = daysUntil(x.due);
     var li = el('li');
@@ -4360,13 +4512,16 @@ window.readLogo = function () {
   }
   function renderJobs(q) {
     function match(j) { return !q || key(j.text + ' ' + (j.who || '') + ' ' + (j.by || '')).indexOf(q) !== -1; }
+    function matchCrate(x) { return !q || key('put ' + x.o.sow + ' in a crate').indexOf(q) !== -1; }
     function matchWean(x) { return !q || key('wean litter ' + x.l.num + ' ' + pedigree(x.l)).indexOf(q) !== -1; }
     var weans = litterTasks().filter(function (x) { return x.t.k === 'wean' && matchWean(x); });
     var open = farmJobsOpen().filter(match).map(function (j) { return { due: j.due || '9999', at: j.created, row: function () { return makeJobRow(j); } }; })
       .concat(weans.filter(function (x) { return !x.done; }).map(function (x) { return { due: x.due, at: 0, row: function () { return makeWeanRow(x); } }; }))
+      .concat(crateJobsOpen().filter(matchCrate).map(function (x) { return { due: x.due, at: 0, row: function () { return makeCrateRow(x); } }; }))
       .sort(function (a, b) { return a.due < b.due ? -1 : a.due > b.due ? 1 : a.at - b.at; });
     var done = farmJobsDone().filter(match).map(function (j) { return { done: j.done, row: function () { return makeJobRow(j); } }; })
       .concat(weans.filter(function (x) { return x.done; }).map(function (x) { return { done: x.done, row: function () { return makeWeanRow(x); } }; }))
+      .concat(crateJobs().filter(function (x) { return x.done && matchCrate(x); }).map(function (x) { return { done: x.done, row: function () { return makeCrateRow(x); } }; }))
       .sort(function (a, b) { return a.done < b.done ? 1 : a.done > b.done ? -1 : 0; });
     $('jobsTodo').textContent = ''; $('jobsDone').textContent = '';
     open.forEach(function (o) { $('jobsTodo').appendChild(o.row()); });
@@ -4384,7 +4539,7 @@ window.readLogo = function () {
   }
   function openJob(j) {
     editingJob = j && j.id ? j : null;
-    $('jobTitle').textContent = editingJob ? 'Job' : 'New job';
+    $('jobTitle').textContent = editingJob ? 'Job' : 'Add job';
     $('jText').value = j ? j.text : '';
     $('jDue').value = j && j.due ? j.due : '';
     $('jWho').value = j && j.who ? j.who : '';
@@ -4493,10 +4648,16 @@ window.readLogo = function () {
       return m;
     });
   }
+  // Money from a litter always belongs to that litter's sow, whatever name was on file when it was added
+  function saleSows() {
+    var names = sowNames(), byId = Object.create(null);
+    allLittersEver().forEach(function (l) { byId[l.id] = l; });
+    return function (x) { var l = x.litter && byId[x.litter]; return l ? ownerOf(l.dam, names) || l.dam : x.sow; };
+  }
   function salesBySow() {
     return cachedList('salesBy', function () {
-      var m = Object.create(null);
-      data.sales.forEach(function (x) { var k = key(x.sow); (m[k] = m[k] || []).push(x); });
+      var m = Object.create(null), sowOf = saleSows();
+      data.sales.forEach(function (x) { var k = key(sowOf(x)); (m[k] = m[k] || []).push(x); });
       return m;
     });
   }
@@ -4521,7 +4682,9 @@ window.readLogo = function () {
     var names = Object.create(null);
     data.sows.forEach(function (p) { names[key(p.name)] = p.name; });
     allBreedingsEver().concat(allHeatsEver()).forEach(function (r) { if (!names[key(r.sow)]) names[key(r.sow)] = r.sow; });
-    data.sales.forEach(function (x) { if (!names[key(x.sow)]) names[key(x.sow)] = x.sow; });
+    var litterIds = Object.create(null);
+    if (data.sales.length) allLittersEver().forEach(function (l) { litterIds[l.id] = true; });
+    data.sales.forEach(function (x) { if (!(x.litter && litterIds[x.litter]) && !names[key(x.sow)]) names[key(x.sow)] = x.sow; });     // a litter's money goes by its dam
     if (noDams) return Object.keys(names).map(function (k) { return names[k]; });
     // A sow with only a litter on file ("10-7 QF" is a litter of sow "10-7" when she is on file)
     var dams = Object.create(null);
@@ -4533,10 +4696,14 @@ window.readLogo = function () {
     var k = key(name), p = profileOf(name);
     var bred = passCache ? (bredBySow()[k] || []).slice() : allBreedingsEver().filter(function (r) { return key(r.sow) === k; });
     var litters = (littersBySow()[k] || []).slice();
-    var sales = (passCache ? (salesBySow()[k] || []).slice() : data.sales.filter(function (x) { return key(x.sow) === k; })).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    var sales = (salesBySow()[k] || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     var last = '';
     litters.forEach(function (l) { if (l.date && l.date > last) last = l.date; });
-    bred.forEach(function (r) { if (r.farrowed && r.farrowed > last) last = r.farrowed; });
+    // Marked farrowed counts too, unless her litter from that farrowing is on file: then the litter's own date is right
+    bred.forEach(function (r) {
+      if (!r.farrowed || r.farrowed <= last) return;
+      if (!litters.some(function (l) { return l.date && l.date > r.date && Math.abs(dayDiff(l.date, r.farrowed)) < 60; })) last = r.farrowed;
+    });
     var born = 0, weaned = 0, counted = 0;
     litters.forEach(function (l) {
       var n = (Number(l.males) || 0) + (Number(l.females) || 0);
@@ -4563,33 +4730,40 @@ window.readLogo = function () {
   }
 
   var herdView = 'list', herdSowName = null, herdSowId = '', hsWas = {};    // hsWas: what the details showed when they were filled in
-  function showHerdView(v) {
+  function showHerdView(v, at) {
     herdView = v;
     $('herdList').hidden = v !== 'list';
     $('herdSow').hidden = v !== 'sow';
     $('herdReport').hidden = v !== 'report';
     $('herdLitters').hidden = v !== 'litters';
     $('herdBack').hidden = v === 'list';
-    $('herdSheet').scrollTop = 0;
+    $('herdSheet').scrollTop = at || 0;
     glide($(v === 'list' ? 'herdList' : v === 'sow' ? 'herdSow' : v === 'litters' ? 'herdLitters' : 'herdReport'), v === 'list' ? 'back' : 'side');
   }
   function openHerd() {
     closeDrawer();
+    $('herdSearch').value = ''; drawn.herd = drawn.herdgone = 0; herdSowFrom = 'list'; herdAt = { list: 0, report: 0 };
     $('herdSheet').hidden = false;
     renderHerdList();
     showHerdView('list');
     fitLines();
   }
+  // Where a sow's page was opened from (the list or the Herd report), and how far down each was: Back returns there
+  var herdSowFrom = 'list', herdAt = { list: 0, report: 0 };
+  function herdPlace() { if (!$('herdSheet').hidden && (herdView === 'list' || herdView === 'report')) { herdSowFrom = herdView; herdAt[herdView] = $('herdSheet').scrollTop; } }
+  function herdList() { renderHerdList(); showHerdView('list', herdAt.list); fitLines(); $('herdSheet').scrollTop = herdAt.list; }
   var herdFromMenu = false;   // opened from Options: Close goes back there
   // Anything still being typed is saved before the page changes
   function hsLeave() { var a = document.activeElement; if (a && a.blur && $('herdSheet').contains(a)) a.blur(); }
-  function closeHerd() { hsLeave(); $('herdSheet').hidden = true; herdSowName = null; herdFromMenu = false; }
-  $('herdClose').addEventListener('click', function () { var back = herdFromMenu; closeHerd(); if (back) openDrawer(); });
+  function closeHerd() { hsLeave(); $('herdSheet').hidden = true; herdSowName = null; herdFromMenu = false; $('herdRows').textContent = $('herdGoneRows').textContent = ''; }     // hidden rows would only slow the other pages down
+  $('herdClose').addEventListener('click', function () { var back = herdFromMenu; closeHerd(); herdSowFrom = 'list'; herdAt = { list: 0, report: 0 }; if (back) openDrawer(); });
   $('herdBack').addEventListener('click', function () {
     if (herdView === 'litters') { renderHerdSow(false); showHerdView('sow'); return; }      // back to her page
-    hsLeave(); renderHerdList(); showHerdView('list'); fitLines(); });
+    hsLeave();
+    if (herdView === 'sow' && herdSowFrom === 'report') { renderReport(); showHerdView('report', herdAt.report); fitLines(); $('herdSheet').scrollTop = herdAt.report; herdSowFrom = 'list'; return; }
+    herdList(); });
   var herdSearchTimer;
-  $('herdSearch').addEventListener('input', function () { clearTimeout(herdSearchTimer); herdSearchTimer = setTimeout(renderHerdList, 200); });
+  $('herdSearch').addEventListener('input', function () { clearTimeout(herdSearchTimer); herdSearchTimer = setTimeout(function () { drawn.herd = drawn.herdgone = 0; renderHerdList(); }, 200); });
 
   function renderHerdList() {
     $('herdTitle').textContent = 'My herd';
@@ -4606,17 +4780,19 @@ window.readLogo = function () {
       return lineRow([s.name], sub.join(' · '), '', function () { openHerdSow(s.name); });
     }
     $('herdRows').textContent = ''; $('herdGoneRows').textContent = '';
-    inHerd.filter(match).forEach(function (s) { $('herdRows').appendChild(row(s)); });
-    gone.filter(match).forEach(function (s) { $('herdGoneRows').appendChild(row(s)); });
+    var here = inHerd.filter(match), left = gone.filter(match);
+    fillLong($('herdRows'), here, row, 'herd');
+    fillLong($('herdGoneRows'), left, row, 'herdgone');
+    $('herdNoMatch').hidden = !all.length || !q || here.length + left.length > 0;
     $('herdNone').hidden = all.length > 0;
-    $('herdGoneHead').hidden = !gone.filter(match).length;
+    $('herdGoneHead').hidden = !left.length;
     var total = inHerd.reduce(function (t, s) { return t + s.money; }, 0), goneMoney = gone.reduce(function (t, s) { return t + s.money; }, 0);
     $('herdSummary').textContent = all.length ? plural(inHerd.length, 'sow') + ' in the herd. ' + money(total) + ' made by them in all.' + (goneMoney ? ' ' + money(goneMoney) + ' more from sows no longer in the herd.' : '') : '';
     fitLines();
   }
 
   function openHerdSow(name) {
-    hsLeave();
+    hsLeave(); herdPlace();
     herdSowName = name; herdSowId = (profileOf(name) || {}).id || '';
     if ($('herdSheet').hidden) { closeDrawer(); $('herdSheet').hidden = false; }
     renderHerdSow(true);
@@ -4634,7 +4810,7 @@ window.readLogo = function () {
       box.appendChild(d);
     }
     line('Last litter', s.lastLitter ? niceDate(s.lastLitter) + ' (' + monthsAgo(s.lastLitter) + ')' : 'None yet');
-    var loose = s.sales.some(function (x) { return !x.litter; });
+    var loose = s.sales.some(function (x) { return !x.litter || !litterById(x.litter); });      // its litter may have been deleted
     if (!s.litters && !loose) line('Litters', 'None yet');
     else {
       var tl = el('div', 'tapline'), tb = el('button');
@@ -4671,7 +4847,7 @@ window.readLogo = function () {
     }
     var hasRecords = s.timesBred || s.litters || s.sales.length || data.svaccs.some(function (v) { return key(v.sow) === key(s.name); }) || allHeatsEver().some(function (r) { return key(r.sow) === key(s.name); });
     $('hsDelete').hidden = !s.profile || !!hasRecords;
-    $('hsHistory').hidden = !everything().some(function (r) { return key(r.sow) === key(s.name); });
+    $('hsHistory').hidden = !allBreedingsEver().concat(allHeatsEver()).some(function (r) { return key(r.sow) === key(s.name); });
   }
   // One line of money. withLitter: say which litter it came from
   function saleRow(x, withLitter) {
@@ -4782,7 +4958,8 @@ window.readLogo = function () {
     });
     allLittersEver().forEach(function (l) {
       if (key(ownerOf(l.dam, names)) !== a) return;
-      l.dam = nameIn(to + ' ' + nameIn(l.dam).slice(nameIn(from).length)); touch(l);
+      var was = litSnap(l);
+      l.dam = nameIn(to + ' ' + nameIn(l.dam).slice(nameIn(from).length)); litMark(l, was, now);
     });
     var mine = data.sows.filter(function (p) { return key(p.name) === a; }), other = a === b ? null : profileOf(to);
     mine.forEach(function (p, i) {
@@ -4865,12 +5042,14 @@ window.readLogo = function () {
     if (viewing) drawLitterMoney();
     if (!$('herdSheet').hidden && herdSowName) { if (herdView === 'litters') renderHerdLitters(); else if (herdView === 'sow') renderHerdSow(false); }
   }
+  var saleSaid = '';       // the date still to come that was already asked about
   function openSale(x, l) {
+    saleSaid = x && x.date || '';
     editingSale = x && x.id ? x : null;
     saleFor = editingSale ? null : l || null;
     var from = saleFor || (editingSale && editingSale.litter ? litterById(editingSale.litter) : null);
     $('saleTitle').textContent = editingSale ? 'Money made' : 'Add money made';
-    $('saleSow').textContent = 'Sow: ' + (editingSale ? editingSale.sow : saleFor ? litterSow(saleFor) : herdSowName) + (from ? ', litter ' + from.num : '');
+    $('saleSow').textContent = 'Sow: ' + (editingSale ? saleSows()(editingSale) : saleFor ? litterSow(saleFor) : herdSowName) + (from ? ', litter ' + from.num : '');
     $('saleAmount').value = editingSale ? String(editingSale.amount) : '';
     $('saleNote').value = editingSale ? editingSale.note || '' : '';
     $('saleDate').value = editingSale ? editingSale.date : toISO(new Date());
@@ -4902,6 +5081,8 @@ window.readLogo = function () {
     var ok = isFinite(amount) && amount >= 0;
     $('saleAmount').classList.toggle('missing', !ok);
     if (!ok) { toast('Type the amount, like 450 or 1250.50'); return; }
+    var on = $('saleDate').value;
+    if (on && daysUntil(on) > 0 && saleSaid !== on) { saleSaid = on; toast('That date is still to come. Tap Save again if it is right.', 6000); return; }
     var x = editingSale;
     if (!x) { x = { id: newId(), kind: 'sale', sow: saleFor ? litterSow(saleFor) : herdSowName, created: Date.now() }; if (saleFor) x.litter = saleFor.id; data.sales.push(x); }
     x.amount = Math.round(amount * 100) / 100;
@@ -4934,6 +5115,7 @@ window.readLogo = function () {
     return addMonths(toISO(now), -Number(period));   // Aug 31 minus 6 months is Feb 28, not Mar 3
   }
   function openReport() {
+    herdPlace();
     if ($('herdSheet').hidden) { closeDrawer(); $('herdSheet').hidden = false; }
     renderReport();
     showHerdView('report');
@@ -4944,7 +5126,7 @@ window.readLogo = function () {
   function renderReport() {
     $('herdTitle').textContent = 'Herd report';
     var period = $('hrPeriod').value, from = reportStart(period), today = toISO(new Date());
-    var inPeriod = function (d) { return d && d >= from && d <= today; };
+    var inPeriod = function (d) { return period === 'all' || (d && d >= from && d <= today); };      // all time: everything, dated or not, like My herd
     var sows = herdNames().map(sowStats);
     var active = sows.filter(function (s) { return s.status === 'in'; });
     var litters = allLittersEver().filter(function (l) { return inPeriod(l.date); });
@@ -4957,8 +5139,8 @@ window.readLogo = function () {
     var bred = allBreedingsEver().filter(function (r) { return inPeriod(r.date); });
     var sales = data.sales.filter(function (x) { return inPeriod(x.date); });
     var total = sales.reduce(function (t, x) { return t + (Number(x.amount) || 0); }, 0);
-    var bySow = Object.create(null);
-    sales.forEach(function (x) { var k = key(x.sow); bySow[k] = bySow[k] || { name: x.sow, amount: 0 }; bySow[k].amount += Number(x.amount) || 0; });
+    var bySow = Object.create(null), sowOf = saleSows();
+    sales.forEach(function (x) { var n = sowOf(x), k = key(n); bySow[k] = bySow[k] || { name: n, amount: 0 }; bySow[k].amount += Number(x.amount) || 0; });
     var top = Object.keys(bySow).map(function (k) { return bySow[k]; }).sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
     var sixAgo = addMonths(toISO(new Date()), -6);
     var idle = active.filter(function (s) { return !s.lastLitter || s.lastLitter < sixAgo; });
@@ -5144,7 +5326,7 @@ window.readLogo = function () {
     $('svSheet').hidden = false;
     $('svSheet').scrollTop = 0;
   }
-  function closeSv() { $('svSheet').hidden = true; editingSv = null; }
+  function closeSv() { $('svSheet').hidden = $('svNextSheet').hidden = true; editingSv = null; }
   $('svMode').addEventListener('change', svModeShown);
   $('svDays').addEventListener('change', svDaysHint);
   $('svSow').addEventListener('change', svDaysHint);
@@ -5180,28 +5362,57 @@ window.readLogo = function () {
     if (ok) { flashSaved(); toast((isNew ? what + ' added for ' + v.sow : 'Saved') + (lateRem ? '. The reminder you picked would come too late or has passed, so it comes on ' + shortDate(stNow.due) + ', the day it is due.' : ''), lateRem ? 8000 : 0); }
   });
   function svSched(v) { return JSON.stringify(PARTS.svacc.sched.map(function (f) { return v[f] || ''; })); }
-  $('svGiven').addEventListener('click', function () {
-    var v = editingSv;
-    if (!v) return;
+  // The next date of a repeating one, filled in when a dose is given: counted from the day it was given, so a late shot
+  // moves the next one too. Given right on its day, it counts from the first date each time, so "every 3 months from
+  // Jan 31" goes back to the 31st after a short month, and Feb 29 comes back in leap years.
+  function svNextDue(v, today) {
+    var step = Number(v.repeat), start = isISO(v.anchor) ? v.anchor : v.date, k = 1;
+    if (v.date !== today) return addMonths(today, step);
+    while (addMonths(start, k * step) <= today) k++;
+    return addMonths(start, k * step);
+  }
+  function svRepeats(v) { return v.mode !== 'farrow' && !!v.repeat && v.repeat !== 'none'; }
+  // nextDate: the next one due, for one that repeats on a date
+  function svGive(v, nextDate) {
     var st = svState(v), today = toISO(new Date());
     var dose = Object.create(null); dose[newId()] = today;                                    // its own id: two people's doses on one day are two doses
     v.doses = Object.assign({}, v.doses, dose);
     v.given = (v.given || []).concat([today]).slice(-40);   // the last 40 doses are plenty of history
     if (v.mode === 'farrow') {
       if (v.repeat === 'litter') v.givenFor = st.bred ? st.bred.id : ''; else v.done = today;
-    } else if (v.repeat && v.repeat !== 'none') {
-      // Counted from the first date each time, so "every 3 months from Jan 31" goes back to the 31st
-      // after a short month, and Feb 29 comes back in leap years
-      var start = isISO(v.anchor) ? v.anchor : (v.date || today), step = Number(v.repeat), k = 1, was = v.date || today;
-      while (addMonths(start, k * step) <= today || addMonths(start, k * step) <= was) k++;
-      v.anchor = start;
-      v.date = addMonths(start, k * step);
+    } else if (svRepeats(v)) {
+      v.anchor = v.date === today && nextDate === svNextDue(v, today) ? (isISO(v.anchor) ? v.anchor : v.date) : nextDate;
+      v.date = nextDate;
     } else v.done = today;
     v.rem = svRem(v).filter(function (e) { return !e.date || e.date > today; });   // picked dates that have passed are done
     mark(v, 'sched', tick());
-    save(); closeSv(); render(); flashSaved();
+    var ok = save();
+    closeSvNext(); closeSv(); render();
+    if (!ok) return;
+    flashSaved();
     var next = svState(v);
     toast(v.what + ' given to ' + v.sow + (next.due ? '. Next due ' + niceDate(next.due) + '.' : v.mode === 'farrow' && v.repeat === 'litter' ? '. Next one is set for her next litter.' : '.'));
+  }
+  function closeSvNext() { $('svNextSheet').hidden = true; }
+  $('svNextCancel').addEventListener('click', closeSvNext);
+  $('svGiven').addEventListener('click', function () {
+    var v = editingSv;
+    if (!v) return;
+    if (!svRepeats(v)) { svGive(v, ''); return; }
+    var today = toISO(new Date()), late = !!v.date && v.date < today;
+    $('svNextInfo').textContent = v.what + ' for ' + v.sow + (late ? '. It was due ' + niceDate(v.date) + '.' : '.');
+    $('svNextDate').value = svNextDue(v, today);
+    $('svNextHint').textContent = 'It repeats ' + svRepeatText(v) + '. Change the date if you want it sooner or later.';
+    $('svNextSheet').hidden = false;
+    $('svNextSheet').scrollTop = 0;
+  });
+  $('svNextForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = editingSv, d = $('svNextDate').value;
+    if (!v || $('svNextSheet').hidden) return;
+    if (!isISO(d)) { toast('Pick the next date'); return; }
+    if (d <= toISO(new Date())) { toast('Pick a date after today'); return; }
+    svGive(v, d);
   });
   armButton($('svDelete'), 'Delete this vaccination', 'Tap again to delete', function () {
     var v = editingSv;
@@ -5411,7 +5622,7 @@ window.readLogo = function () {
   function farmMenu() {
     var f = share && share.farm, n = f && f.members ? f.members.length : 0, others = otherFarmList().length, me = acct();
     function put(id, on, note) { $(id).hidden = !on; $(id + 'Note').textContent = note; }
-    put('fmPlan', !$('planCards').hidden || !$('planBuy').hidden, f && f.plan === 'farm' ? 'The Farm plan is on.' : 'You are on the Free plan.');
+    put('fmPlan', !$('planCards').hidden || !$('planBuy').hidden, !f ? '' : f.plan === 'founder' ? 'Founding farm: everything is included.' : f.plan === 'farm' ? 'The Farm plan is on.' : 'You are on the Free plan.');
     put('fmCrew', true, (n ? plural(n, 'person').replace('persons', 'people') : 'Everyone on this farm') + (isOwner() ? '. Send the invite code here.' : '.'));
     put('fmName', !$('farmOwnerBox').hidden, $('newRecBox').hidden ? 'Change what your farm is called.' : 'Change it, or make a new recovery code.');
     put('fmBack', !$('farmBackupBox').hidden, 'Bring back something that was deleted.');
@@ -5438,6 +5649,7 @@ window.readLogo = function () {
     $('drawer').scrollTop = 0;
     if ($('drawer').classList.contains('open')) glide(name ? $('panel-' + name) : $('optMenu'), name ? 'side' : 'back');
     if (name === 'backup') showLastBackup();
+    if (name === 'sharing' && page === 'account' && acct()) acctSync();      // the email may have been changed from the link
     if (name === 'sharing') { if (!movingFarm) $('farmsMsg').textContent = $('joinOtherMsg').textContent = ''; showShareState(); if (share && share.token) { showFarmBackups(); syncShare(); } }
     if (name === 'backup') showAutoBackups();
     if (name === 'settings') { showSettings(); showPushState(); }
@@ -5448,7 +5660,7 @@ window.readLogo = function () {
   function updateMenuNotes() {
     var t = null;
     try { t = localStorage.getItem(KEY + '.backup'); } catch (e) {}
-    $('menuBackup').textContent = t ? 'Last exported ' + agoText(t).toLowerCase() + '.' : 'Not backed up yet.';
+    $('menuBackup').textContent = share ? 'Saved automatically.' : t ? 'Last exported ' + agoText(t).toLowerCase() + '.' : 'Only on this phone so far.';
     $('menuSharing').textContent = share ? farmName() + (share.farm && share.farm.members ? ', ' + plural(share.farm.members.length, 'person').replace('persons', 'people') : '') + '.' : 'Not set up. One account for your whole crew.';
     var pushNote = NATIVE ? (localRemOn() ? 'On, at ' + hourLabel(S.hour) + '. Choose what you are told about.' : 'Off. Turn them on for this phone.') : 'Turn on notifications for this phone.';
     if (pushReady() && Notification.permission === 'granted' && myEndpoint) pushNote = pushLost ? 'Notifications stopped. Tap to turn them on again.' : 'On, at ' + hourLabel(S.hour) + '. Choose what you are told about.';
@@ -5524,7 +5736,7 @@ window.readLogo = function () {
   function hIcon(k, cls) { var s = el('span'); s.innerHTML = '<svg class="' + cls + '" viewBox="0 0 24 24" aria-hidden="true"><path d="' + HICON[k] + '"/></svg>'; return s.firstChild; }
   // Everything with a day, soonest first. Late things belong to today.
   function homeItems(due, jobsOpen) {
-    var out = [], today = toISO(new Date()), crate = crateDaysSetting();
+    var out = [], today = toISO(new Date());
     function add(date, k, title, sub, tap) {
       var left = daysUntil(date);
       out.push({ due: date, on: left < 0 ? today : date, late: left < 0, k: k, title: title, tap: tap,
@@ -5535,7 +5747,9 @@ window.readLogo = function () {
       if (n === null || n < -KEEP_FARROW_OVERDUE) return;
       function tap() { openFarrow(o); }
       add(o.farrow, 'farrow', o.sow + ' is due to farrow', 'Bred to ' + o.bred.boar, tap);
-      if (crate && n >= crate) add(plusDays(o.farrow, -crate), 'farrow', 'Put ' + o.sow + ' in a crate', 'Due to farrow ' + shortDate(o.farrow), function () { openSow(o.sow); });
+    });
+    crateJobs().forEach(function (x) {
+      if (!x.done) add(x.due, 'job', 'Put ' + x.o.sow + ' in a crate', 'Due to farrow ' + shortDate(x.o.farrow), function () { openCrate(x); });
     });
     due.heat.forEach(function (o) {
       if (o.bred && daysUntil(o.nextHeat) < 0) return;       // bred and has not come back: good news, nothing to do
@@ -5651,7 +5865,7 @@ window.readLogo = function () {
     var jobsOpen = jobs.filter(function (x) { return !x.done; });
     var soonSv = svOpen().filter(function (x) { return daysUntil(x.st.due) <= 1; }).length;
     var soonT = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 1; }).length + soonSv
-      + farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 1; }).length;
+      + farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 1; }).length + crateJobsOpen().filter(function (x) { return daysUntil(x.due) <= 1; }).length;
     var due = comingIn();
 
     // Yellow bar at the top when a sow needs watching now (overdue, today or tomorrow)
@@ -5731,7 +5945,7 @@ window.readLogo = function () {
     $('archCount').textContent = data.archives.length
       ? plural(data.archives.length, 'archive') + ' saved.'
       : 'Finished seasons you have put away.';
-    searchEl.placeholder = isJobs ? 'Find a job' : isVacc ? 'Find a sow, litter or vaccine' : isLitters ? 'Find a litter, sire or dam' : 'Find a sow';
+    searchEl.placeholder = isJobs ? 'Find a job' : isVacc ? 'Find a sow, litter or vaccine' : isLitters ? 'Find a litter, sow or boar' : 'Find a sow';
     searchEl.setAttribute('aria-label', searchEl.placeholder);
     listEl.hidden = isDue || isHome || isVacc || isFarrow || isJobs;
     $('vaccView').hidden = !isVacc;
@@ -5785,14 +5999,8 @@ window.readLogo = function () {
     $('nomatch').hidden = !(!isDue && all.length > 0 && rows.length === 0);
     var nb = data.breedings.length, nh = data.heats.length;
     var nDue = due.heat.length;   // Coming in is heat only; sows due to farrow are on the Farrowing screen
-    var nHeatSoon = due.heat.filter(function (o) { return daysUntil(o.nextHeat) <= HEAT_BADGE_DAYS; }).length;   // the number on the Heat button
-    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? plural(nDue, 'sow') : isJobs ? (farmJobsOpen().length + jobsOpen.filter(function (x) { return x.t.k === 'wean'; }).length) + ' to do' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? (jobsOpen.filter(function (x) { return x.t.k !== 'wean'; }).length + svOpen().length) + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
-    $('navBadge').hidden = !nHeatSoon;
-    $('navBadge').textContent = nHeatSoon;
-    $('navBadgeF').hidden = !due.farrow.length;
-    $('navBadgeF').textContent = due.farrow.length;
+    $('count').textContent = tab === 'breeding' ? plural(nb, 'breeding') : tab === 'heat' ? plural(nh, 'heat record') : tab === 'due' ? plural(nDue, 'sow') : isJobs ? (farmJobsOpen().length + crateJobsOpen().length + jobsOpen.filter(function (x) { return x.t.k === 'wean'; }).length) + ' to do' : isLitters ? plural(data.litters.length, 'litter') : isVacc ? (jobsOpen.filter(function (x) { return x.t.k !== 'wean'; }).length + svOpen().length) + ' to do' : isFarrow ? farWaiting.length + ' due' : '';
     $('swFarrow').textContent = 'Farrowing';
-    // Jobs button: farm jobs due today or overdue, plus vaccinations and weaning due within 3 days
     if (!$('panel-settings').hidden && $('drawer').classList.contains('open') && !($('vaccList').contains(document.activeElement))) renderVaccList();
     if (!$('herdSheet').hidden) {
       if (herdView === 'list') renderHerdList();
@@ -5810,9 +6018,13 @@ window.readLogo = function () {
       }
       else if (herdView === 'report') renderReport();
     }
-    var near = jobsOpen.filter(function (x) { return daysUntil(x.due) <= 3; });
-    var jobsSide = farmJobsOpen().filter(function (j) { return j.due && daysUntil(j.due) <= 0; }).length + near.filter(function (x) { return x.t.k === 'wean'; }).length;
-    var vaccSide = near.filter(function (x) { return x.t.k !== 'wean'; }).length + svOpen().filter(function (x) { return daysUntil(x.st.due) <= 3; }).length;
+    if (!$('litterView').hidden && viewing) freshLitterView();
+    // The red numbers are what Home shows for today: due today or overdue
+    var today = toISO(new Date()), dueNow = { farrow: 0, heat: 0, job: 0, shot: 0 };
+    homeItems(due, jobsOpen).forEach(function (x) { if (x.on === today) dueNow[x.k]++; });
+    $('navBadge').hidden = !dueNow.heat; $('navBadge').textContent = dueNow.heat;
+    $('navBadgeF').hidden = !dueNow.farrow; $('navBadgeF').textContent = dueNow.farrow;
+    var jobsSide = dueNow.job, vaccSide = dueNow.shot;
     var jobsNow = jobsSide + vaccSide;
     $('swJobsN').hidden = !jobsSide; $('swJobsN').textContent = jobsSide;      // the two sides add up to the number on the Jobs button
     $('swVaccN').hidden = !vaccSide; $('swVaccN').textContent = vaccSide;
@@ -5836,7 +6048,7 @@ window.readLogo = function () {
   // A screen glides in: up from below, or from the side when going deeper ('side') or coming back ('back')
   function glide(node, way) {
     if (calm.matches || !node || !node.animate) return;
-    var from = way === 'side' ? 'translateX(28px)' : way === 'back' ? 'translateX(-28px)' : 'translateY(12px)';
+    var from = way === 'side' ? 'translateX(16px)' : way === 'back' ? 'translateX(-16px)' : 'translateY(12px)';   // no more than a page's own side space: any further leaves the page too wide on iPhones
     node.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
   }
   document.addEventListener('touchstart', function () {}, { passive: true });      // lets buttons show the press on iPhones
@@ -5903,11 +6115,17 @@ window.readLogo = function () {
     t.addEventListener('touchstart', function (e) { y0 = e.touches[0].clientY; dy = 0; }, { passive: true });
     t.addEventListener('touchmove', function (e) {
       if (y0 === null) return;
-      dy = Math.min(0, e.touches[0].clientY - y0);
+      dy = Math.max(0, e.touches[0].clientY - y0);
       t.classList.add('drag'); t.style.transform = 'translateY(' + dy + 'px)';
     }, { passive: true });
-    function end() { y0 = null; t.classList.remove('drag'); t.style.transform = ''; if (dy < -18) hideToast(); dy = 0; }
+    function end() { y0 = null; t.classList.remove('drag'); t.style.transform = ''; if (dy > 18) hideToast(); dy = 0; }
     t.addEventListener('touchend', end); t.addEventListener('touchcancel', end);
+  })();
+  // How much of the screen the keyboard covers right now
+  if (window.visualViewport) (function () {
+    var vv = window.visualViewport;
+    function kb() { var h = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)); document.documentElement.style.setProperty('--kb', (h > 60 && vv.scale < 1.05 ? h : 0) + 'px'); }
+    vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb);
   })();
   // "Deleted", with a few seconds to take it back. The record comes back on every phone on the farm.
   function toastDeleted(rec, word, after) {
@@ -6000,7 +6218,7 @@ window.readLogo = function () {
     var heat = kind === 'heat';
     editing = record && record.id ? record : null;
     var what = heat ? 'heat record' : 'breeding';
-    $('sheetTitle').textContent = editing ? 'Edit ' + what : heardText ? 'Check this ' + what : 'New ' + what;
+    $('sheetTitle').textContent = editing ? 'Edit ' + what : heardText ? 'Check this ' + what : 'Add ' + what;
     $('heard').hidden = !heardText;
     if (!heardText) heardRaw = '';
     $('heard').textContent = heardText ? (heardTyped ? 'You typed: “' : 'Heard: “') + heardText + (/\)$/.test(heardText) && heardText.indexOf('” (the phone') > 0 ? '' : '”') : '';
@@ -6255,7 +6473,7 @@ window.readLogo = function () {
     if (lost) {
       $('heatWarnSow').textContent = lost.sow;
       $('heatWarnWho').textContent = 'Bred to ' + lost.bred.boar + ' on ' + niceDate(lost.bred.date) + ', due to farrow ' + niceDate(lost.farrow) + '.';
-      $('heatWarnText').textContent = 'She will come off the Farrowing list and her farrowing reminders will stop. Only log it if she came back in heat.'
+      $('heatWarnText').textContent = 'She will come off the Farrowing list and her farrowing reminders will stop. Only add it if she came back in heat.'
         + (daysUntil(lost.farrow) < 0 ? ' If she already farrowed, go back and mark her farrowed first.' : '')
         + ' The breeding stays in your Breedings list. Deleting the heat puts her back on Farrowing.';
       $('heatWarn').hidden = false; $('heatWarn').scrollTop = 0;
@@ -6477,6 +6695,7 @@ window.readLogo = function () {
     var failed = false, webFirst = '';
     try {
       rec = new SR();
+      var mine = rec;
       rec.lang = 'en-US';
       rec.interimResults = true;
       rec.continuous = false;
@@ -6499,15 +6718,18 @@ window.readLogo = function () {
         setStatus(s, 'live');
       };
       rec.onerror = function (ev) {
+        if (rec !== mine) return;                    // the button was tapped again since: this one is over
         failed = true;
         var msg = NO_VOICE;
         if (ev.error === 'no-speech') msg = 'Did not hear anything. Tap the microphone and try again.';
         else if (ev.error === 'network') msg = 'Voice needs a signal right now. Type it below instead.';
         else if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') msg = 'Microphone is blocked. Allow it in Settings, or type below.';
         else if (ev.error === 'aborted') msg = HINT;
+        stopUI();                                    // some phones never say the listening ended after an error
         setStatus(msg, ev.error === 'aborted' ? '' : 'err');
       };
       rec.onend = function () {
+        if (rec !== mine) return;
         stopUI();
         if (webCancelled) return;
         if (tidy(heardSoFar)) { setStatus(HINT); handleText(heardSoFar, webFirst); }
@@ -6525,9 +6747,15 @@ window.readLogo = function () {
   });
 
   /* ---------- Backup: spreadsheet export and restore ---------- */
-  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Notify', 'Age (days)', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount', 'Given for', 'ID', 'Litter ID'];
-  function csvCell(v) {
+  var CSV_HEAD = ['Type', 'Sow', 'Date', 'Time', 'Boar', 'Heat stage', 'Next heat expected', 'Expected farrowing', 'Litter number', 'Males', 'Females', 'Notes', 'Vaccinations given', 'Weaned', 'Number weaned', 'Archive', 'Farrowed', 'Farrowing archive', 'Marked bred', 'Vaccine', 'Schedule', 'Repeat', 'Given', 'Vaccination done', 'Notify', 'Age (days)', 'Job', 'For', 'Added by', 'Job done', 'Breed', 'Born', 'Status', 'Amount', 'Given for', 'ID', 'Litter ID', 'Put in crate'];
+  // Excel turns the ear notch 12-4 into April or December 12, 007 into 7 and 1.10 into 1.1. Written as ="12-4" it leaves them alone.
+  var CSV_NAMES = ['Sow', 'Boar', 'Litter number', 'Notes', 'Breed', 'Vaccine', 'Archive', 'Farrowing archive', 'Job', 'For', 'Added by', 'ID', 'Litter ID'];
+  var EXCEL_EATS = /^(0\d+|\d+\.\d*0|\d{12,}|\d+e\d+|\d{1,4} *[-\/] *\d{1,4}( *[-\/] *\d{1,4})?|\d{1,2}:\d{2}|\d{1,4}[- ]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*([- ]?\d{1,4})?|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[- ]?\d{1,4})$/i;
+  // What Excel makes of them, in a file where they were not protected: 4-Dec, Dec-34
+  var EXCEL_ATE = /^(\d{1,2}-(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)-\d{2})$/i;
+  function csvCell(v, i) {
     v = String(v == null ? '' : v);
+    if (CSV_NAMES.indexOf(CSV_HEAD[i]) >= 0 && EXCEL_EATS.test(v)) return '"=' + '""' + v + '""' + '"';
     if (/^[=+\-@\t\r]/.test(v) && !/^-?\d+(\.\d+)?$/.test(v)) v = "'" + v;   // so a spreadsheet never runs text as a formula
     return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }
@@ -6573,7 +6801,7 @@ window.readLogo = function () {
       if (r.type === 'standing') set('Next heat expected', plusDays(r.date, HEAT_DAYS));
     } else {
       set('Boar', r.boar); set('Next heat expected', plusDays(r.date, HEAT_DAYS)); set('Expected farrowing', plusDays(r.date, FARROW_DAYS));
-      set('Farrowed', r.farrowed || ''); set('Farrowing archive', farArchName(r)); set('Marked bred', r.settled || '');
+      set('Farrowed', r.farrowed || ''); set('Farrowing archive', farArchName(r)); set('Marked bred', r.settled || ''); set('Put in crate', r.crated || '');
     }
     return row;
   }
@@ -6591,11 +6819,11 @@ window.readLogo = function () {
       put(row, 'Status', (SOW_STATUS.filter(function (x) { return x[0] === (sw.status || 'in'); })[0] || SOW_STATUS[0])[1]); put(row, 'Notes', sw.notes);
       rows.push(row);
     });
-    var litNum = Object.create(null);
+    var litNum = Object.create(null), sowOf = saleSows();
     allLittersEver().forEach(function (l) { litNum[l.id] = l.num; });
     data.sales.forEach(function (x) {
       var row = blank();
-      put(row, 'Type', 'Money made'); put(row, 'ID', x.id); put(row, 'Sow', x.sow); put(row, 'Date', x.date); put(row, 'Amount', x.amount); put(row, 'Notes', x.note);
+      put(row, 'Type', 'Money made'); put(row, 'ID', x.id); put(row, 'Sow', sowOf(x)); put(row, 'Date', x.date); put(row, 'Amount', x.amount); put(row, 'Notes', x.note);
       if (x.litter) { put(row, 'Litter ID', x.litter); put(row, 'Litter number', litNum[x.litter]); }
       rows.push(row);
     });
@@ -6629,13 +6857,15 @@ window.readLogo = function () {
   function parseCSV(text) {
     var rows = [], row = [], cell = '', q = false, i, c;
     text = text.replace(/^\uFEFF/, '');
+    // Some spreadsheet programs save with semicolons or tabs instead of commas: the first line shows which
+    var top = text.split(/[\r\n]/, 1)[0], by = [',', ';', '\t'].sort(function (a, b) { return top.split(b).length - top.split(a).length; })[0];
     for (i = 0; i < text.length; i++) {
       c = text[i];
       if (q) {
         if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
         else cell += c;
       } else if (c === '"') q = true;
-      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === by) { row.push(cell); cell = ''; }
       else if (c === '\n' || c === '\r') {
         if (c === '\r' && text[i + 1] === '\n') i++;
         row.push(cell); cell = ''; rows.push(row); row = [];
@@ -6701,14 +6931,14 @@ window.readLogo = function () {
     csvDayFirst = dayFirstIn(rows.slice(1), head.map(function (h, i) { return i; }).filter(function (i) { return /date|born|farrowed|weaned|given|bred|done/.test(head[i]) && !/archive|for|number/.test(head[i]); }));
     var noDate = 0;            // entries kept without a date because it could not be read
     var DATE_COLS = ['Date', 'Born', 'Farrowed', 'Weaned', 'Job done'];
-    function get(r, h) { var v = col[h] >= 0 && r[col[h]] != null ? String(r[col[h]]).trim() : ''; return /^'[=+\-@]/.test(v) ? v.slice(1) : v; }
+    function get(r, h) { var v = col[h] >= 0 && r[col[h]] != null ? String(r[col[h]]).trim() : ''; var kept = /^="(.*)"$/.exec(v); return kept ? kept[1] : /^'[=+\-@]/.test(v) ? v.slice(1) : v; }
     // Files from version 27 on carry each entry's ID: an entry already on this phone is skipped, and a new one keeps
     // its ID so it matches the same entry on the farm's other phones instead of making a copy.
     var haveId = Object.create(null), useId = '';
     allRecords().forEach(function (o) { haveId[o.id] = true; });
     function pickId(fallback) { return useId || fallback || newId(); }
     function old(r, h) { var i = head.indexOf(h); return i >= 0 && r[i] != null ? String(r[i]).trim() : ''; }   // columns from earlier versions
-    var added = 0, skipped = 0, bad = 0, stamp = tick();
+    var added = 0, skipped = 0, bad = 0, dated = 0, stamp = tick();
     // An entry that was in a named archive goes back into an archive of that name
     function place(rec, archName, t) {
       rec.id = pickId(); rec.created = stamp++; rec.updated = rec.created;
@@ -6725,6 +6955,8 @@ window.readLogo = function () {
       var rid = get(r, 'ID');
       useId = /^[a-z0-9]{4,40}$/i.test(rid) ? rid : '';
       if (useId && haveId[useId] && key(get(r, 'Type')) !== 'litter vaccination') { skipped++; return; }
+      // A name Excel turned into a date is left out, not brought back as a sow called 4-Dec
+      if (['Sow', 'Boar'].some(function (h) { return col[h] >= 0 && EXCEL_ATE.test(String(r[col[h]] == null ? '' : r[col[h]]).trim()); })) { dated++; return; }
       if (useId) haveId[useId] = true;
       var addedWas = added, blank = DATE_COLS.some(function (h) { return get(r, h) && !readDate(get(r, h)); });
       place1(r);
@@ -6811,6 +7043,7 @@ window.readLogo = function () {
         rec = { sow: sow, boar: nameIn(get(r, 'Boar')), date: date };
         if (readDate(get(r, 'Farrowed'))) rec.farrowed = readDate(get(r, 'Farrowed'));
         if (readDate(get(r, 'Marked bred'))) rec.settled = readDate(get(r, 'Marked bred'));
+        if (readDate(get(r, 'Put in crate'))) rec.crated = readDate(get(r, 'Put in crate'));
         var fa = trimmed(get(r, 'Farrowing archive'));
         if (fa === '(deleted)') rec.farArch = 'deleted';
         else if (fa) rec.farArch = (data.archives.filter(function (x) { return x.tab === 'farrow' && key(x.name) === key(fa); })[0] || makeArchive(fa, 'farrow')).id;
@@ -6824,7 +7057,7 @@ window.readLogo = function () {
     allRecords().forEach(function (o) { live[o.id] = true; });
     data.gone = data.gone.filter(function (g) { return !live[g.id]; });
     seenStamp(stamp);
-    return { added: added, skipped: skipped, bad: bad, noDate: noDate, ok: true };
+    return { added: added, skipped: skipped, bad: bad, noDate: noDate, dated: dated, ok: true };
   }
 
   /* ---------- Handing a file to the phone ---------- */
@@ -6871,7 +7104,7 @@ window.readLogo = function () {
     var n = allRecords().length;
     $('lastBackup').textContent = !n ? 'Nothing to back up yet.'
       : t ? 'Last exported ' + agoText(t).toLowerCase() + '. Send the file to yourself by email or save it to Files.'
-      : share ? 'Not exported yet. Your farm account also keeps your records online.'
+      : share ? 'Your records are saved online automatically. This is only if you want a copy of your own.'
       : 'Not backed up yet. Your records are only on this phone until you export them.';
   }
   $('exportBtn').addEventListener('click', function () {
@@ -6895,7 +7128,7 @@ window.readLogo = function () {
       if (!r.ok) { toast('That is not a spreadsheet from this app'); return; }
       var ok = save(); render(); showLastBackup();
       if (!ok) return;
-      toast('Added ' + plural(r.added, 'entry').replace('entrys', 'entries') + ', ' + r.skipped + ' already here' + (r.bad ? ', ' + r.bad + ' could not be read' : '') + (r.noDate ? '. ' + r.noDate + ' had a date that could not be read, so check those.' : ''), r.bad || r.noDate ? 9000 : 0);
+      toast('Added ' + plural(r.added, 'entry').replace('entrys', 'entries') + ', ' + r.skipped + ' already here' + (r.bad ? ', ' + r.bad + ' could not be read' : '') + (r.noDate ? '. ' + r.noDate + ' had a date that could not be read, so check those.' : '') + (r.dated ? '. ' + r.dated + ' left out: a spreadsheet program turned the name into a date, like 4-Dec. Use a file it has not changed.' : ''), r.bad || r.noDate || r.dated ? 9000 : 0);
     };
     reader.onerror = function () { toast('Could not read that file'); };
     reader.readAsText(f);
@@ -6929,6 +7162,7 @@ window.readLogo = function () {
           body: (e.d ? 'Expected ' + niceDate(o.nextHeat) + '. ' : '') + how });
       });
       if (o.farrow) S.farrowRem.forEach(function (e, i) {
+        if (o.bred.crated && /crate/i.test(e.t || '')) return;        // already done
         var day = plusDays(o.farrow, -e.d);
         if (daysUntil(day) < -remGrace) return;
         var title = e.t ? (/^put her in (a|the) crate$/i.test(e.t) ? 'Put ' + o.sow + ' in a crate' : e.t + ': ' + o.sow)
@@ -6962,12 +7196,18 @@ window.readLogo = function () {
     // Farm jobs with a do-by date: a reminder that day, for the person it is for (or everyone when it is for nobody)
     if (S.jobsOn) data.jobs.forEach(function (j) {
       if (j.done || !j.due || daysUntil(j.due) < -remGrace) return;
-      if (j.who && S.name && key(j.who) !== key(S.name) && crewHas(j.who)) return;       // for a name nobody on the farm uses: everyone is told
+      if (j.who && S.name && key(j.who) !== key(S.name) && key(j.who) !== key(farmNameOf(remMember)) && crewHas(j.who)) return;       // for a name nobody on the farm uses: everyone is told
       out.push({ uid: 'job|' + j.id, date: j.due, title: 'Job due: ' + j.text, body: [j.who ? 'For ' + j.who : '', j.by ? 'Added by ' + j.by : ''].filter(Boolean).join(' \u00B7 ') || 'Farm job' });
     });
     var report = nextReportDate(S.reportEvery);
     if (report) out.push({ date: report, title: 'Your herd report is ready', body: 'Tap to see how the herd has done.', open: 'report' });
     return out;
+  }
+  // The name the farm knows someone by. remMember: whose reminders are being worked out, when it is not this phone's own person
+  var remMember = '';
+  function farmNameOf(id) {
+    var f = share && share.farm, m = f && (f.members || []).filter(function (x) { return x.id === (id || share.memberId); })[0];
+    return m ? m.name : '';
   }
   function crewHas(name) { var f = share && share.farm; return !!f && (f.members || []).some(function (m) { return key(m.name) === key(name); }) || data.prefs.some(function (p) { return p.name && key(p.name) === key(name); }); }
   function pushReady() { return !NATIVE && !!PUSH_URL && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
@@ -7181,7 +7421,11 @@ window.readLogo = function () {
         });
         items.forEach(function (x) { mark[x.uid || x.title] = soon; });
         at = new Date(soon); id = id * 10 + 1;
-      } else items.forEach(function (x) { mark[x.uid || x.title] = at.getTime(); });
+      } else {
+        // The time was moved to later today: what already came this morning does not come twice
+        if (day === today && known) items = items.filter(function (x) { var u = x.uid || x.title, t = known[u]; if (t && t <= now) { mark[u] = t; return false; } return true; });
+        items.forEach(function (x) { mark[x.uid || x.title] = at.getTime(); });
+      }
       if (day <= next.through) next.days[day] = mark;
       remDays.push(day); remEnd = day;
       remIds[day] = byDay[day].map(function (x) { return remCode(x.uid || x.title); });
@@ -7430,13 +7674,13 @@ window.readLogo = function () {
   }
   var shareTimer;
   function shareSoon() { clearTimeout(shareTimer); shareTimer = setTimeout(syncShare, 1500); }
-  function busyEditing() { return !$('sheet').hidden || !$('heatWarn').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('litterView').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden || !$('saleSheet').hidden || !$('sowNewSheet').hidden || !$('memberSheet').hidden || !$('settleSheet').hidden || !$('pickSheet').hidden || !$('svSheet').hidden; }
+  function busyEditing() { return !$('sheet').hidden || !$('heatWarn').hidden || !$('choice').hidden || !$('litterSheet').hidden || !$('taskSheet').hidden || !$('optSheet').hidden || !$('archSheet').hidden || !$('farrowSheet').hidden || !$('jobSheet').hidden || !$('saleSheet').hidden || !$('sowNewSheet').hidden || !$('memberSheet').hidden || !$('settleSheet').hidden || !$('crateSheet').hidden || !$('pickSheet').hidden || !$('svSheet').hidden; }
   function isOwner() { return !!(share && share.farm && share.farm.role === 'owner'); }
   function farmName() { return share && share.farm ? share.farm.name : 'your farm'; }
 
   // A record from another phone, checked before it is used: wrong kinds of values (a broken or tampered
   // phone) are fixed or the record is left out, so one bad record cannot stop the screens working.
-  var REC_DATES = ['date', 'due', 'farrowed', 'settled', 'weaned', 'born'];
+  var REC_DATES = ['date', 'due', 'farrowed', 'settled', 'crated', 'weaned', 'born'];
   var REC_TEXT = ['sow', 'boar', 'name', 'text', 'dam', 'sire', 'num', 'note', 'notes', 'by', 'who', 'what', 'breed', 'status', 'tab', 'time', 'part', 'type', 'kind', 'line', 'givenFor', 'arch', 'farArch', 'mode', 'repeat', 'member', 'litter'];
   var REC_NUMS = ['males', 'females', 'weanedCount', 'amount', 'age', 'days', 'hour'];
   function cleanIn(r) {
@@ -7459,7 +7703,7 @@ window.readLogo = function () {
     }
     if (r.given != null && !Array.isArray(r.given)) r.given = [];
     if (Array.isArray(r.given)) r.given = r.given.filter(isISO);
-    ['at', 'doses'].forEach(function (k) { if (r[k] != null && (typeof r[k] !== 'object' || Array.isArray(r[k]))) delete r[k]; });
+    ['at', 'fa', 'doses'].forEach(function (k) { if (r[k] != null && (typeof r[k] !== 'object' || Array.isArray(r[k]))) delete r[k]; });
     if (r.doses) Object.keys(r.doses).forEach(function (k) { if (!isISO(r.doses[k])) delete r.doses[k]; });
     if (r.rem != null && !Array.isArray(r.rem)) delete r.rem;
     if (Array.isArray(r.rem)) r.rem = r.rem.filter(function (x) { return x && typeof x === 'object' && !Array.isArray(x); });
@@ -7505,6 +7749,22 @@ window.readLogo = function () {
     Object.keys(left).forEach(function (d) { if (left[d]) plain[d] = left[d]; });
     return { known: known, plain: plain };
   }
+  // A litter's own boxes: when each was last changed is kept in r.fa, so one person's pig counts and another's note
+  // both stay. fa.t is the time of the change that wrote it. App versions before 59 leave it as it was, so when it is not
+  // the record's own time, an older version changed the litter last: then the newer copy wins as a whole, as before.
+  var LITTER_BOXES = ['num', 'sire', 'dam', 'date', 'males', 'females', 'notes', 'arch'];
+  function boxAt(r, f) { var t = r.fa && typeof r.fa === 'object' ? r.fa[f] : 0; return typeof t === 'number' && t > 0 ? Math.min(t, r.updated || 0) : 0; }
+  function boxesKept(r) { return !!r.fa && typeof r.fa === 'object' && r.fa.t === r.updated; }
+  function mergeBoxes(out, base, other) {
+    if (!boxesKept(base) || !boxesKept(other)) return;
+    var fa = { t: base.updated };
+    LITTER_BOXES.forEach(function (f) {
+      var tb = boxAt(base, f), to = boxAt(other, f);
+      if (to > tb) { if (other[f] === undefined) delete out[f]; else out[f] = other[f]; }
+      if (Math.max(tb, to)) fa[f] = Math.max(tb, to);
+    });
+    out.fa = fa;
+  }
   function mergeRec(a, b) {
     var first = isNewer(a, b), base = first ? a : b, other = first ? b : a, parts = PARTS[base.kind];
     if (base.deleted || other.deleted || base.kind !== other.kind || !parts) return base;
@@ -7523,6 +7783,7 @@ window.readLogo = function () {
         stamp('d:' + k);
       });
       if (base.done || other.done) out.done = done;
+      mergeBoxes(out, base, other);
     }
     if (base.kind === 'svacc') {
       var x = dosesOf(base), y = dosesOf(other), ids = Object.create(null), all = [], days = Object.create(null);
@@ -7556,7 +7817,20 @@ window.readLogo = function () {
     return dropped;
   }
   // Marks one part of a record (see PARTS) as just changed. The record's own stamp must be the same or later.
-  function mark(r, part, t) { if (!r.at || typeof r.at !== 'object') r.at = {}; r.at[part] = t; r.updated = t; }
+  function mark(r, part, t) { if (!r.at || typeof r.at !== 'object') r.at = {}; if (r.kind === 'litter') keepBoxes(r, t); r.at[part] = t; r.updated = t; }
+  // Before a litter changes: boxes last changed by an older app version, or never timed, count from the record's own time
+  function keepBoxes(l, t) {
+    if (!boxesKept(l)) { l.fa = {}; if (l.updated) LITTER_BOXES.forEach(function (f) { l.fa[f] = l.updated; }); }
+    l.fa.t = t;
+  }
+  // The same for a litter's own boxes (see LITTER_BOXES): litSnap before changing it, litMark after
+  function litSnap(l) { var o = {}; LITTER_BOXES.forEach(function (f) { o[f] = l[f] == null ? '' : l[f]; }); return o; }
+  function litMark(l, was, t) {
+    if (l.kind === 'litter') keepBoxes(l, t);
+    l.updated = t;
+    if (l.kind !== 'litter') return;
+    LITTER_BOXES.forEach(function (f) { if ((l[f] == null ? '' : l[f]) !== was[f]) l.fa[f] = t; });
+  }
   // Take what the service sent and fold it into this phone's copy. Newest change wins; shots and doses are put together.
   var foldedMine = false;      // this phone knew something the farm did not: it is sent again
   function applyShared(records) {
@@ -7607,6 +7881,16 @@ window.readLogo = function () {
      They go back by themselves when the phone is on that farm again, or the person picks them (see drawAside). */
   var ASIDE_KEY = KEY + '.aside';
   function asideWho() { var me = acct(); return me ? me.email || 'apple' : ''; }
+  // The sign-in ended from another phone: remember whose it was until this phone's farm is put away
+  var LAST_WHO = KEY + '.lastwho';
+  function endSession() { writeKey(LAST_WHO, asideWho()); writeKey(ACCT_KEY, null); }
+  // The same person under a new email: what is kept for them on this phone goes with them
+  function sameWho(was, now) {
+    if (was === now) return;
+    var l = asideList(), c = readKey(CHATS_KEY);
+    if (l.length) { l.forEach(function (a) { if (a.who === was) a.who = now; }); writeKey(ASIDE_KEY, l); }
+    if (c) { Object.keys(c).forEach(function (k) { if (c[k].who === was) c[k].who = now; }); writeKey(CHATS_KEY, c); }
+  }
   function asideList() { var l = readKey(ASIDE_KEY); return (Array.isArray(l) ? l : []).filter(function (a) { return a && a.code && Array.isArray(a.records) && a.records.length; }); }
   function putAside(who) {
     var recs = neverSent(), l = asideList();
@@ -7659,6 +7943,12 @@ window.readLogo = function () {
   function homeFarm() { var l = otherFarmList(); return l.filter(function (f) { return f.role === 'owner'; })[0] || l[0] || null; }
   function forgetLogo() { LOGO = { kind: 'none', img: '', at: 0 }; saveLogo(); showLogo(); }
   // Off this farm: on to another of this person's farms when they have one, else on no farm
+  // Off a farm for good: its backups on this phone and its logo are not offered to the next farm (see bkTag)
+  function forgetFarm() {
+    if (!readKey(FIRST_KEY)) writeKey(FIRST_KEY, share.code);
+    writeKey(OUT_KEY, 1);
+    forgetLogo();
+  }
   function dropFarm() {
     var h = homeFarm();
     clearTimeout(backupTimer); todayBackup = null;
@@ -7670,13 +7960,15 @@ window.readLogo = function () {
   }
   function asideSaid(n) { return n ? ' ' + plural(n, 'entry').replace('entrys', 'entries') + ' it never got ' + (n === 1 ? 'is' : 'are') + ' kept in Options, Farm account.' : ''; }
   function lostFarm(why, how) {
-    var name = farmName(), who = asideWho();
-    if (how === 'out') { writeKey(ACCT_KEY, null); forgetName(); if (!readKey(FIRST_KEY)) writeKey(FIRST_KEY, share.code); writeKey(OUT_KEY, 1); }         // signed out from the person's other phone
+    var name = farmName(), who = asideWho() || (how === 'out' && readKey(LAST_WHO)) || '';
     var said = how === 'out' ? 'This phone was signed out of ' + name + ' from your other phone.' : how === 'phone' ? name + ' was opened on another phone of yours.' : 'You are no longer on ' + name + '.';
     if (typeof clearChat === 'function') clearChat();
     var own = homeFarm();
-    var aside = own ? putAside(who) : 0;
-    var kept = why === 'removed' ? clearFarmRecords(!own) : 0;
+    // Signed out from the person's other phone: what never went up waits for them, not for whoever signs in next
+    var aside = own || how === 'out' ? putAside(who) : 0;
+    var kept = why === 'removed' ? clearFarmRecords(!own && how !== 'out') : 0;
+    if (why === 'removed') forgetFarm();
+    if (how === 'out') { writeKey(ACCT_KEY, null); forgetName(); }
     if (own && why !== 'removed') clearFarmRecords();      // that farm's records never mix with this person's own farm
     dropFarm(); syncPushSoon();
     if (own) {
@@ -7684,7 +7976,7 @@ window.readLogo = function () {
       toast((why === 'deleted' ? name + ' was deleted.' : said) + ' This phone is now on ' + (own.name || 'your other farm') + '.' + asideSaid(aside), 9000);
     } else if (why === 'removed') {
       render(); showLastBackup();
-      toast(said + ' Its records were taken off this phone.' + (kept ? ' ' + plural(kept, 'entry').replace('entrys', 'entries') + ' you had not shared yet stayed on this phone.' : ''), 9000);
+      toast(said + ' Its records were taken off this phone.' + (how === 'phone' ? ' The free plan works on one phone at a time.' : '') + (aside ? ' ' + plural(aside, 'entry').replace('entrys', 'entries') + ' not sent yet ' + (aside === 1 ? 'is' : 'are') + ' kept here for when you sign in again.' : '') + (kept ? ' ' + plural(kept, 'entry').replace('entrys', 'entries') + ' you had not shared yet stayed on this phone.' : ''), 9000);
     } else if (why === 'deleted') {
       toast(name + ' was deleted. The records on this phone are still here.');
     } else if (why === 'closed') {
@@ -7771,6 +8063,7 @@ window.readLogo = function () {
     var refused = { future: 0, bad: 0, full: 0, limited: 0 }, clockLimit = Infinity, heldIds = [];
     function step() {
       var body = { v: 2, farmId: share.code, token: share.token, ver: ver, cursor: cursor, endpoint: myEndpoint, rec: 1 };
+      if (share.newName) body.myName = share.newName;             // this person changed their name
       if (share.recGot) body.recGot = true;                      // the new owner's recovery code arrived
       var piece = chunks[0];
       if (piece) body.records = piece;
@@ -7808,12 +8101,14 @@ window.readLogo = function () {
           share.recGot = true;
           delete last.farm.recovery;
         } else share.recGot = false;
+        if (share.farm && share.farm.role !== 'owner' && last.farm.role === 'owner' && !share.recGot) toast('You are now the owner of ' + last.farm.name + '.', 7000);
         // The plan ran out or was refunded: say so once, and keep a note on the Farm account page
         if (share.farm && share.farm.plan === 'farm' && last.farm.plan === 'free') {
           share.planEnded = Date.now(); buyMsg = '';
           toast('The Farm plan has ended. All your records are kept.' + (last.farm.enforce ? ' New sows and phones need the Farm plan.' : ''), 9000);
         } else if (last.farm.plan !== 'free') share.planEnded = 0;
         share.farm = last.farm; farmLogoCheck();
+        if (share.newName && farmNameOf() === share.newName) delete share.newName;
       }
       var sentOk = !!res && !chunks.length;
       if (snap > clockLimit) snap = 0;                                // this phone's clock was ahead: send everything again once
@@ -7888,6 +8183,7 @@ window.readLogo = function () {
   }
   $('farmOff').addEventListener('submit', function (e) { e.target.appendChild($('shareMsg')); }, true);
   var OFFLINE = 'Could not reach the farm account service. Check your connection and try again.';
+  var FULL_FARM = 'That farm already has 50 people, which is the most it can hold. Its owner can remove someone to make room.';
   var TOO_MANY = 'Too many wrong codes were tried from this connection. Wait 10 minutes and try again.';
   // No signal on the first screen: the person can carry on and is asked again later
   function gateNoSignal() { busyMsg(OFFLINE); gateLetBy(); }
@@ -7911,7 +8207,7 @@ window.readLogo = function () {
     if (farmFormBusy || share) return;
     var farm = nameIn($('fcFarm').value).slice(0, 60), name = nameFrom('fcName');
     $('fcFarm').classList.toggle('missing', !farm); $('fcName').classList.toggle('missing', !name);
-    if (!farm || !name) { busyMsg('Fill in the farm name and your name.'); return; }
+    if (!farm || !name) { busyMsg(farm ? 'Add your name.' : name ? 'Add a name for the farm.' : 'Fill in the farm name and your name.'); return; }
     busyMsg('Setting up your farm account...');
     farmFormGo('/farm/create', { farmName: farm, name: name, rid: farmRid() }).then(function (r) {
       if (r) writeKey(RID_KEY, null);
@@ -7943,6 +8239,7 @@ window.readLogo = function () {
     farmFormGo('/farm/join', { invite: code, name: name, device: deviceId() }).then(function (r) {
       if (r && r.error === 'too many tries') { busyMsg(TOO_MANY); gateLetBy(); return; }
       if (r && r.error === 'bad invite') { busyMsg('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return; }
+      if (r && r.error === 'people full') { busyMsg(FULL_FARM); return; }
       if (r && r.error === 'upgrade') { busyMsg('This farm is on the free plan, which covers 1 phone.' + planPitch('The owner can upgrade to the Farm plan to add the whole crew: ')); return; }
       if (!r || !r.ok) throw new Error('failed');
       $('fjInvite').value = '';
@@ -8047,6 +8344,7 @@ window.readLogo = function () {
     if (minePicked && minePicked.farm === share.code && Date.now() - minePicked.at < 120000) { st.canceled = false; st.next = minePicked.id; }
     else minePicked = null;
     if (!st.next) st.next = st.product;
+    st.over = st.canceled && !!f.planUntil && f.planUntil < Date.now();      // canceled, and the paid time is over
     return st;
   }
   // This phone's own Farm plan purchases, sent to the service (on open, on coming back to the app, and after Restore)
@@ -8092,34 +8390,35 @@ window.readLogo = function () {
     if (!NP || !f || !share.token) { box.hidden = true; return; }
     var paid = f.plan === 'farm' || f.plan === 'founder', owner = f.role === 'owner';
     box.hidden = false;
-    if (paid) moveJws = '';
+    if (paid && !(planState() || {}).over) moveJws = '';
     // Free, or canceled: both plans to pick from. On monthly: yearly is one tap away.
     var st = planState(), change = !!st && owner && isPayer() && !!mineNow && !!mineNow.length, M = FARM_PLAN.monthly.id, Y = FARM_PLAN.yearly.id;
-    var open = owner && (!paid || (change && st.canceled)), up = change && !st.canceled && st.product === M && st.next === M;
+    var over = !!st && st.over, open = owner && (!paid || over || (change && st.canceled)), up = change && !st.canceled && st.product === M && st.next === M;
     $('buyMonthly').hidden = !open; $('buyYearly').hidden = !(open || up);
     if (!$('drawer').classList.contains('open')) { /* nobody is looking */ } else if (owner) readMine();
     $('restoreBuy').hidden = f.plan === 'founder';
-    $('moveBuy').hidden = !moveJws || paid || !owner;
+    $('moveBuy').hidden = !moveJws || (paid && !over) || !owner;
     $('manageBuy').hidden = !isPayer();                       // only the phone that pays can manage the subscription
     $('buyTerms').hidden = !(open || up);
     if (st) { $('planPaidNow').textContent = st.canceled ? 'Canceled' : 'Your plan'; } else $('planPaidNow').textContent = 'Your plan';
     var end = f.planUntil ? niceDate(toISO(new Date(f.planUntil))) : '';
     var pm = buyPrices && buyPrices[FARM_PLAN.monthly.id], py = buyPrices && buyPrices[FARM_PLAN.yearly.id];
     $('buyNote').textContent = buyMsg || (f.plan === 'farm' && end
-      ? (f.planUntil < Date.now() ? 'The Farm plan was paid through ' + end + '. It goes back to the free plan in a few days unless it renews.'
-        : st.canceled ? 'You canceled. The Farm plan stays on until ' + end + ', then your farm goes back to Free.' + (change ? ' To keep it, pick a plan:' : '')
+      ? (over ? 'The Farm plan ended on ' + end + '.' + (owner ? ' To get it back, pick a plan:' : '')
+        : f.planUntil < Date.now() ? 'The Farm plan was paid through ' + end + '. It goes back to the free plan in a few days unless it renews.'
+        : st.canceled ? (isPayer() ? 'You canceled.' : 'The plan was canceled.') + ' The Farm plan stays on until ' + end + ', then your farm goes back to Free.' + (change ? ' To keep it, pick a plan:' : '')
         : (st.product === Y ? 'Yearly' : 'Monthly') + ' plan, paid through ' + end + '. ' + (st.next === Y && st.product === M ? 'It changes to yearly then.' : st.next === M && st.product === Y ? 'It changes to monthly then.' : 'It renews by itself unless you cancel it.')
           + (up ? ' Yearly gives you two months free:' : ''))
-        + (f.planProduct && !isPayer() ? ' It is paid from another phone or Apple Account.' : '')
+        + (f.planProduct && !isPayer() && !over ? ' It is paid from another phone or Apple Account.' : '')
       : paid ? '' : !owner ? 'Ask the farm owner to get the Farm plan from their phone.'
       : buyPrices && !pm && !py ? 'The App Store prices could not be loaded. Check your connection and open this page again.' : '');
-    if ((!buyPrices || (!pm && !py)) && (open || up) && Date.now() - buyPriceAt > 10000) {
+    if ((!buyPrices || (!pm && !py)) && f.plan !== 'founder' && Date.now() - buyPriceAt > 10000) {
       buyPriceAt = Date.now();
       NP.getProducts({ productIdentifiers: [FARM_PLAN.monthly.id, FARM_PLAN.yearly.id], productType: 'subs' }).then(function (res) {
         buyPrices = {};
         (res && res.products || []).forEach(function (p) { buyPrices[p.identifier] = p.priceString; });
         showPlanCards(); showPlanBuy();
-      }).catch(function () { buyPrices = {}; showPlanBuy(); });
+      }).catch(function () { buyPrices = {}; showPlanCards(); showPlanBuy(); });
     }
     // The real price for this person's country comes from the App Store; nothing can be bought before it is shown
     $('buyMonthly').textContent = buyBusy === 'monthly' ? 'Opening\u2026' : 'Farm plan: ' + (pm ? pm + ' a month' : 'monthly');
@@ -8130,7 +8429,7 @@ window.readLogo = function () {
     var NP = buyPlugin();
     if (!NP || buyBusy || !share || !share.token) return;
     var st = planState(), change = !!st && isPayer() && !!mineNow && !!mineNow.length, want = FARM_PLAN[which].id;      // change: keeping or switching the plan this phone pays for
-    if (st && !change) return;             // already paid, but not by this phone's Apple Account: never pay twice
+    if (st && !st.over && !change) return;             // already paid, but not by this phone's Apple Account: never pay twice
     var fresh = mineNow && !mineNow.length && Date.now() - mineAt < 60000;
     buyBusy = which; moveJws = '';
     sayBuy('Opening the App Store\u2026'); showPlanBuy();
@@ -8222,10 +8521,11 @@ window.readLogo = function () {
     $('planFreePhones').textContent = plural(lim.phones, 'phone');
     $('planFree').classList.toggle('now', !paid); $('planFreeNow').hidden = paid;
     $('planPaid').classList.toggle('now', paid); $('planPaidNow').hidden = !paid;
-    // The App Store's own price for this person's country once it has loaded, else the US price
+    // In the iPhone app only the App Store's own price for this person's country is shown; the website shows the US price
     var pm = buyPrices && buyPrices[FARM_PLAN.monthly.id], py = buyPrices && buyPrices[FARM_PLAN.yearly.id], box = $('planPaidPrice');
+    if (!pm && buyPlugin()) { box.textContent = ''; box.appendChild(el('small', '', buyPrices ? 'The App Store shows the price' : 'Getting the price\u2026')); return; }
     box.textContent = pm || String(FARM_PLAN.monthly.price).replace(' a month', '');
-    box.appendChild(el('small', '', 'a month, or ' + (py ? py + ' a year' : FARM_PLAN.yearly.price)));
+    box.appendChild(el('small', '', py || !pm ? 'a month, or ' + (py ? py + ' a year' : FARM_PLAN.yearly.price) : 'a month'));
   }
   // This person's phone has said it does not get chat alerts (unknown until their app has been opened: nothing is shown)
   function noAlerts(id) {
@@ -8394,6 +8694,7 @@ window.readLogo = function () {
       var own = homeFarm();
       var aside = own ? putAside(asideWho()) : 0;
       var kept = clearFarmRecords(!own);
+      forgetFarm();
       dropFarm(); syncPushSoon(); clearChat(); render(); showLastBackup(); showShareState(); updateMenuNotes();
       toast('You left ' + name + '.' + (own ? ' This phone is now on ' + (own.name || 'your other farm') + '.' : '') + (kept ? ' ' + plural(kept, 'entry').replace('entrys', 'entries') + ' the farm could not take stayed on this phone.' : '') + asideSaid(aside), kept || own ? 9000 : 0);
     }).catch(function () { toast(OFFLINE); }).then(function () { farmAsk--; });
@@ -8435,7 +8736,7 @@ window.readLogo = function () {
     box.appendChild(b);
   }
   function drawUndo(box) {
-    var list = undoList(), left = asideList().filter(function (a) { return a.who === asideWho(); });
+    var list = undoList(), left = asideList().filter(function (a) { return a.who === asideWho() && (share || acct() || !readKey(OUT_KEY)); });
     box.textContent = ''; box.hidden = !list.length && !left.length;
     left.forEach(function (a) { drawAside(box, a); });
     list.forEach(function (u) {
@@ -8593,6 +8894,7 @@ window.readLogo = function () {
       return post('/farm/join', { invite: code, name: myName(), device: deviceId() }).then(function (r) {
         if (r && r.error === 'too many tries') { sayOther(TOO_MANY); return null; }
         if (r && r.error === 'bad invite') { sayOther('That invite code did not work. Check it with the farm owner; they may have made a new one.'); return null; }
+        if (r && r.error === 'people full') { sayOther(FULL_FARM); return null; }
         if (r && r.error === 'upgrade') { sayOther('That farm is on the free plan, which covers 1 phone. Its owner needs the Farm plan to add you.'); return null; }
         if (!r || !r.ok) throw new Error('failed');
         // Already on the list: keep that place on the farm (it may be the owner's) and give the new one back
@@ -8706,7 +9008,7 @@ window.readLogo = function () {
     signMsg('Looking for your farms\u2026');
     return acctSync().then(function (ok) {
       signMsg('');
-      ['afOld', 'afPass', 'afCode'].forEach(function (id) { $(id).value = ''; });
+      wipeAcc();
       if (accStep(gateStep)) gateStep = 'pick';
       gateAsk = false;
       if (!ok) toast('You are signed in. Your farms will show up once there is a signal.', 7000);
@@ -8719,8 +9021,10 @@ window.readLogo = function () {
   var ACC = {
     signin: { title: 'Farrowly', text: 'Sign in to your account', f: ['Mail', 'Pass'], go: 'Sign in', foot: ['New here?', 'Create an account', 'create'] },
     create: { title: 'Create your account', text: 'It keeps your farms safe if you lose your phone.', f: ['Name', 'Mail', 'Pass'], fresh: 'Password', go: 'Create account', foot: ['Have an account?', 'Sign in', 'signin'] },
-    forgot: { title: 'Forgot your password?', text: 'Type your email and we will send you a code to set a new one.', f: ['Mail'], go: 'Email me a code', foot: ['', 'Back to sign in', 'signin'] },
-    reset: { title: 'Set a new password', text: 'If that email has an account, a code is on its way. It works for 30 minutes.', f: ['Code', 'Pass'], fresh: 'New password', go: 'Save new password', foot: ['', 'Back to sign in', 'signin'] },
+    forgot: { title: 'Forgot your password?', text: 'Type your email and we will send you a link to set a new one.', f: ['Mail'], go: 'Email me a link', foot: ['', 'Back to sign in', 'signin'] },
+    sent: { title: 'Check your email', text: '', f: [], go: 'Back to sign in', foot: ['Nothing there?', 'Send it again', 'forgot'] },
+    newmail: { title: 'Change your email', text: 'We will send a link to the new address. Your email changes once you tap it.', f: ['Mail', 'Old'], mail: 'New email', go: 'Email me a link', own: true },
+    mailsent: { title: 'Check your new email', text: '', f: [], go: 'Done', own: true },
     addmail: { title: 'Add an email and password', text: 'Then you can sign in on any phone or computer, not just with Apple. If you already made an account with this email, type its password and the two become one.', f: ['Mail', 'Pass'], fresh: 'Password', go: 'Continue with Apple', own: true },
     newpass: { title: 'Change your password', text: '', f: ['Old', 'Pass'], fresh: 'New password', go: 'Save new password', own: true },
     addapple: { title: 'Add Sign in with Apple', text: 'Type your password first, so we know it is you.', f: ['Old'], go: 'Continue with Apple', own: true },
@@ -8728,13 +9032,18 @@ window.readLogo = function () {
   };
   var gateAsk = false, ASK_KEY = KEY + '.accask';        // gateAsk: opened while the phone is on a farm, so it can be closed
   function accStep(st) { return Object.prototype.hasOwnProperty.call(ACC, st); }
-  function openAcc(st) { closeDrawer(); gateAsk = true; gateStep = st; signMsg(''); showGate(); $('gate').scrollTop = 0; }
-  function accGo(st) { gateStep = st; signMsg(''); showGate(); $('gate').scrollTop = 0; }
+  function openAcc(st) { if (ACC[st].own) { wipeAcc(); if (st !== 'del') acctSync(); } closeDrawer(); gateAsk = true; gateStep = st; signMsg(''); showGate(); $('gate').scrollTop = 0; }
+  // Passwords are never left readable, or filled in, for whoever opens the page next
+  function hidePass() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-show]'), function (b) { $(b.getAttribute('data-show')).type = 'password'; b.textContent = 'Show'; });
+  }
+  function wipeAcc() { ['afOld', 'afPass', 'afMail'].forEach(function (id) { $(id).value = ''; $(id).classList.remove('missing'); }); hidePass(); }
+  function accGo(st) { hidePass(); $('afOld').value = $('afPass').value = ''; gateStep = st; signMsg(''); showGate(); $('gate').scrollTop = 0; }
   function showAcc(st) {
     var c = ACC[st];
-    ['Name', 'Mail', 'Code', 'Old', 'Pass'].forEach(function (f) { $('af' + f + 'Box').hidden = c.f.indexOf(f) === -1; });
+    ['Name', 'Mail', 'Old', 'Pass'].forEach(function (f) { $('af' + f + 'Box').hidden = c.f.indexOf(f) === -1; });
     if (!$('afName').value && S.name) $('afName').value = S.name;
-    $('afPassLabel').textContent = c.fresh || 'Password';
+    $('afPassLabel').textContent = c.fresh || 'Password'; $('afMailLabel').textContent = c.mail || 'Email';
     $('afPass').autocomplete = c.fresh ? 'new-password' : 'current-password';
     $('afPass').placeholder = c.fresh ? 'At least 8 characters' : '';
     $('afForgot').hidden = st !== 'signin';
@@ -8742,7 +9051,17 @@ window.readLogo = function () {
     $('afApple').hidden = !(st === 'signin' || st === 'create') || !hasApple();
     $('afFoot').hidden = !c.foot; $('afTerms').hidden = !(st === 'create' || st === 'signin' && hasApple());
     if (c.foot) { $('afFootText').textContent = c.foot[0]; $('afFootBtn').textContent = c.foot[1]; }
-    $('gateTitle').textContent = c.title; $('gateText').textContent = c.text;
+    $('gateTitle').textContent = c.title;
+    $('gateText').textContent = st === 'sent' ? 'If ' + (sentTo || 'that email') + ' has an account, a link is on its way. Tap it, pick a new password, then come back here and sign in. It can take a minute. Look in Junk too.'
+      : st === 'mailsent' ? 'We sent a link to ' + sentTo + '. Tap it and your email is changed. Until then you keep signing in with the old one. It can take a minute. Look in Junk too.'
+      : c.text + (st === 'del' ? delMore() : '');
+  }
+  var sentTo = '';
+  // What deleting the account does not do, and what it ends: said before it happens
+  function delMore() {
+    var f = share && share.farm, lost = undoList().map(function (u) { return u.name; });
+    return (isPayer() && f && f.plan === 'farm' ? ' You pay for the Farm plan. Deleting your account does not stop Apple from charging you: go to Farm plan and tap Manage subscription first.' : '')
+      + (lost.length ? ' ' + lost.join(' and ') + ' can no longer be brought back.' : '');
   }
   $('afFootBtn').addEventListener('click', function () { accGo(ACC[gateStep].foot[2]); });
   $('afForgot').addEventListener('click', function () { accGo('forgot'); });
@@ -8755,8 +9074,10 @@ window.readLogo = function () {
     'wrong': 'That email or password is not right.',
     'exists': 'There is already an account with that email. Sign in with it instead.',
     'bad email': 'Check the email address.',
-    'bad code': 'That code did not work. Check it, or ask for a new one.',
-    'no mail': 'Codes by email are not turned on yet. If you added Sign in with Apple, use that. Crew can make a new account and join the farm again with its code. A farm owner with an old recovery code can make a new account and use that.',
+    'no mail': 'Emails are not turned on yet. If you use Sign in with Apple, tap that instead.',
+    'mail failed': 'The email could not be sent. Check the address and try again.',
+    'slow mail': 'We already sent a few links. Look in your email, or try again in an hour.',
+    'same email': 'That is the email you already use.',
     'other account': 'That was a different Apple Account. Nothing was changed.',
     'taken': 'That Apple Account already belongs to another account with its own email.',
     'bad sign-in': 'Apple sign-in did not work. Try again in a moment.', 'apple down': 'Apple sign-in did not work. Try again in a moment.'
@@ -8772,14 +9093,15 @@ window.readLogo = function () {
   $('accForm').addEventListener('submit', function (e) {
     e.preventDefault();
     if (signing || !accStep(gateStep)) return;
+    if (gateStep === 'sent') { accGo('signin'); return; }
+    if (gateStep === 'mailsent') { closeAsk(); openPage('sharing', 'account'); return; }
     var st = gateStep, c = ACC[st], me = acct(), has = function (f) { return c.f.indexOf(f) !== -1; };
-    var name = nameIn($('afName').value).slice(0, 40), old = $('afOld').value, pass = $('afPass').value, code = codeOf($('afCode').value, 8);
-    var email = c.own && st !== 'addmail' ? (me && me.email) || '' : emailOf($('afMail').value);
-    var bad = { Name: has('Name') && !name, Mail: has('Mail') && !email, Code: has('Code') && !code, Old: has('Old') && !old, Pass: has('Pass') && !pass };
+    var name = nameIn($('afName').value).slice(0, 40), old = $('afOld').value, pass = $('afPass').value;
+    var email = c.own && !has('Mail') ? (me && me.email) || '' : emailOf($('afMail').value);
+    var bad = { Name: has('Name') && !name, Mail: has('Mail') && !email, Old: has('Old') && !old, Pass: has('Pass') && !pass };
     Object.keys(bad).forEach(function (f) { $('af' + f).classList.toggle('missing', bad[f]); });
     if (bad.Name) { signMsg('Add your name so your crew knows who you are.'); return; }
-    if (bad.Mail) { signMsg('Type your email address.'); return; }
-    if (bad.Code) { signMsg('The code has 8 letters and numbers, like ABCD-EFGH.'); return; }
+    if (bad.Mail) { signMsg($('afMail').value.trim() ? 'Check the email address.' : 'Type your email address.'); return; }
     if (bad.Old || bad.Pass) { signMsg('Type your password.'); return; }
     var weak = c.fresh ? weakPassword(pass, email) : '';
     if (weak) { $('afPass').classList.add('missing'); signMsg(weak); return; }
@@ -8787,11 +9109,11 @@ window.readLogo = function () {
     signing = true; $('afGo').disabled = true; signMsg(st === 'create' ? 'Creating your account\u2026' : 'One moment\u2026');
     var ses = me ? me.session : '', off = function () { throw { noSignal: true }; };
     var ask = function (path, body) { return post(path, body).catch(off); };
-    Promise.all([has('Pass') ? stretch(pass, email) : '', has('Old') ? stretch(old, email) : '']).then(function (k) {
+    Promise.all([has('Pass') ? stretch(pass, email) : '', has('Old') ? stretch(old, (me && me.email) || email) : '', st === 'newmail' ? stretch(old, email) : '']).then(function (k) {
       if (st === 'signin') return ask('/account/login', { email: email, password: k[0] });
       if (st === 'create') return ask('/account/create', { email: email, password: k[0], name: name });
       if (st === 'forgot') return ask('/account/forgot', { email: email });
-      if (st === 'reset') return ask('/account/reset', { email: email, code: code, password: k[0] });
+      if (st === 'newmail') return ask('/account/email', { session: ses, password: k[1], email: email, next: k[2] });
       if (st === 'newpass') return ask('/account/password', { session: ses, password: k[1], next: k[0], have: phoneFarms() });
       if (st === 'del') { closeAsk(); openPage('sharing', 'account'); return deleteAcct({ password: k[1] }).then(function () { return { left: true }; }); }
       return askApple(st).then(function (got) {
@@ -8800,24 +9122,26 @@ window.readLogo = function () {
       });
     }).then(function (r) {
       if (r && r.left) { signMsg(''); return null; }
-      if (r && r.error === 'signed out') { writeKey(ACCT_KEY, null); closeAsk(); showShareState(); toast('This phone was signed out. Sign in again.', 6000); return null; }
-      if (r && r.error) { signMsg(r.error === 'wrong' && has('Old') ? 'That is not your password.' : ACC_ERR[r.error] || 'That did not work. Try again in a moment.'); return null; }
+      if (r && r.error === 'signed out') { endSession(); closeAsk(); showShareState(); toast('This phone was signed out. Sign in again.', 6000); return null; }
+      if (r && r.error) { signMsg(r.error === 'wrong' && has('Old') ? 'That is not your password.' : r.error === 'exists' && st === 'newmail' ? 'Another account already uses that email.' : ACC_ERR[r.error] || 'That did not work. Try again in a moment.'); return null; }
       if (!r || !r.ok) throw { noSignal: true };
-      if (st === 'forgot') { accGo('reset'); return null; }
+      if (st === 'forgot') { sentTo = email; accGo('sent'); return null; }
+      if (st === 'newmail') { sentTo = email; acctAt = 0; accGo('mailsent'); return null; }
       if (st === 'create') { S.name = name; saveSettings(); }
-      if (r.session) return signedIn(r).then(function () { if (r.appleOff) toast('Your new password is set. For safety, Sign in with Apple was taken off your account. You can add it again in Options, Farm account.', 9000); });
-      if (st === 'addmail') writeKey(ACCT_KEY, { session: ses, email: r.email, apple: true });
+      if (r.session) return signedIn(r);
+      if (st === 'addmail') { writeKey(ACCT_KEY, { session: ses, email: r.email, apple: true }); sameWho('apple', r.email); }
       closeAsk(); openPage('sharing', 'account');
       toast(st === 'newpass' ? 'Your password was changed. Your other phones were signed out.' + (isOwner() ? ' Your farm has a new invite code.' : '') : st === 'addmail' ? 'You can sign in with your email now too.' : 'You can sign in with Apple now too.', 6000);
       if (st === 'newpass') { syncPush(); if (share) syncShare(); }
       return acctSync();
     }).catch(function (e) { appleFailed(signMsg)(e); if (st === 'newpass' && e && e.noSignal) signMsg('No answer came back, so your password may or may not have changed. Try again. If your old password is not right any more, the new one is in use.'); if (e && e.noSignal) gateLetBy(); }).then(function () { signing = false; $('afGo').disabled = false; });
   });
-  function closeAsk() { ['afOld', 'afPass', 'afCode'].forEach(function (id) { $(id).value = ''; }); gateAsk = false; if (share) closeGate(); else { gateStep = 'pick'; showGate(); } }
+  function closeAsk() { wipeAcc(); gateAsk = false; if (share) closeGate(); else { gateStep = 'pick'; showGate(); } }
   function openPage(p, page) { if (share) { openDrawer(); showPanel(p, page); } }
   $('signBoxNew').addEventListener('click', function () { openAcc('create'); });
   $('signBoxIn').addEventListener('click', function () { openAcc('signin'); });
   $('acctMailBtn').addEventListener('click', function () { openAcc('addmail'); });
+  $('acctNewMailBtn').addEventListener('click', function () { openAcc('newmail'); });
   $('acctPassBtn').addEventListener('click', function () { openAcc('newpass'); });
   $('acctAppleBtn').addEventListener('click', function () { openAcc('addapple'); });
   // This phone's farms go on the account, and the account's other farms come to this phone
@@ -8830,10 +9154,11 @@ window.readLogo = function () {
     return post('/account/sync', { session: me.session, have: phoneFarms(), known: undoList().map(function (u) { return u.code; }) }).then(function (r) {
       var now = acct();
       if (!now || now.session !== me.session) return false;
-      if (r && r.error === 'signed out') { writeKey(ACCT_KEY, null); showShareState(); return false; }
+      if (r && r.error === 'signed out') { endSession(); showShareState(); return false; }
       if (!r || !r.ok) return false;
       acctAt = Date.now();
       writeKey(ACCT_KEY, { session: me.session, email: r.email || '', apple: !!r.apple });
+      sameWho(me.email || 'apple', r.email || 'apple');
       var list = otherFarmList(), moved = false;
       r.linked.forEach(function (f) {
         if (share && share.code === f.farmId) {
@@ -8901,7 +9226,16 @@ window.readLogo = function () {
     });
   }
   // Takes every farm off this phone. The farms keep their records.
-  function forgetName() { S.name = ''; ['fcName', 'fjName', 'frName', 'afName', 'afMail'].forEach(function (id) { $(id).value = ''; }); try { localStorage.setItem(SET_KEY, JSON.stringify(S)); } catch (e) {} savePhoneSoon(); }
+  // The next person starts clean: no half-typed words, passwords or reminder settings of the last one.
+  // Someone who signs back in gets their own reminder settings from their farm again (see sharePrefs).
+  function forgetName() {
+    Array.prototype.forEach.call(document.querySelectorAll('input, textarea'), function (i) {
+      if (i.tagName === 'TEXTAREA' || ['text', 'search', 'email', 'password', 'number', 'tel'].indexOf(i.type) !== -1) { i.value = ''; i.classList.remove('missing'); }
+    });
+    hidePass(); heardRaw = '';
+    loadSettings(true); writeKey(FRESH_KEY, 1);
+    savePhoneSoon();
+  }
   function clearPhone() {
     // Whoever uses this phone next is not offered this person's daily backups (see bkTag)
     if (share && !readKey(FIRST_KEY)) writeKey(FIRST_KEY, share.code);
@@ -8976,7 +9310,8 @@ window.readLogo = function () {
     $('acctBox').hidden = !me;
     $('acctWho').textContent = me ? (me.email ? 'Signed in as ' + me.email : 'Signed in with Apple' + (S.name ? ' as ' + S.name : '')) + '. Sign in on another phone and your farms are there too.' : '';
     $('acctMailBtn').hidden = !me || !!me.email || !hasApple();
-    $('acctPassBtn').hidden = !me || !me.email;
+    $('acctPassBtn').hidden = $('acctNewMailBtn').hidden = !me || !me.email;
+    $('acctDelMore').textContent = me ? delMore() : '';
     $('acctAppleBtn').hidden = !me || !me.email || !!me.apple || !hasApple();
     $('signBox').hidden = !!me || !canSignIn() || !share || !share.token;
     if (me) $('recoveryBox').hidden = true;
@@ -9032,6 +9367,7 @@ window.readLogo = function () {
     $('gateCode').hidden = st !== 'code';
     $('gateReturn').hidden = acc || st === 'pick' || st === 'code' || st === 'mix';
     $('gateLater').hidden = !gateAsk && (st === 'code' || st === 'mix' || !(had || gateOffline || navigator.onLine === false));
+    if (st === 'mailsent') $('gateLater').hidden = true;
     $('gateLater').textContent = gateAsk && ACC[st] && ACC[st].own ? 'Cancel' : 'Not now';
     $('gateTitle').textContent = st === 'code' ? 'Write down your recovery code' : st === 'mix' ? 'This phone has entries of its own' : me && st === 'pick' ? 'Welcome' + (S.name ? ', ' + S.name.split(' ')[0] : '') : had ? 'Keep your records safe' : 'Welcome to Farrowly';
     $('gateText').textContent = st === 'code' ? 'If you lose this phone or get a new one, this code gets you back in as the owner. It is shown only now. Keep it somewhere safe, not on this phone.'
@@ -9059,7 +9395,7 @@ window.readLogo = function () {
   $('gateReturn').addEventListener('click', gateGo('pick'));
   $('gateDone').addEventListener('click', function () { $('recoveryDone').click(); closeGate(); });
   $('gateLater').addEventListener('click', function () {
-    if (gateAsk) { writeKey(ASK_KEY, Date.now()); signMsg(''); closeAsk(); return; }
+    if (gateAsk) { var back = accStep(gateStep) && ACC[gateStep].own; writeKey(ASK_KEY, Date.now()); signMsg(''); closeAsk(); if (back) openPage('sharing', 'account'); return; }
     // With records on the phone it asks again tomorrow; with no signal it asks again as soon as there is one
     if (navigator.onLine === false || gateOffline) gateSkip = true;
     else try { localStorage.setItem(LATER_KEY, toISO(new Date())); } catch (e) {}
@@ -9090,7 +9426,7 @@ window.readLogo = function () {
   setInterval(function () { if (!document.hidden) { syncShare(); showShareState(); } }, 120000);
 
   // Free plan limit (only when the service turns limits on, for the App Store version)
-  function seePlan() { hideToast(); Array.prototype.forEach.call(document.querySelectorAll('.sheet'), function (s) { if (s.id !== 'gate') s.hidden = true; }); openDrawer(); showPanel('sharing', 'plan'); }
+  function seePlan() { hideToast(); if (heardRaw && !$('typedText').value) $('typedText').value = heardRaw.slice(0, 200); Array.prototype.forEach.call(document.querySelectorAll('.sheet'), function (s) { if (s.id !== 'gate') s.hidden = true; }); openDrawer(); showPanel('sharing', 'plan'); }
   function sowLimitHit(name) {
     var f = share && share.farm;
     if (!f || !f.enforce || f.plan !== 'free') return false;
@@ -9209,9 +9545,26 @@ window.readLogo = function () {
   });
   function showReminderLists() {
     remWidget($('remHeat'), S.heatRem, { note: 'Note (optional), like "Watch her close"' }, function (l) { S.heatRem = l; settingChanged(); });
-    remWidget($('remFarrow'), S.farrowRem, { note: 'Note (optional), like "Put her in a crate"' }, function (l) { S.farrowRem = l; settingChanged(); });
+    remWidget($('remFarrow'), S.farrowRem, { note: 'Note (optional)' }, function (l) { S.farrowRem = l; settingChanged(); showCrateDays(); });
+    showCrateDays();
     remWidget($('remWean'), litterRem('wean').slice(), { notes: false, none: 'No reminders for you' }, function (l) { S.lrem.wean = l; settingChanged(); });
   }
+  // When to crate a sow: kept as one of the farrowing reminders, with a note that says crate
+  function showCrateDays() {
+    var sel = $('setCrate'), now = crateDaysSetting(), days = REM_DAYS.slice();
+    if (days.indexOf(now) < 0) days.push(now);
+    sel.textContent = '';
+    days.sort(function (a, b) { return a - b; }).forEach(function (d) { var o = document.createElement('option'); o.value = String(d); o.textContent = d ? remWhen({ d: d }) : 'On her due date'; sel.appendChild(o); });
+    sel.value = String(now);
+  }
+  $('setCrate').addEventListener('change', function () {
+    var d = parseInt($('setCrate').value, 10) || 0, was = S.farrowRem.filter(function (e) { return /crate/i.test(e.t || ''); });
+    S.farrowRem = S.farrowRem.filter(function (e) { return was.indexOf(e) < 0; });
+    if (d) S.farrowRem.unshift({ d: d, date: '', t: was.length ? was[0].t : 'Put her in a crate' });     // on her due date the "due to farrow" reminder already tells them
+    settingChanged();
+    showReminderLists();
+    render();
+  });
   // The Vaccines screen's "Litter vaccination schedule" opens this part of Notification settings
   $('vaccSchedBtn').addEventListener('click', function () {
     openDrawer(); showPanel('settings', 'shots');
@@ -9222,9 +9575,17 @@ window.readLogo = function () {
   bindSelect('setReport', 'reportEvery');
   bindSelect('setSowVacc', 'sowVaccOn', true);
   $('setName').addEventListener('change', function () {
+    var had = [S.name, farmNameOf()].filter(Boolean).map(key);
     S.name = nameIn($('setName').value).slice(0, 40);
     $('setName').value = S.name;
     saveSettings();
+    // The same name in chat and on the People page, and on jobs still to do that were given to the old name
+    if (S.name && share && share.token) {
+      share.newName = S.name; share.dirty = true;
+      var others = (share.farm && share.farm.members || []).filter(function (m) { return m.id !== share.memberId; }).map(function (m) { return key(m.name); }), now = tick();
+      data.jobs.forEach(function (j) { if (!j.done && j.who && had.indexOf(key(j.who)) >= 0 && others.indexOf(key(j.who)) < 0) { j.who = S.name; j.updated = now; } });
+      saveShare(); save(); render(); shareSoon();
+    }
     toast('Saved');
   });
   var resetArmed = false, resetTimer;
@@ -9729,12 +10090,13 @@ window.readLogo = function () {
   function keepChat() {
     if (!chat.farmId) return;
     var all = readKey(CHATS_KEY) || {};
-    all[chat.farmId] = { lastRead: chat.lastRead || 0, hidden: chat.hidden || [], pending: chat.pending || [], at: Date.now() };
+    all[chat.farmId] = { lastRead: chat.lastRead || 0, hidden: chat.hidden || [], pending: chat.pending || [], who: asideWho(), at: Date.now() };
     Object.keys(all).sort(function (a, b) { return all[b].at - all[a].at; }).slice(20).forEach(function (k) { delete all[k]; });
     writeKey(CHATS_KEY, all);
   }
   function chatFor(code) {
     var k = (readKey(CHATS_KEY) || {})[code];
+    if (k && k.who !== undefined && k.who !== asideWho()) k = null;       // someone else's, from before they signed out here
     return { farmId: code, msgs: [], pending: k && k.pending || [], lastRead: k ? k.lastRead : Date.now(), hidden: k && k.hidden || [] };
   }
   function hiddenHere() { return share && chat.farmId === share.code ? chat.hidden || [] : []; }
@@ -9752,7 +10114,9 @@ window.readLogo = function () {
     $('chatBadge').textContent = n > 99 ? '99+' : n;
     $('chatBtn').setAttribute('aria-label', n ? 'Farm chat, ' + n + ' unread' : 'Farm chat');
   }
-  function lastAt() { return chat.msgs.length ? chat.msgs[chat.msgs.length - 1].at : 0; }
+  // Read up to here: the newest message this phone has fetched. A message of its own can go out before one
+  // that someone else sent first has arrived, and that one was not seen yet.
+  function readAt() { return chat.msgs.reduce(function (t, m) { return (m.seq || 0) <= (chat.seq || 0) && m.at > t ? m.at : t; }, 0); }
   var chatBusy = false;
   function fetchChat() {
     if (!share || !share.token || !PUSH_URL || chatBusy) return Promise.resolve();
@@ -9773,7 +10137,7 @@ window.readLogo = function () {
       var added = (r.messages || []).filter(function (m) { return !have[m.id]; });
       if (!added.length) return;
       chat.msgs = chat.msgs.concat(added).sort(function (a, b) { return a.at - b.at; }).slice(-500);
-      if (chatOpen() && !document.hidden) chat.lastRead = lastAt();
+      if (chatOpen() && !document.hidden) chat.lastRead = Math.max(chat.lastRead || 0, readAt());
       saveChat();
       if (chatOpen()) renderChat();
       showChatBadge();
@@ -9881,7 +10245,7 @@ window.readLogo = function () {
   function openChat() {
     closeDrawer();
     $('chatSheet').hidden = false;
-    chat.lastRead = Math.max(chat.lastRead || 0, lastAt());
+    chat.lastRead = Math.max(chat.lastRead || 0, readAt());
     saveChat(); showChatBadge();
     renderChat(true);
     showChatAlerts();
@@ -9892,7 +10256,7 @@ window.readLogo = function () {
   function closeChat() {
     $('chatSheet').hidden = true;
     clearInterval(chatTimer); chatTimer = null;
-    chat.lastRead = Math.max(chat.lastRead || 0, lastAt());
+    chat.lastRead = Math.max(chat.lastRead || 0, readAt());
     saveChat(); showChatBadge();
   }
   // A bar in the chat when this phone will not be told about new messages, with a button to put it right
@@ -10005,7 +10369,7 @@ window.readLogo = function () {
   setInterval(function () { if (!document.hidden && !chatOpen()) fetchChat(); }, 60000);
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
-    if (chatOpen()) { chat.lastRead = Math.max(chat.lastRead || 0, lastAt()); saveChat(); showChatBadge(); }
+    if (chatOpen()) { chat.lastRead = Math.max(chat.lastRead || 0, readAt()); saveChat(); showChatBadge(); }
     fetchChat();
   });
   // With the keyboard up, the chat is only as tall as the part of the screen above it, so the newest message and

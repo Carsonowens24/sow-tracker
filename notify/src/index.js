@@ -239,6 +239,7 @@ export class Store extends DurableObject {
       if (!sub) continue;
       if (members && !members.includes(sub.member)) { keep.push(id); continue; }
       sub.farm = ''; sub.member = '';
+      if (sub.words) { sub.words = {}; sub.dates = []; }        // the farm's sow reminders that were waiting to go out
       sub.inbox = (sub.inbox || []).filter((m) => m.kind !== 'chat' && m.kind !== 'job');
       await this.ctx.storage.put(id, sub);
     }
@@ -532,7 +533,7 @@ const FUTURE_SLACK = 600000;      // a change stamped more than 10 minutes ahead
 const MAX_RECORD_BYTES = 16000;    // one record (a herd vaccination with many reminders and doses is the biggest)
 const MAX_LOGO_CHARS = 120000;    // a farm logo, about 88 KB as a picture (fits one stored value)
 const MAX_BODY_BYTES = 8000000;    // one request
-const REC_DATES = ['date', 'due', 'farrowed', 'settled', 'weaned', 'born'];
+const REC_DATES = ['date', 'due', 'farrowed', 'settled', 'crated', 'weaned', 'born'];
 const REC_TEXT = ['sow', 'boar', 'name', 'text', 'dam', 'sire', 'num', 'note', 'notes', 'by', 'who', 'what', 'breed', 'status', 'tab', 'time', 'part', 'type', 'kind', 'line', 'givenFor', 'arch', 'farArch', 'mode', 'repeat', 'member'];
 const isISO = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T12:00:00Z').getTime());
 // Checks a record from a phone. Returns the record (with wrong kinds of values fixed or left out),
@@ -543,12 +544,14 @@ function cleanRecord(r, now) {
   if (typeof r.updated !== 'number' || !isFinite(r.updated) || r.updated < 0) return null;
   if (r.updated > (now || Date.now()) + FUTURE_SLACK) return 'future';
   delete r.sv;
-  for (const k of ['at', 'doses']) if (r[k] != null && (typeof r[k] !== 'object' || Array.isArray(r[k]))) delete r[k];
+  for (const k of ['at', 'fa', 'doses']) if (r[k] != null && (typeof r[k] !== 'object' || Array.isArray(r[k]))) delete r[k];
   if (r.deleted) return { id: r.id, deleted: true, updated: r.updated };
   for (const k of REC_TEXT) {
     if (r[k] == null || typeof r[k] === 'string') continue;
     if (typeof r[k] === 'number' && isFinite(r[k])) r[k] = String(r[k]); else delete r[k];
   }
+  if (r.litter != null && !/^[a-z0-9]{0,40}$/i.test(typeof r.litter === 'string' ? r.litter : '!')) delete r.litter;
+  if (r.amount != null && !(typeof r.amount === 'number' && isFinite(r.amount))) { const n = typeof r.amount === 'string' ? Number(r.amount) : NaN; if (r.amount !== '' && isFinite(n)) r.amount = n; else delete r.amount; }
   for (const k of REC_DATES) if (r[k] != null && r[k] !== '' && !isISO(r[k])) r[k] = '';
   const plain = !r.kind || r.kind === 'breeding' || r.kind === 'heat';
   if (plain && !isISO(r.date)) return null;
@@ -588,6 +591,22 @@ function dosesOf(r) {
   Object.keys(left).forEach(function (d) { if (left[d]) plain[d] = left[d]; });
   return { known: known, plain: plain };
 }
+// A litter's own boxes: when each was last changed is kept in r.fa, so one person's pig counts and another's note
+// both stay. fa.t is the time of the change that wrote it. App versions before 59 leave it as it was, so when it is not
+// the record's own time, an older version changed the litter last: then the newer copy wins as a whole, as before.
+var LITTER_BOXES = ['num', 'sire', 'dam', 'date', 'males', 'females', 'notes', 'arch'];
+function boxAt(r, f) { var t = r.fa && typeof r.fa === 'object' ? r.fa[f] : 0; return typeof t === 'number' && t > 0 ? Math.min(t, r.updated || 0) : 0; }
+function boxesKept(r) { return !!r.fa && typeof r.fa === 'object' && r.fa.t === r.updated; }
+function mergeBoxes(out, base, other) {
+  if (!boxesKept(base) || !boxesKept(other)) return;
+  var fa = { t: base.updated };
+  LITTER_BOXES.forEach(function (f) {
+    var tb = boxAt(base, f), to = boxAt(other, f);
+    if (to > tb) { if (other[f] === undefined) delete out[f]; else out[f] = other[f]; }
+    if (Math.max(tb, to)) fa[f] = Math.max(tb, to);
+  });
+  out.fa = fa;
+}
 function mergeRec(a, b) {
   var first = isNewer(a, b), base = first ? a : b, other = first ? b : a, parts = PARTS[base.kind];
   if (base.deleted || other.deleted || base.kind !== other.kind || !parts) return base;
@@ -606,6 +625,7 @@ function mergeRec(a, b) {
       stamp('d:' + k);
     });
     if (base.done || other.done) out.done = done;
+    mergeBoxes(out, base, other);
   }
   if (base.kind === 'svacc') {
     var x = dosesOf(base), y = dosesOf(other), ids = Object.create(null), all = [], days = Object.create(null);
@@ -671,6 +691,7 @@ async function freePays(store, farmId, pays) {
 }
 // Free plan: 1 phone and 3 sows. The limits only apply when the LIMITS setting is "on" (App Store version).
 const FREE_PHONES = 1;
+const MAX_PEOPLE = 50;           // on one farm, so a leaked invite code cannot add people without end
 const BACKUP_DAYS = 30;     // daily farm backups kept
 const BACKUP_PART = 50;     // records per stored piece
 const HOLD_MS = 30 * 86400000;   // a deleted farm is locked and kept this long, so the owner can undo it; then it is erased
@@ -807,18 +828,24 @@ export class Account extends DurableObject {
     await this.ctx.storage.put('login', { to, salt, pw });
     return true;
   }
-  // 10 wrong passwords in a row lock the login for 15 minutes. The try is counted before the slow part, so many at once do not slip by.
-  async loginCheck(password) {
-    const l = await this.login();
+  // 10 wrong passwords from one place make that place wait 15 minutes, so a stranger who only knows the email cannot
+  // keep its owner out. 60 from everywhere together lock the login itself for 15 minutes.
+  // A try is counted before the slow part, so many at once do not slip by.
+  async loginCheck(password, from = '') {
+    const l = await this.login(), t = Date.now(), REST = 15 * 60000;
     if (!l || !l.pw) { await keyHash(password, 'nobody'); return { error: 'wrong' }; }
-    if (l.wait && Date.now() < l.wait) return { error: 'wait' };
-    l.fails = (l.fails || 0) + 1;
-    if (l.fails >= 10) { l.fails = 0; l.wait = Date.now() + 15 * 60000; }
+    if (l.wait && t < l.wait) return { error: 'wait' };
+    const bad = {};
+    for (const [k, v] of Object.entries(l.bad || {})) if (t - v.at < REST) bad[k] = v;
+    if ((bad[from] || { n: 0 }).n >= 10) return { error: 'wait' };
+    bad[from] = { n: (bad[from] ? bad[from].n : 0) + 1, at: t };
+    l.bad = bad; delete l.wait; delete l.fails;
+    if (Object.values(bad).reduce((n, v) => n + v.n, 0) >= 60) l.wait = t + REST;
     await this.ctx.storage.put('login', l);
     if (!sameText(await keyHash(password, l.salt), l.pw)) return { error: 'wrong' };
     const now = await this.login();
     if (!now || now.pw !== l.pw) return { error: 'wrong' };
-    delete now.fails; delete now.wait;
+    if (now.bad) delete now.bad[from];
     await this.ctx.storage.put('login', now);
     return { to: now.to };
   }
@@ -826,26 +853,61 @@ export class Account extends DurableObject {
     const salt = randomToken(), pw = await keyHash(password, salt), l = await this.login();
     if (l) await this.ctx.storage.put('login', { to: l.to, salt, pw, sent: l.sent || [] });
   }
-  // A code to set a new password: good for 30 minutes and 5 tries, at most 3 an hour
-  async resetStart() {
-    const l = await this.login();
+  // A link to set a new password: good for one hour and one use, at most 3 an hour
+  async resetStart(email) {
+    const code = randomToken(), h = await hash('rst:' + code), l = await this.login();
     if (!l || !l.pw) return '';
     const sent = (l.sent || []).filter((t) => Date.now() - t < 3600000);
     if (sent.length >= 3) return '';
-    const code = randomCode(8);
-    l.sent = sent.concat(Date.now()); l.reset = { h: await hash('rst:' + code), until: Date.now() + 30 * 60000, tries: 0 };
+    l.sent = sent.concat(Date.now()); l.reset = { h, until: Date.now() + 3600000, email };
     await this.ctx.storage.put('login', l);
     return code;
   }
+  // The email a link is for, while the link still works (the page needs it to work out the password's fingerprint)
+  async resetFor(code) {
+    const h = await hash('rst:' + code), l = await this.login(), r = l && l.reset;
+    return r && r.email && Date.now() < r.until && sameText(r.h, h) ? r.email : '';
+  }
   async resetUse(code, password) {
     const h = await hash('rst:' + code), l = await this.login(), r = l && l.reset;
-    if (!r || Date.now() > r.until || r.tries >= 5) return { error: 'bad code' };
-    if (!sameText(r.h, h)) { r.tries++; await this.ctx.storage.put('login', l); return { error: 'bad code' }; }
+    if (!r || Date.now() > r.until || !sameText(r.h, h)) return { error: 'bad link' };
     delete l.reset;
     await this.ctx.storage.put('login', l);
     await this.loginSet(password);
-    return { to: l.to };
+    return { to: l.to, email: r.email };
   }
+  // A login made from a fingerprint worked out earlier (a changed email address, once it is confirmed)
+  async loginPut(to, salt, pw) {
+    const l = await this.login();
+    if (l) return l.to === to;
+    await this.ctx.storage.put('login', { to, salt, pw });
+    return true;
+  }
+
+  // Changing the email: the new address waits here until the link sent to it is tapped, so a typing mistake locks nobody out
+  async mailAsk(email, key, password) {
+    const code = randomToken(), h = await hash('chg:' + code), salt = randomToken(), pw = await keyHash(password, salt), a = await this.read();
+    if (!a) return '';
+    const sent = (a.mailSent || []).filter((t) => Date.now() - t < 3600000);
+    if (sent.length >= 3) return '';
+    a.mailSent = sent.concat(Date.now()); a.mailNew = { email, key, h, salt, pw, until: Date.now() + 3600000 };
+    await this.ctx.storage.put('acct', a);
+    return code;
+  }
+  async mailWaiting(code) {
+    const h = await hash('chg:' + code), a = await this.read(), m = a && a.mailNew;
+    return m && Date.now() < m.until && sameText(m.h, h) ? { email: m.email, key: m.key, salt: m.salt, pw: m.pw, old: a.email } : null;
+  }
+  async mailDone(code, oldKey) {
+    const h = await hash('chg:' + code), a = await this.read(), m = a && a.mailNew;
+    if (!m || !sameText(m.h, h)) return false;
+    a.email = m.email; a.proven = true; delete a.mailNew;
+    a.logins = (a.logins || []).filter((k) => k !== oldKey && k !== m.key).concat(m.key);
+    await this.ctx.storage.put('acct', a);
+    return true;
+  }
+  // The password was changed meanwhile: a waiting email change would bring the old one back
+  async mailDrop() { const a = await this.read(); if (a && a.mailNew) { delete a.mailNew; await this.ctx.storage.put('acct', a); } }
 }
 // The phone does the slow part (600,000 rounds, see stretch in index.html) and sends the result, never the password.
 // It is hashed once more here, so what is stored cannot be used to sign in.
@@ -860,11 +922,18 @@ function sameText(a, b) {
 function cleanEmail(v) { const e = String(v || '').trim().toLowerCase(); return e.length <= 120 && /^[^\s@<>",;:]+@[^\s@<>",;:]+\.[^\s@<>",;:]{2,}$/.test(e) ? e : ''; }
 // Email goes out through Resend once the secrets MAIL_KEY and MAIL_FROM are set
 const canMail = (env) => !!(env.MAIL_KEY && env.MAIL_FROM);
-async function sendMail(env, to, subject, text) {
-  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.MAIL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text }) });
+async function sendMail(env, to, subject, text, button) {
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const body = { from: env.MAIL_FROM, to: [to], subject, text: button ? text[0] + '\n\n' + button[1] + '\n\n' + text[1] : text };
+  if (button) body.html = '<div style="font:18px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#0b0b0c;max-width:480px"><p>' + esc(text[0]) + '</p><p><a href="' + esc(button[1])
+    + '" style="display:inline-block;background:#ff8a2b;color:#0b0b0c;font-weight:700;text-decoration:none;padding:14px 24px;border-radius:14px">' + esc(button[0]) + '</a></p><p style="color:#5a5a60;font-size:15px">' + esc(text[1]) + '</p></div>';
+  const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.MAIL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) console.log('email failed', r.status);
   return r.ok;
 }
+// The page the emailed links open. What follows # stays on the phone: browsers do not send it to the website.
+const LINK_PAGE = CONTACT + 'reset.html#';
+const linkParts = (v) => { const m = /^([\w-]{32})\.([\w-]{43})$/.exec(String(v || '')); return m ? [m[1], m[2]] : null; };
 
 export class Farm extends DurableObject {
   // A farm in its 30 days after being deleted counts as gone everywhere, except for bringing it back
@@ -1056,6 +1125,13 @@ export class Farm extends DurableObject {
     return m ? { id: m.id, role: m.role, name: meta.name, deleted: !!meta.deletedAt } : null;
   }
   // An account is being deleted: its person comes off the farm (never the owner of a farm in use; that is checked first)
+  // Someone is off the farm: their notification settings (which hold their name) go too
+  async dropPrefs(meta, id) {
+    const key = 'pf' + String(id).toLowerCase(), had = await this.ctx.storage.get('r:' + key);
+    if (!meta || !had || had.deleted) return;
+    await this.readyMeta(meta);
+    await this.takeRecords(meta, [{ id: key, deleted: true, updated: Math.max(Date.now(), (had.updated || 0) + 1) }], false, 0);
+  }
   async forget(acct) {
     const meta = await this.rawMeta(), list = await this.members(), m = list.find((x) => x.acct === acct);
     if (!m) return {};
@@ -1063,6 +1139,7 @@ export class Farm extends DurableObject {
     if (m.role === 'owner') return { error: 'owner' };
     await this.putMembers(list.filter((x) => x !== m));
     await this.ctx.storage.delete('rem:' + m.id);
+    await this.dropPrefs(await this.meta(), m.id);
     return { gone: m.id };
   }
   async auth(token) {
@@ -1173,6 +1250,7 @@ export class Farm extends DurableObject {
     const was = list.length;
     if (device) list = list.filter((m) => !(m.role !== 'owner' && !m.acct && m.deviceHash === device));
     if (list.length === was && enforce && planOf(meta) === 'free' && list.length >= FREE_PHONES) return { error: 'upgrade' };
+    if (list.length >= MAX_PEOPLE) return { error: 'people full' };
     if (!list.length) return { error: 'no farm' };   // a farm everyone left is gone; an old invite never makes a new owner
     const { member, token } = await this.addMember(list, name, 'member', device);
     return { token, memberId: member.id };
@@ -1198,7 +1276,10 @@ export class Farm extends DurableObject {
   async newRecovery(meta) {
     const code = randomCode(16);
     const old = meta.recoveryHash;
-    meta.recoveryHash = await hash('rec:' + code);
+    const made = await hash('rec:' + code), cur = await this.rawMeta();
+    // Phones may have synced while the fingerprint was made: keep their counts, or their changes would be numbered twice
+    if (cur) for (const k of ['ver', 'live', 'total', 'logFrom', 'backupDay', 'vaultDay', 'purgeSv', 'purgedTo']) if (cur[k] !== undefined) meta[k] = cur[k];
+    meta.recoveryHash = made;
     return { recovery: code, oldRecoveryHash: old, recoveryHash: meta.recoveryHash };
   }
   async recover(recoveryHash, name, farmId) {
@@ -1242,6 +1323,7 @@ export class Farm extends DurableObject {
       list = list.filter((m) => m.id !== target);
       await this.putMembers(list);
       await this.ctx.storage.delete('rem:' + target);
+      await this.dropPrefs(meta, target);
       meta.legacyOpen = false;
       out.removed = [target];
       // The removed person still knows the invite code: make a new one so they cannot just join again
@@ -1352,6 +1434,7 @@ export class Farm extends DurableObject {
     }
     await this.putMembers(list);
     await this.ctx.storage.delete('rem:' + me.id);
+    await this.dropPrefs(await this.meta(), me.id);
     return { ok: true, empty: false, memberId: me.id };
   }
   // Every stored record, read a piece at a time (a big farm does not fit in one read).
@@ -1450,7 +1533,7 @@ export class Farm extends DurableObject {
   async sowRoom(changes) {
     const norm = (n) => String(n || '').toLowerCase().trim();
     const line = (r) => {
-      const n = r.deleted ? '' : norm(r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || r.kind === 'sale' ? r.sow : '');
+      const n = r.deleted ? '' : norm(r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || (r.kind === 'sale' && !r.litter) ? r.sow : '');      // a litter's money goes by the litter
       return n ? { n, herd: r.kind !== 'sow' ? '' : r.status && r.status !== 'in' ? 'gone' : 'in' } : null;
     };
     const count = (m) => {
@@ -1530,11 +1613,20 @@ export class Farm extends DurableObject {
   // A phone sharing its changes and catching up. body: { v: 2, ver, cursor, records }.
   // Phones from before version 33 send everything and get everything back in one reply.
   async sync(token, body, enforce) {
-    const meta = await this.meta();
-    if (!meta) return { error: 'no farm' };
+    if (!(await this.meta())) return { error: 'no farm' };
     if (!token) return { error: 'closed' };   // every phone has its own farm token now
     const me = await this.auth(token);
     if (!me) return { error: 'not member', why: await this.whyOut(token) };
+    // The farm's change number is read only now. Checking the token lets another phone's sync run in between, and with
+    // an older number two phones' records would share one and a third phone could miss some of them.
+    // From here on only the farm's own storage is waited for, so nothing else gets in between.
+    const meta = await this.meta();
+    if (!meta) return { error: 'no farm' };
+    const newName = cleanName(body.myName, 40);
+    if (newName && newName !== me.name) {
+      const list = await this.members(), mine = list.find((m) => m.id === me.id);
+      if (mine) { mine.name = newName; await this.putMembers(list); }
+    }
     await this.readyMeta(meta);
     const farm = await this.info(me, enforce);
     if (meta.pendingRecovery && meta.pendingRecovery.member === me.id && me.role === 'owner') {
@@ -1851,8 +1943,10 @@ export default {
           await acctOf(id).addLogin(key, '');
           return reply(request, out);
         }
+        // Where a password was typed, so wrong ones are counted for that place (kept as a fingerprint, for minutes)
+        const from = (await hash('ip:' + ipOf(request))).slice(0, 12);
         const email = cleanEmail(body.email), mailKey = email ? await hash('email:' + email) : '';
-        if (['create', 'login', 'forgot', 'reset'].includes(what)) {
+        if (['create', 'login', 'forgot'].includes(what)) {
           if (tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
           if (!email) return reply(request, { error: 'bad email' }, 400);
           if (what === 'create') {
@@ -1865,29 +1959,49 @@ export default {
             return reply(request, { ...out, email });
           }
           if (what === 'login') {
-            const r = await loginOf(mailKey).loginCheck(String(body.password || '').slice(0, 64));
+            const r = await loginOf(mailKey).loginCheck(String(body.password || '').slice(0, 64), from);
             if (r.error) { noteTry(request); return reply(request, { error: r.error }, 403); }
             const out = await signedIn(r.to, '');
             await acctOf(r.to).addLogin(mailKey, email);
             return reply(request, { ...out, email });
           }
-          if (what === 'forgot') {
-            // The answer is the same whether or not the address has an account
-            if (!canMail(env)) return reply(request, { error: 'no mail' }, 503);
-            noteTry(request);
-            const code = await loginOf(mailKey).resetStart();
-            if (code) ctx.waitUntil(sendMail(env, email, 'Your Farrowly code', 'Your code to set a new password is ' + code.slice(0, 4) + '-' + code.slice(4) + '\n\nIt works for 30 minutes. If you did not ask for it, you can ignore this email.'));
-            return reply(request, { ok: true });
+          // The answer is the same whether or not the address has an account
+          if (!canMail(env)) return reply(request, { error: 'no mail' }, 503);
+          noteTry(request);
+          const code = await loginOf(mailKey).resetStart(email);
+          if (code) ctx.waitUntil(sendMail(env, email, 'Set a new Farrowly password', ['Tap the button to pick a new password for Farrowly.', 'The link works once, for one hour. If you did not ask for this, you can ignore this email. Your password stays the same.'], ['Set a new password', LINK_PAGE + mailKey + '.' + code]));
+          return reply(request, { ok: true });
+        }
+        // From the page an emailed link opens: 'link' looks the link up, 'reset' sets the new password, 'mailok' confirms a new email
+        if (['link', 'reset', 'mailok'].includes(what)) {
+          if (tooMany(request)) return reply(request, { error: 'too many tries' }, 429);
+          const no = () => { noteTry(request); return reply(request, { error: 'bad link' }, 403); }, parts = linkParts(body.link);
+          if (!parts) return no();
+          const [who, code] = parts;
+          if (what === 'link') {
+            const email = body.change === true ? ((await acctOf(who).mailWaiting(code)) || {}).email : await loginOf(who).resetFor(code);
+            return email ? reply(request, { ok: true, email }) : no();
           }
-          if (!goodKey(body.password)) return reply(request, { error: 'bad password' }, 400);
-          const r = await loginOf(mailKey).resetUse(String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), body.password);
-          if (r.error) { noteTry(request); return reply(request, { error: r.error }, 403); }
-          // Whoever knew the old password is signed out everywhere, and an Apple sign-in added before the address was proven is let go
-          for (const farmId of await acctOf(r.to).allFarms()) await cutPhones(farmId, r.to, '', true);
-          await acctOf(r.to).signOut('', false, true);
-          const drop = await acctOf(r.to).proveEmail(mailKey);
-          for (const k of drop) await loginOf(k).wipe();
-          return reply(request, { ...(await signedIn(r.to, '')), appleOff: drop.length > 0 });
+          if (what === 'reset') {
+            if (!goodKey(body.password)) return reply(request, { error: 'bad password' }, 400);
+            const r = await loginOf(who).resetUse(code, body.password);
+            if (r.error) return no();
+            // Whoever knew the old password is signed out everywhere, and an Apple sign-in added before the address was proven is let go
+            for (const farmId of await acctOf(r.to).allFarms()) await cutPhones(farmId, r.to, '', true);
+            await acctOf(r.to).signOut('', false, true);
+            await acctOf(r.to).mailDrop();
+            const drop = await acctOf(r.to).proveEmail(who);
+            for (const k of drop) await loginOf(k).wipe();
+            return reply(request, { ok: true, appleOff: drop.length > 0 });
+          }
+          const m = await acctOf(who).mailWaiting(code);
+          if (!m) return no();
+          if (!(await loginOf(m.key).loginPut(who, m.salt, m.pw))) return reply(request, { error: 'exists' }, 409);
+          const oldKey = await hash('email:' + m.old);
+          await acctOf(who).mailDone(code, oldKey);
+          if (oldKey !== m.key) await loginOf(oldKey).wipe();
+          if (canMail(env)) ctx.waitUntil(sendMail(env, m.old, 'Your Farrowly email was changed', 'The email you sign in to Farrowly with was changed to a new address.\n\nIf this was not you, write to us: ' + CONTACT + 'support.html'));
+          return reply(request, { ok: true, email: m.email });
         }
         // Everything else comes from a phone that is signed in
         const [id, ses] = String(body.session || '').split('.');
@@ -1930,7 +2044,7 @@ export default {
             return ((await loginOf(key).loginTo()) || key) === id ? { who } : { error: 'other account' };
           }
           if (!mine.email) return { error: 'wrong' };
-          const r = await loginOf(await hash('email:' + mine.email)).loginCheck(String(body.password || '').slice(0, 64));
+          const r = await loginOf(await hash('email:' + mine.email)).loginCheck(String(body.password || '').slice(0, 64), from);
           return r.error ? r : r.to === id ? {} : { error: 'wrong' };
         };
         // Two accounts of the same person become one: everything on the first moves to the second, and the first is closed
@@ -1949,7 +2063,7 @@ export default {
           let who;
           try { who = await verifyAppleId(body.idToken, body.nonce, auds); }
           catch (e) { return reply(request, { error: e.message === 'apple down' ? 'apple down' : 'bad sign-in' }, 403); }
-          const r = mine.email ? await loginOf(await hash('email:' + mine.email)).loginCheck(String(body.password || '').slice(0, 64)) : { error: 'wrong' };
+          const r = mine.email ? await loginOf(await hash('email:' + mine.email)).loginCheck(String(body.password || '').slice(0, 64), from) : { error: 'wrong' };
           if (r.error || r.to !== id) return reply(request, { error: r.error || 'wrong' }, 403);
           const key = await hash('apple:' + who.sub), at = (await loginOf(key).loginTo()) || key, there = at === id ? null : await acctOf(at).about();
           if (there && there.email) return reply(request, { error: 'taken' }, 409);      // already on another email account
@@ -1967,7 +2081,7 @@ export default {
             const p = await prove();
             if (p.error) return reply(request, { error: p.error }, 403);
             if (there) {
-              const r = await loginOf(mailKey).loginCheck(body.next);
+              const r = await loginOf(mailKey).loginCheck(body.next, from);
               if (r.error) return reply(request, { error: r.error === 'wait' ? 'wait' : 'exists' }, 403);
               await merge(id, r.to);
               return reply(request, { ...(await signedIn(r.to, me.name)), merged: true });
@@ -1979,6 +2093,7 @@ export default {
           const p = await prove();
           if (p.error) return reply(request, { error: p.error }, 403);
           await loginOf(await hash('email:' + mine.email)).loginSet(body.next);
+          await acct.mailDrop();
           // Someone who knew the old password must not stay in: every other phone is signed out
           // (an app version before 57 does not say which phone is asking, so there only the sessions end)
           await acct.signOut(ses, true);
@@ -1987,6 +2102,20 @@ export default {
             await cutPhones(farmId, id, mine ? mine.token : '', true);
           }
           return reply(request, { ok: true, email: mine.email, others: true });
+        }
+        if (what === 'email') {
+          // Change the email: nothing changes until the link sent to the new address is tapped
+          if (!email || !mine.email) return reply(request, { error: 'bad email' }, 400);
+          if (!goodKey(body.next)) return reply(request, { error: 'bad password' }, 400);
+          if (email === mine.email) return reply(request, { error: 'same email' }, 400);
+          if (!canMail(env)) return reply(request, { error: 'no mail' }, 503);
+          const p = await prove();
+          if (p.error) return reply(request, { error: p.error }, 403);
+          if (await loginOf(mailKey).loginTo()) return reply(request, { error: 'exists' }, 409);
+          const code = await acct.mailAsk(email, mailKey, body.next);
+          if (!code) return reply(request, { error: 'slow mail' }, 429);
+          const went = await sendMail(env, email, 'Confirm your new Farrowly email', ['Tap the button to start signing in to Farrowly with this email address.', 'The link works for one hour. If you did not ask for this, you can ignore this email.'], ['Use this email', LINK_PAGE + 'm.' + id + '.' + code]).catch(() => false);
+          return went ? reply(request, { ok: true, waiting: email }) : reply(request, { error: 'mail failed' }, 502);
         }
         if (what === 'signout' || what === 'others') {
           const others = what === 'others';
@@ -2051,7 +2180,7 @@ export default {
           if (!farmId) { noteTry(request); return reply(request, { error: 'bad invite' }, 404); }
           const device = typeof body.device === 'string' && /^[a-z0-9]{16,40}$/i.test(body.device) ? await hash('dev:' + farmId + ':' + body.device) : '';
           const out = await farmOf(farmId).join(name, enforce, device, code);
-          return out.error ? reply(request, out, out.error === 'upgrade' ? 402 : 404) : reply(request, { ok: true, farmId, ...out });
+          return out.error ? reply(request, out, out.error === 'upgrade' ? 402 : out.error === 'people full' ? 409 : 404) : reply(request, { ok: true, farmId, ...out });
         }
         if (action === 'recover') {
           const code = recoveryCode(body.recovery);
@@ -2087,7 +2216,7 @@ export default {
         }
         if (action === 'sync') {
           const records = Array.isArray(body.records) ? body.records.slice(0, body.v === 2 ? MAX_UPLOAD : MAX_RECORDS) : null;
-          const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records, upMore: body.upMore === true, rec: body.rec === 1, recGot: body.recGot === true }, enforce);
+          const out = await farm.sync(String(body.token || ''), { v: body.v, ver: body.ver, cursor: body.cursor, records, upMore: body.upMore === true, rec: body.rec === 1, recGot: body.recGot === true, myName: body.myName }, enforce);
           if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
           if (out.dropRec) { await store.delIndex('rec:' + out.dropRec); delete out.dropRec; }
           await jobNotices(out, farmId, body);
