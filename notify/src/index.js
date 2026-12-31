@@ -1102,7 +1102,7 @@ export class Farm extends DurableObject {
     return { gone: drop.id };
   }
   // A phone someone just signed in on: gives it a token of its own for this farm
-  async openFor(acct, farmId, name, enforce) {
+  async openFor(acct, farmId, name, enforce, quiet) {
     let meta = await this.rawMeta(), woke = null;
     if (!meta) {
       // The farm's own storage is lost: its owner's sign-in brings it back from the second copy
@@ -1117,6 +1117,8 @@ export class Farm extends DurableObject {
     const list = await this.members(), m = list.find((x) => x.acct === acct);
     if (!m) return { error: 'not member' };
     if (meta.deletedAt && (m.role !== 'owner' || !this.canWake(meta))) return { error: 'closed' };
+    // quiet: the phone only checked in by itself, so a free farm that is open on another phone stays there
+    if (quiet && !woke && enforce && planOf(meta) === 'free' && !meta.deletedAt && this.phonesOf(m).length) return { error: 'elsewhere', name: meta.name };
     const token = randomToken(), it = { h: await hash('tok:' + token), at: Date.now() };
     // The free plan covers one phone: the newest one
     if (enforce && planOf(meta) === 'free' && !meta.deletedAt) this.setPhones(m, [it], 'phone');
@@ -1580,7 +1582,7 @@ export class Farm extends DurableObject {
   // Free plan: which of these changes fit in 3 sows. Counted the way the app counts them: sows still in the
   // herd, after the whole batch, so selling, deleting or renaming a sow makes room for the next one.
   async sowRoom(changes) {
-    const norm = (n) => String(n || '').toLowerCase().trim();
+    const norm = (n) => String(n || '').toLowerCase().replace(/\s+/g, ' ').trim();
     const line = (r) => {
       const n = r.deleted ? '' : norm(r.kind === 'sow' ? r.name : !r.kind || r.kind === 'svacc' || (r.kind === 'sale' && !r.litter) ? r.sow : '');      // a litter's money goes by the litter
       return n ? { n, herd: r.kind !== 'sow' ? '' : r.status && r.status !== 'in' ? 'gone' : 'in' } : null;
@@ -2060,7 +2062,7 @@ export default {
           .map((f) => ({ farmId: shareCode(f && f.farmId), token: String((f && f.token) || '') })).filter((f) => f.farmId);
         if (what === 'sync') {
           // The phone's farms go on the account, and the account's other farms go to the phone
-          const known = (Array.isArray(body.known) ? body.known : []).slice(0, 100).map(shareCode), linked = [], taken = [], farms = [], gone = [];
+          const known = (Array.isArray(body.known) ? body.known : []).slice(0, 100).map(shareCode), linked = [], taken = [], farms = [], gone = [], elsewhere = [];
           for (const f of have) {
             const r = await farmOf(f.farmId).claim(f.token, id);
             if (r.error) { if (r.error === 'taken') taken.push(f.farmId); continue; }
@@ -2070,7 +2072,8 @@ export default {
           }
           for (const farmId of body.only === true ? [] : me.farms) {      // only: just tie this phone's farms
             if (known.includes(farmId) || have.some((f) => f.farmId === farmId)) continue;
-            const r = await farmOf(farmId).openFor(id, farmId, me.name, env.LIMITS === 'on');
+            const r = await farmOf(farmId).openFor(id, farmId, me.name, env.LIMITS === 'on', body.quiet === true);
+            if (r.error === 'elsewhere') { elsewhere.push({ farmId, name: r.name }); continue; }
             if (r.error === 'closed') continue;              // deleted, and may still be brought back by its owner
             if (r.error) { gone.push(farmId); continue; }
             if (r.woke) { await wakeFarm(store, farmOf(farmId), farmId, r.woke); delete r.woke; }
@@ -2080,7 +2083,7 @@ export default {
           }
           await acct.change(linked.map((f) => f.farmId), gone);
           const a = await acct.about();
-          return reply(request, { ok: true, name: me.name, email: a.email, apple: a.apple, linked, taken, farms });
+          return reply(request, { ok: true, name: me.name, email: a.email, apple: a.apple, linked, taken, farms, elsewhere });
         }
         const mine = await acct.about();
         // Proof that it is really them, not just someone holding the phone: their password, or a fresh Apple sign-in

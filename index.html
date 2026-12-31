@@ -1056,6 +1056,7 @@ window.readLogo = function () {
           <h3>Your farms</h3>
           <ul class="farms" id="farmsList"></ul>
           <p class="hint" id="farmsMsg" role="status"></p>
+          <div class="tools-group" id="elseFarms" hidden></div>
         </div>
         <div class="tools-group recbox" id="signBox" data-fp="main" hidden>
           <h3>Never lose your farm</h3>
@@ -1274,7 +1275,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 61</p>
+  <p class="version" id="version">Farrowly, Version 62</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1459,6 +1460,7 @@ window.readLogo = function () {
       <div class="tools-group" id="afApple"><div class="orline">or</div><button type="button" class="applebtn" data-apple><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Sign in with Apple</button></div>
       <p class="accfoot" id="afFoot"><span id="afFootText"></span> <button type="button" class="linkbtn" id="afFootBtn"></button></p>
     </form>
+    <div class="tools-group" id="elseGate" hidden></div>
     <div class="tools-group" id="gateForm"></div>
     <div class="tools-group" id="gatePick">
       <div class="tools-group" id="gateNew">
@@ -4975,6 +4977,11 @@ window.readLogo = function () {
       toast(herdSowName + ' was renamed or removed on another phone, so this was not saved' + (value ? ': \u201c' + value + '\u201d' : '.'), 9000);
       return;
     }
+    var back = field === 'status' && value === 'in' && !!p && sowOut(p.name);
+    if ((back || (!p && field !== 'status')) && sowLimitHit(herdSowName, null, back)) {
+      if (field !== 'notes') $({ status: 'hsStatus', breed: 'hsBreed', born: 'hsBorn' }[field]).value = back ? p.status : '';
+      return;
+    }
     if (!p) p = profileFor(herdSowName);
     herdSowId = p.id; herdSowName = p.name;
     if (field === 'notes') value = bothNotes(hsWas.notes || '', p.notes || '', value);
@@ -5069,7 +5076,7 @@ window.readLogo = function () {
     if (!name) { toast('Add the sow first'); return; }
     if ($('snBorn').value && daysUntil($('snBorn').value) > 1) { toast('That date is still to come. Pick the day she was born.'); return; }
     var existing = herdNames().filter(function (n) { return key(n) === key(name); })[0];
-    if (!existing && sowLimitHit(name)) return;
+    if (sowLimitHit(name)) return;
     var p = profileFor(existing || name);
     if (trimmed($('snBreed').value)) p.breed = trimmed($('snBreed').value).slice(0, 40);
     if ($('snBorn').value) p.born = $('snBorn').value;
@@ -5133,6 +5140,7 @@ window.readLogo = function () {
     var on = $('saleDate').value;
     if (on && daysUntil(on) > 0 && saleSaid !== on) { saleSaid = on; toast('That date is still to come. Tap Save again if it is right.', 6000); return; }
     var x = editingSale;
+    if (!x && !saleFor && sowLimitHit(herdSowName)) return;
     if (!x) { x = { id: newId(), kind: 'sale', sow: saleFor ? litterSow(saleFor) : herdSowName, created: Date.now() }; if (saleFor) x.litter = saleFor.id; data.sales.push(x); }
     x.amount = Math.round(amount * 100) / 100;
     x.note = trimmed($('saleNote').value).slice(0, 120);
@@ -5393,6 +5401,7 @@ window.readLogo = function () {
     var mode = $('svMode').value;
     if (mode === 'date' && !$('svDate').value) { toast('Pick a date'); return; }
     var v = editingSv, isNew = !v;
+    if (sowLimitHit(sow, v)) return;
     if (isNew) { v = { id: newId(), kind: 'svacc', given: [], done: '', created: Date.now() }; data.svaccs.push(v); }
     var known = herdNames().filter(function (n) { return key(n) === key(sow); })[0], schedWas = svSched(v);
     v.sow = known || sow; v.what = what; v.mode = mode;
@@ -6504,7 +6513,7 @@ window.readLogo = function () {
       return;
     }
     if (guessOpen()) return;
-    if (!editing && sowLimitHit(sow)) return;
+    if (sowLimitHit(sow, editing)) return;
     var odd = '', off = dayDiff(toISO(new Date()), date);
     if (!editing || editing.date !== date) {
       if (off < -1) odd = 'That date is still to come.';
@@ -7937,7 +7946,7 @@ window.readLogo = function () {
   function asideWho() { var me = acct(); return me ? me.email || 'apple' : ''; }
   // The sign-in ended from another phone: remember whose it was until this phone's farm is put away
   var LAST_WHO = KEY + '.lastwho';
-  function endSession() { writeKey(LAST_WHO, asideWho()); writeKey(ACCT_KEY, null); }
+  function endSession() { writeKey(LAST_WHO, asideWho()); writeKey(ACCT_KEY, null); writeKey(ELSE_KEY, null); }
   // The same person under a new email: what is kept for them on this phone goes with them
   function sameWho(was, now) {
     if (was === now) return;
@@ -7975,7 +7984,7 @@ window.readLogo = function () {
   }
   /* The other farms this person is on, put aside while this phone is on one of them. Their records are on the
      online service; this list keeps the way back in: { code, token, memberId, name, role, recovery } */
-  var FARMS_KEY = KEY + '.farms', HOME_KEY = KEY + '.home', FIRST_KEY = KEY + '.firstfarm', UNDO_KEY = KEY + '.undo', FARMS_MAX = 10;
+  var FARMS_KEY = KEY + '.farms', HOME_KEY = KEY + '.home', FIRST_KEY = KEY + '.firstfarm', UNDO_KEY = KEY + '.undo', ELSE_KEY = KEY + '.elsewhere', FARMS_MAX = 10;
   function readKey(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function writeKey(k, v) { try { if (v) localStorage.setItem(k, JSON.stringify(v)); else localStorage.removeItem(k); } catch (e) {} savePhoneSoon(); }
   function otherFarmList() {
@@ -8013,6 +8022,33 @@ window.readLogo = function () {
     save(true);
   }
   function asideSaid(n) { return n ? ' ' + plural(n, 'entry').replace('entrys', 'entries') + ' it never got ' + (n === 1 ? 'is' : 'are') + ' kept in Options, Farm account.' : ''; }
+  // Farms on the free plan that this person has open on another phone (the free plan covers one phone at a time).
+  // A phone only takes one over when they tap for it, so two phones never keep pulling it back and forth.
+  function elseList() { var l = readKey(ELSE_KEY); return Array.isArray(l) ? l : []; }
+  function showElse() {
+    var list = acct() ? elseList() : [];
+    ['elseGate', 'elseFarms'].forEach(function (id) {
+      var box = $(id), msg = el('p', 'hint');
+      box.textContent = ''; box.hidden = !list.length || (id === 'elseGate' && gateStep !== 'pick');
+      if (!list.length) return;
+      msg.setAttribute('role', 'status');
+      list.forEach(function (f) {
+        var b = el('button', 'btn wide' + (id === 'elseGate' ? ' go' : ''), 'Open ' + (f.name || 'my farm') + ' here');
+        b.type = 'button';
+        b.addEventListener('click', function () {
+          msg.textContent = 'Opening ' + (f.name || 'your farm') + '\u2026';
+          acctSync(true).then(function (ok) {
+            if (!ok) { msg.textContent = 'That did not work. Check your connection and try again.'; return; }
+            if (share && gateStep === 'pick' && !$('gate').hidden) closeGate();
+            showShareState(); showFarms();
+          });
+        });
+        box.appendChild(b);
+      });
+      msg.textContent = (list.length === 1 ? 'It is' : 'They are') + ' open on another phone of yours. The free plan works on one phone at a time, so the other phone will let go.';
+      box.appendChild(msg);
+    });
+  }
   function lostFarm(why, how) {
     var name = farmName(), who = asideWho() || (how === 'out' && readKey(LAST_WHO)) || '';
     var said = how === 'out' ? 'This phone was signed out of ' + name + ' from your other phone.' : how === 'phone' ? name + ' was opened on another phone of yours.' : 'You are no longer on ' + name + '.';
@@ -8022,6 +8058,7 @@ window.readLogo = function () {
     var aside = own || how === 'out' ? putAside(who) : 0;
     var kept = why === 'removed' ? clearFarmRecords(!own && how !== 'out') : 0;
     if (why === 'removed') forgetFarm();
+    if (how === 'phone' && acct()) writeKey(ELSE_KEY, elseList().filter(function (f) { return f.farmId !== share.code; }).concat([{ farmId: share.code, name: name }]));
     if (how === 'out') { writeKey(ACCT_KEY, null); forgetName(); }
     if (own && why !== 'removed') clearFarmRecords();      // that farm's records never mix with this person's own farm
     dropFarm(); syncPushSoon();
@@ -8095,11 +8132,11 @@ window.readLogo = function () {
     if (!w.cursor) share.partial = false;
     else if (w.cursor.indexOf('F|') === 0) share.partial = true;
   }
-  // Can the service take the entries it refused before? (the farm is on the paid plan now, or an hour has gone by)
+  // Can the service take the entries it refused before? (the farm is on the paid plan now, a sow left and made room, or an hour has gone by)
   function heldReady() {
     if (!share.held || !share.held.length) return false;
     var f = share.farm;
-    return (f && f.plan !== 'free' && share.heldPlan === 'free') || Date.now() - (share.heldAt || 0) > 3600000;
+    return (f && f.plan !== 'free' && share.heldPlan === 'free') || (share.heldSows && sowsHere() < share.heldSows) || Date.now() - (share.heldAt || 0) > 3600000;
   }
   function syncShare(all) {
     if (!share || !PUSH_URL || shareBusy) return Promise.resolve(false);
@@ -8174,7 +8211,7 @@ window.readLogo = function () {
         // Refused before and not tried this time (they are tried once an hour): still held
         var was = (share.held || []).filter(function (id) { return !sentOk || !tried[id]; }), seen = Object.create(null);
         share.held = was.concat(heldIds).filter(function (id) { if (seen[id]) return false; seen[id] = true; return true; });
-        if (sentOk && (all || retry || !was.length)) { share.heldAt = Date.now(); share.heldPlan = share.farm ? share.farm.plan : ''; }
+        if (sentOk && (all || retry || !was.length)) { share.heldAt = Date.now(); share.heldPlan = share.farm ? share.farm.plan : ''; share.heldSows = share.held.length ? sowsHere() : 0; }
       }
       if (sentOk && heldKnown) share.upTo = Math.max(share.upTo || 0, snap);
       var got = { code: code, incoming: incoming, ver: ver, cursor: cursor, dropOld: last.more ? 0 : last.dropOld };
@@ -8903,6 +8940,7 @@ window.readLogo = function () {
   }
   // The list on the Farm account page and on the Switch farms sheet, and the farm's name on Home
   function showFarms() {
+    showElse();
     var list = otherFarmList(), many = !!share && list.length > 0;
     $('farmsBox').hidden = !many;
     $('farmSwitch').hidden = !many || $('homeBar').hidden;
@@ -9062,7 +9100,7 @@ window.readLogo = function () {
     writeKey(ACCT_KEY, { session: r.session, email: r.email || '' });
     if (r.name && r.name !== S.name && (!S.name || !share)) { S.name = r.name; saveSettings(); }       // the account's own name, never the last person's
     signMsg('Looking for your farms\u2026');
-    return acctSync().then(function (ok) {
+    return acctSync(true).then(function (ok) {
       signMsg('');
       wipeAcc();
       if (accStep(gateStep)) gateStep = 'pick';
@@ -9203,11 +9241,12 @@ window.readLogo = function () {
   // This phone's farms go on the account, and the account's other farms come to this phone
   var acctBusy = false, acctAt = 0;
   function phoneFarms() { return (share && share.token ? [{ farmId: share.code, token: share.token }] : []).concat(otherFarmList().map(function (f) { return { farmId: f.code, token: f.token }; })); }
-  function acctSync() {
+  // take: the person asked for their farms here, so a free farm open on another phone moves to this one
+  function acctSync(take) {
     var me = acct();
     if (!me || acctBusy || movingFarm || farmAsk) return Promise.resolve(false);
     acctBusy = true;
-    return post('/account/sync', { session: me.session, have: phoneFarms(), known: undoList().map(function (u) { return u.code; }) }).then(function (r) {
+    return post('/account/sync', { session: me.session, have: phoneFarms(), known: undoList().map(function (u) { return u.code; }), quiet: !take }).then(function (r) {
       var now = acct();
       if (!now || now.session !== me.session) return false;
       if (r && r.error === 'signed out') { endSession(); showShareState(); return false; }
@@ -9232,6 +9271,7 @@ window.readLogo = function () {
       });
       setOtherFarms(list);
       writeKey(UNDO_KEY, undo.length ? undo : null);
+      writeKey(ELSE_KEY, r.elsewhere && r.elsewhere.length ? r.elsewhere : null);
       if (moved) { sharePrefs(); syncPushSoon(); }
       if (!share && list.length) return openFirstFarm(false).then(function () { return true; });
       showShareState();
@@ -9413,7 +9453,7 @@ window.readLogo = function () {
     $('farmOffHint').hidden = true;
     $('foStart').hidden = st !== 'start'; $('foJoin').hidden = st !== 'pick'; $('foBack').hidden = st !== 'back';
     showUndo(); if (st !== 'pick') $('undoBox').hidden = true;
-    $('gateDel').hidden = !acct();
+    $('gateDel').hidden = !acct(); showElse();
     $('gatePick').hidden = st !== 'pick'; $('gateMix').hidden = st !== 'mix';
     var me = acct();
     // The account already knows the name, so it is not asked for again
@@ -9428,7 +9468,7 @@ window.readLogo = function () {
     $('gateTitle').textContent = st === 'code' ? 'Write down your recovery code' : st === 'mix' ? 'This phone has entries of its own' : me && st === 'pick' ? 'Welcome' + (S.name ? ', ' + S.name.split(' ')[0] : '') : had ? 'Keep your records safe' : 'Welcome to Farrowly';
     $('gateText').textContent = st === 'code' ? 'If you lose this phone or get a new one, this code gets you back in as the owner. It is shown only now. Keep it somewhere safe, not on this phone.'
       : st === 'mix' ? 'They are not on any farm yet. Do you want to add them to ' + ((homeFarm() || {}).name || 'your farm') + '? If not, they stay on this phone and your farm stays closed.'
-      : st !== 'pick' ? '' : me ? (had ? 'You are not on a farm yet. What you entered on this phone comes with you.' : 'You are not on a farm yet.')
+      : st !== 'pick' ? '' : me && elseList().length ? '' : me ? (had ? 'You are not on a farm yet. What you entered on this phone comes with you.' : 'You are not on a farm yet.')
       : had ? 'Your records are only on this phone right now. Set up a farm account and they are saved online too, so a lost phone does not mean lost records. Everything you have entered comes with you.'
       : 'Your records are saved online as you go, so a lost phone does not mean lost records.';
     if (acc) showAcc(st);
@@ -9483,12 +9523,15 @@ window.readLogo = function () {
 
   // Free plan limit (only when the service turns limits on, for the App Store version)
   function seePlan() { hideToast(); if (heardRaw && !$('typedText').value) $('typedText').value = heardRaw.slice(0, 200); Array.prototype.forEach.call(document.querySelectorAll('.sheet'), function (s) { if (s.id !== 'gate') s.hidden = true; }); openDrawer(); showPanel('sharing', 'plan'); }
-  function sowLimitHit(name) {
+  function sowsHere() { return herdNames(true).filter(function (n) { return !sowOut(n); }).length; }
+  // rec: an entry already on file that is being moved to this sow. back: she left the herd and is coming back
+  function sowLimitHit(name, rec, back) {
     var f = share && share.farm;
     if (!f || !f.enforce || f.plan !== 'free') return false;
-    var names = herdNames(true).filter(function (n) { return !sowOut(n); });
-    if (names.some(function (n) { return key(n) === key(name); })) return false;
-    if (names.length < f.limits.sows) return false;
+    if (!back && herdNames(true).some(function (n) { return key(n) === key(name); })) return false;
+    var now = sowsHere(), then = now + 1;
+    if (rec) { var was = rec.sow; rec.sow = name; then = sowsHere(); rec.sow = was; }      // her old sow may have had only this entry
+    if (then <= f.limits.sows || then <= now) return false;
     toast('The free plan covers ' + plural(f.limits.sows, 'sow') + '.' + planPitch('The Farm plan covers unlimited sows and phones: '), 0, NATIVE && isOwner() ? { undo: seePlan, label: 'See plans' } : null);
     return true;
   }
