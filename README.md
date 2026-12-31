@@ -23,6 +23,7 @@ Farm chat (**Chat**, top left of Home):
 - New messages appear within a few seconds while the chat is open, and the phone checks every minute otherwise.
 - Messages typed with no signal say "Sending…" and go out when the signal comes back. The chat is kept on the phone, so it opens with no signal.
 - **Chat notifications:** with notifications turned on, everyone else on the farm gets a notification when someone sends a message (for example "Mark: On it."); several at once are combined. Tapping it opens the chat. The sender is not notified. Turn them off in Options, Notification settings, **Farm chat**.
+- **Photos:** the camera button next to the message box takes a photo or picks one from the phone. It is made smaller first (which also takes out its location), shows above the box so words can be added, and waits for signal like a message does. Tap a photo to see it full screen. The service keeps each farm's newest 200 photos; an older one says it is no longer kept. Phones on Version 60 or older see the word "Photo".
 - The online service keeps each farm's last 500 messages. A person removed from the farm loses the chat from their phone.
 
 My herd (Options, then **My herd**):

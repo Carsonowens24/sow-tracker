@@ -106,18 +106,27 @@ export class Store extends DurableObject {
   async delIndex(k) { await this.ctx.storage.delete('ix:' + k); }
 
   // Chat messages people reported. They are kept here and emailed to support (MAIL_TO) as soon as email is set up.
-  async addReport(rep) {
-    await this.ctx.storage.put('report:' + String(Date.now()).padStart(15, '0') + ':' + randomCode(4), rep);
-    const all = [...(await this.ctx.storage.list({ prefix: 'report:' })).keys()];
-    for (const k of all.slice(0, Math.max(0, all.length - 500))) await this.ctx.storage.delete(k);
+  async addReport(rep, photo) {
+    const key = String(Date.now()).padStart(15, '0') + ':' + randomCode(4);
+    const parts = photo ? photoParts(photo) : [];
+    for (let i = 0; i < parts.length; i++) await this.ctx.storage.put('rph:' + key + ':' + i, parts[i]);
+    await this.ctx.storage.put('report:' + key, parts.length ? { ...rep, photo: parts.length } : rep);
+    const all = [...(await this.ctx.storage.list({ prefix: 'report:' })).entries()];
+    for (const [k, v] of all.slice(0, Math.max(0, all.length - 500))) { await this.dropReportPhoto(k, v); await this.ctx.storage.delete(k); }
+    const pics = all.filter(([, v]) => v.photo);
+    for (const [k, v] of pics.slice(0, Math.max(0, pics.length - REPORT_PHOTOS))) { await this.dropReportPhoto(k, v); await this.ctx.storage.put(k, { ...v, photo: 0 }); }
     return this.mailReports();
   }
+  async dropReportPhoto(k, v) { for (let i = 0; i < (v.photo || 0); i++) await this.ctx.storage.delete('rph:' + k.slice(7) + ':' + i); }
   async mailReports() {
     const env = this.env || {};
     if (!canMail(env) || !env.MAIL_TO) return false;
     for (const [k, r] of await this.ctx.storage.list({ prefix: 'report:', limit: 20 })) {
       const text = 'Farm: ' + r.farm + ' (' + r.farmId + ')\nMessage from: ' + r.by + '\nSent: ' + new Date(r.at).toISOString() + '\nReported by: ' + r.from + '\n\n' + r.text;
-      if (!(await sendMail(env, env.MAIL_TO, 'Reported chat message', text))) return false;
+      let pic = '';
+      for (let i = 0; i < (r.photo || 0); i++) pic += (await this.ctx.storage.get('rph:' + k.slice(7) + ':' + i)) || '';
+      if (!(await sendMail(env, env.MAIL_TO, 'Reported chat message', text, null, pic))) return false;
+      await this.dropReportPhoto(k, r);
       await this.ctx.storage.delete(k);
     }
     return true;
@@ -532,6 +541,9 @@ const PAGE_BYTES = 3000000;       // about 3 MB per reply
 const FUTURE_SLACK = 600000;      // a change stamped more than 10 minutes ahead of the service's clock is refused
 const MAX_RECORD_BYTES = 16000;    // one record (a herd vaccination with many reminders and doses is the biggest)
 const MAX_LOGO_CHARS = 120000;    // a farm logo, about 88 KB as a picture (fits one stored value)
+const MAX_PHOTO_CHARS = 600000;   // one photo in the farm chat, about 450 KB (phones shrink them to less than this)
+const PHOTO_PART = 120000;        // a photo is stored in pieces of this many characters
+const REPORT_PHOTOS = 40;         // photos kept with reported messages
 const MAX_BODY_BYTES = 8000000;    // one request
 const REC_DATES = ['date', 'due', 'farrowed', 'settled', 'crated', 'weaned', 'born'];
 const REC_TEXT = ['sow', 'boar', 'name', 'text', 'dam', 'sire', 'num', 'note', 'notes', 'by', 'who', 'what', 'breed', 'status', 'tab', 'time', 'part', 'type', 'kind', 'line', 'givenFor', 'arch', 'farArch', 'mode', 'repeat', 'member'];
@@ -698,6 +710,7 @@ const HOLD_MS = 30 * 86400000;   // a deleted farm is locked and kept this long,
 const VAULT_BATCH = 10;     // stored pieces sent to the second copy at a time
 const GONE_DAYS = 365;      // a deleted record's marker is kept this long, then cleared out
 const CHAT_KEEP = 500;      // farm chat messages kept (oldest drop off)
+const PHOTO_KEEP = 200;     // farm chat photos kept (the oldest picture goes, its message stays)
 const FREE_SOWS = 3;
 
 // A deleted farm that was brought back: its codes work again, and its payments count again unless the payer
@@ -922,11 +935,12 @@ function sameText(a, b) {
 function cleanEmail(v) { const e = String(v || '').trim().toLowerCase(); return e.length <= 120 && /^[^\s@<>",;:]+@[^\s@<>",;:]+\.[^\s@<>",;:]{2,}$/.test(e) ? e : ''; }
 // Email goes out through Resend once the secrets MAIL_KEY and MAIL_FROM are set
 const canMail = (env) => !!(env.MAIL_KEY && env.MAIL_FROM);
-async function sendMail(env, to, subject, text, button) {
+async function sendMail(env, to, subject, text, button, photo) {
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
   const body = { from: env.MAIL_FROM, to: [to], subject, text: button ? text[0] + '\n\n' + button[1] + '\n\n' + text[1] : text };
   if (button) body.html = '<div style="font:18px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#0b0b0c;max-width:480px"><p>' + esc(text[0]) + '</p><p><a href="' + esc(button[1])
     + '" style="display:inline-block;background:#ff8a2b;color:#0b0b0c;font-weight:700;text-decoration:none;padding:14px 24px;border-radius:14px">' + esc(button[0]) + '</a></p><p style="color:#5a5a60;font-size:15px">' + esc(text[1]) + '</p></div>';
+  if (photo) body.attachments = [{ filename: 'photo.jpg', content: photo.slice(photo.indexOf(',') + 1) }];
   const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.MAIL_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) console.log('email failed', r.status);
   return r.ok;
@@ -934,6 +948,11 @@ async function sendMail(env, to, subject, text, button) {
 // The page the emailed links open. What follows # stays on the phone: browsers do not send it to the website.
 const LINK_PAGE = CONTACT + 'reset.html#';
 const linkParts = (v) => { const m = /^([\w-]{32})\.([\w-]{43})$/.exec(String(v || '')); return m ? [m[1], m[2]] : null; };
+
+// A chat photo: a JPEG the phone has already shrunk, as a data: address
+const goodPhoto = (v) => typeof v === 'string' && v.length <= MAX_PHOTO_CHARS && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(v);
+const photoParts = (v) => { const out = []; for (let i = 0; i < v.length; i += PHOTO_PART) out.push(v.slice(i, i + PHOTO_PART)); return out; };
+const photoSide = (n) => Math.min(4000, Math.max(1, Math.round(Number(n)) || 1));
 
 export class Farm extends DurableObject {
   // A farm in its 30 days after being deleted counts as gone everywhere, except for bringing it back
@@ -1367,7 +1386,8 @@ export class Farm extends DurableObject {
   }
   // Farm chat. Stored apart from the farm's records, keyed by time so new messages are easy to find.
   async memberIds() { return (await this.members()).map((m) => m.id); }
-  async chatSend(token, text, clientId) {
+  // photo: { image, w, h } for a picture; text is then the few words with it (or nothing)
+  async chatSend(token, text, clientId, photo) {
     const me = await this.auth(token);
     if (!me) return { error: 'not member' };
     // No more than 20 messages in any 60 seconds from one person
@@ -1375,13 +1395,14 @@ export class Farm extends DurableObject {
     const id = /^[a-z0-9]{4,40}$/i.test(String(clientId || '')) ? String(clientId) : randomCode(12).toLowerCase();
     const already = await this.ctx.storage.get('cid:' + id);
     if (already) return { msg: already };                    // sent twice (no signal the first time): keep one, notify once, and it does not count
+    if (photo && !goodPhoto(photo.image)) return { error: 'bad photo' };
     const nowMs = Date.now(), sent = (this.chatRate[me.id] || []).filter((t) => nowMs - t < 60000);
     if (sent.length >= 20) { this.chatRate[me.id] = sent; return { error: 'slow down' }; }
     sent.push(nowMs);
     this.chatRate[me.id] = sent;
     let body = (typeof text === 'string' ? text : '').replace(/\r/g, '').trim().slice(0, 1000);
     if (/[\ud800-\udbff]$/.test(body)) body = body.slice(0, -1);        // never cut an emoji in half
-    if (!body) return { error: 'empty' };
+    if (!body && !photo) return { error: 'empty' };
     const clean = starWords(body), starred = clean !== body;             // before it is kept, sent or shown in an alert
     // Each message gets a number higher than every message before it, so a phone asking for
     // "everything after number N" never skips one (two messages in the same millisecond, a clock step back).
@@ -1393,7 +1414,16 @@ export class Farm extends DurableObject {
     const seq = Math.max(this.chatSeq + 1, Date.now());
     this.chatSeq = seq;
     await this.ctx.storage.put('chatSeq', seq);
-    const msg = { id, at: Date.now(), seq, by: me.name, byId: me.id, text: clean };
+    // Phones on a version from before photos show the words only, so the words say it is a photo
+    const msg = { id, at: Date.now(), seq, by: me.name, byId: me.id, text: photo ? (clean ? 'Photo: ' + clean : 'Photo') : clean };
+    if (photo) {
+      const parts = photoParts(photo.image);
+      for (let i = 0; i < parts.length; i++) await this.ctx.storage.put('ph:' + id + ':' + i, parts[i]);
+      await this.ctx.storage.put('pl:' + pad15(seq) + ':' + id, parts.length);
+      msg.photo = { w: photoSide(photo.w), h: photoSide(photo.h), n: parts.length, cap: clean };
+      const pics = [...(await this.ctx.storage.list({ prefix: 'pl:' })).keys()];
+      for (const old of pics.slice(0, Math.max(0, pics.length - PHOTO_KEEP))) await this.dropPhoto(old);
+    }
     const k = 'c:' + pad15(seq) + ':' + id;
     await this.ctx.storage.put(k, msg);
     await this.ctx.storage.put('cid:' + id, msg);
@@ -1402,9 +1432,28 @@ export class Farm extends DurableObject {
       for (const [old, m] of [...all.entries()].slice(0, all.size - CHAT_KEEP)) {
         await this.ctx.storage.delete(old);
         await this.ctx.storage.delete('cid:' + m.id);
+        if (m.photo) await this.dropPhoto('pl:' + pad15(m.seq) + ':' + m.id);
       }
     }
     return { msg, fresh: true, starred };
+  }
+  // key: pl:<message number>:<message id>, which holds how many pieces the photo is in
+  async dropPhoto(key) {
+    const n = (await this.ctx.storage.get(key)) || 0, id = key.slice(19);
+    for (let i = 0; i < n; i++) await this.ctx.storage.delete('ph:' + id + ':' + i);
+    await this.ctx.storage.delete(key);
+  }
+  async photoData(m) {
+    let image = '';
+    for (let i = 0; i < m.photo.n; i++) { const p = await this.ctx.storage.get('ph:' + m.id + ':' + i); if (!p) return ''; image += p; }
+    return image;
+  }
+  async photoGet(token, id) {
+    const me = await this.auth(token);
+    if (!me) return { error: 'not member' };
+    const m = /^[a-z0-9]{4,40}$/i.test(String(id || '')) ? await this.ctx.storage.get('cid:' + id) : null;
+    const image = m && m.photo ? await this.photoData(m) : '';
+    return image ? { image } : { error: 'gone' };
   }
   // Someone reported a message: what support needs to know about it
   async chatReport(token, id) {
@@ -1413,7 +1462,7 @@ export class Farm extends DurableObject {
     const m = /^[a-z0-9]{4,40}$/i.test(String(id || '')) ? await this.ctx.storage.get('cid:' + id) : null;
     if (!m) return { error: 'no message' };
     const meta = await this.meta();
-    return { report: { farm: meta.name, farmId: meta.farmId || '', by: m.by, byId: m.byId, at: m.at, text: m.text, from: me.name, fromId: me.id } };
+    return { photo: m.photo ? await this.photoData(m) : '', report: { farm: meta.name, farmId: meta.farmId || '', by: m.by, byId: m.byId, at: m.at, text: m.text, from: me.name, fromId: me.id } };
   }
   async chatSince(token, since) {
     const me = await this.auth(token);
@@ -2297,24 +2346,31 @@ export default {
           return out.error ? reply(request, out, 404) : reply(request, { ok: true, ...out });
         }
         if (action === 'chat') {
-          const out = body.text != null
-            ? await farm.chatSend(String(body.token || ''), body.text, body.id)
+          const pic = body.photo && typeof body.photo === 'object' ? body.photo : null;
+          const out = body.text != null || pic
+            ? await farm.chatSend(String(body.token || ''), body.text, body.id, pic)
             : await farm.chatSince(String(body.token || ''), body.since);
           if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 400);
           if (out.msg && out.fresh) {
             const fp = await hash('farm:' + farmId);
             const from = typeof body.endpoint === 'string' ? body.endpoint : '';
             const members = await farm.memberIds();
-            const short = out.msg.text.slice(0, 200).replace(/[\ud800-\udbff]$/, '');
+            const said = !out.msg.photo ? out.msg.text : out.msg.photo.cap ? 'Sent a photo: ' + out.msg.photo.cap : 'Sent a photo';
+            const short = said.slice(0, 200).replace(/[\ud800-\udbff]$/, '');
             await later(store.notifyFarm(fp, [{ text: short, by: out.msg.by, byId: out.msg.byId }], from, 'chat', members));
           }
           delete out.fresh;
           return reply(request, { ok: true, ...out });
         }
+        if (action === 'photo') {
+          const out = await farm.photoGet(String(body.token || ''), body.id);
+          if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
+          return reply(request, { ok: true, ...out });
+        }
         if (action === 'report') {
           const out = await farm.chatReport(String(body.token || ''), body.id);
           if (out.error) return reply(request, out, out.error === 'not member' ? 403 : 404);
-          return reply(request, { ok: true, mailed: await store.addReport(out.report) });
+          return reply(request, { ok: true, mailed: await store.addReport(out.report, out.photo) });
         }
         if (action === 'leave') {
           const out = await farm.leave(String(body.token || ''));

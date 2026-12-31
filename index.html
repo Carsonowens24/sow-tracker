@@ -259,6 +259,22 @@ h2, h3 { overflow-wrap: anywhere; }
 .chatbar { display: flex; gap: 8px; align-items: flex-end; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-top: 2px solid var(--line); background: var(--bg); }
 .chatbar textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 140px; resize: none; padding: 12px 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 18px; }
 .chatbar .btn { min-height: 52px; }
+.chatbar .cam { flex: none; width: 52px; padding: 0; display: grid; place-items: center; }
+.cam svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.chatdraft { display: flex; gap: 12px; align-items: center; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); }
+.chatdraft img { width: 72px; height: 72px; object-fit: cover; border-radius: 14px; }
+.chatdraft span { flex: 1; min-width: 0; font-size: 17px; }
+.chatdraft .btn { min-height: 48px; padding: 0 14px; }
+.msg .bubble.pic { padding: 4px; overflow: hidden; white-space: normal; }
+.photo { display: grid; place-items: center; width: 100%; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--fill); color: var(--ink); font: inherit; font-size: 16px; }
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo span { padding: 8px; }
+.bubble.pic .cap { padding: 8px 10px 6px; white-space: pre-wrap; }
+.photoview { z-index: 23; background: #000; color: #fff; }
+.photoview .chathead { border-color: #333; justify-content: space-between; }
+.photoview .chathead .btn { background: #2b2b2d; border-color: transparent; color: #fff; box-shadow: none; }
+.photoview .full { flex: 1; min-height: 0; display: grid; place-items: center; }
+.photoview img { width: 100%; height: 100%; object-fit: contain; }
 .askname { flex-wrap: wrap; }
 .askname label { flex: 1 0 100%; font-weight: 700; }
 .askname input { flex: 1; min-width: 0; min-height: 52px; padding: 0 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); font-size: 18px; }
@@ -1258,7 +1274,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 60</p>
+  <p class="version" id="version">Farrowly, Version 61</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1589,10 +1605,35 @@ window.readLogo = function () {
     <input type="text" id="chatName" autocomplete="name" autocapitalize="words" maxlength="40" placeholder="Your name">
     <button type="submit" class="btn go" id="chatNameSave">Save</button>
   </form>
+  <div class="chatdraft" id="chatDraft" role="status" hidden>
+    <img id="draftImg" alt="Your photo" hidden>
+    <span id="draftText"></span>
+    <button type="button" class="btn" id="draftDrop">Remove</button>
+  </div>
   <form class="chatbar" id="chatForm" novalidate>
+    <button type="button" class="btn cam" id="chatCam" aria-label="Add a photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h4L9 5h6l1.5 2.5h4V19h-17z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+    <input type="file" id="chatPick" accept="image/*" hidden>
+    <input type="file" id="chatSnap" accept="image/*" capture="environment" hidden>
     <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Message the farm" aria-label="Message" autocapitalize="sentences"></textarea>
     <button type="submit" class="btn go" id="chatSend">Send</button>
   </form>
+</div>
+
+<div class="chatsheet photoview" id="photoView" aria-label="Photo" hidden>
+  <div class="chathead">
+    <button type="button" class="btn" id="photoClose">&lsaquo; Back</button>
+    <button type="button" class="btn" id="photoMore">Report or hide</button>
+  </div>
+  <div class="full"><img id="photoFull" alt=""></div>
+</div>
+
+<div class="sheet" id="photoSheet" hidden style="z-index: 24">
+  <div class="sheetbody">
+    <h2>Add a photo</h2>
+    <button type="button" class="btn wide" id="photoSnap">Take a photo</button>
+    <button type="button" class="btn wide" id="photoPick">Choose a photo</button>
+    <button type="button" class="btn wide" id="photoCancel">Cancel</button>
+  </div>
 </div>
 
 <div class="sheet" id="msgSheet" hidden style="z-index: 24">
@@ -5516,12 +5557,13 @@ window.readLogo = function () {
     uploadLogo();
   }
   // Turns a picture from the phone into a small JPEG (on white, so see-through parts look right)
-  function shrinkImage(src, done) {
+  function shrinkImage(src, done, wide, high, most) {
+    wide = wide || 900; high = high || 600; most = most || LOGO_MAX;
     var im = new Image();
     im.onload = function () {
       var w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
       if (!w || !h) { done(''); return; }
-      var scale = Math.min(1, 900 / w, 600 / h), out = '';
+      var scale = Math.min(1, wide / w, high / h), out = '';
       for (var tries = 0; tries < 6; tries++) {
         var c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
@@ -5529,12 +5571,12 @@ window.readLogo = function () {
         g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
         g.drawImage(im, 0, 0, c.width, c.height);
         try {
-          for (var q = 0.86; q >= 0.5; q -= 0.12) { out = c.toDataURL('image/jpeg', q); if (out.length <= LOGO_MAX) break; }
+          for (var q = 0.86; q >= 0.5; q -= 0.12) { out = c.toDataURL('image/jpeg', q); if (out.length <= most) break; }
         } catch (e) { done(''); return; }
-        if (out.length <= LOGO_MAX) break;
+        if (out.length <= most) break;
         scale *= 0.75;
       }
-      done(out.length <= LOGO_MAX && /^data:image\/jpeg;base64,/.test(out) ? out : '');
+      done(out.length <= most && /^data:image\/jpeg;base64,/.test(out) ? out : '', c.width, c.height);
     };
     im.onerror = function () { done(''); };
     im.src = src;
@@ -10115,7 +10157,7 @@ window.readLogo = function () {
   }
   function hiddenHere() { return share && chat.farmId === share.code ? chat.hidden || [] : []; }
   function saveChat() { try { localStorage.setItem(CHAT_KEY, JSON.stringify(chat)); } catch (e) {} }
-  function clearChat() { keepChat(); chat = { farmId: '', msgs: [], pending: [], lastRead: 0 }; saveChat(); showChatBadge(); }
+  function clearChat() { dropDraft(); forgetPhotos(chat.farmId); keepChat(); chat = { farmId: '', msgs: [], pending: [], lastRead: 0 }; saveChat(); showChatBadge(); }
   function chatOpen() { return !$('chatSheet').hidden; }
   function unreadCount() {
     if (!share) return 0;
@@ -10170,12 +10212,23 @@ window.readLogo = function () {
     if (!m || !share || share.code !== code) return Promise.resolve();
     // A name typed just now goes up first, so the crew's alert shows it too
     return (share.newName ? syncShare() : Promise.resolve()).then(function () {
+      return m.photo ? readPhoto(m.id) : '';
+    }).then(function (img) {
       if (!share || share.code !== code) return null;
-      return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, id: m.id, endpoint: myEndpoint });
+      if (m.photo && !img) return { error: 'bad photo' };              // the phone cleared it away before it could go
+      return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, photo: m.photo ? { image: img, w: m.photo.w, h: m.photo.h } : undefined, id: m.id, endpoint: myEndpoint }, m.photo ? 120000 : 0);
     }).then(function (r) {
+      if (r && r.error === 'bad photo') {                              // never let one photo hold up the messages behind it
+        chat.pending = chat.pending.filter(function (x) { return x.id !== m.id; });
+        saveChat(); forgetPhoto(m.id);
+        toast('That photo could not be sent. Add it again.', 7000);
+        if (chatOpen()) renderChat();
+        return sendLine(code);
+      }
       if (r && r.error === 'slow down') { toast('Too many messages at once. Wait a minute and it will send.'); throw new Error('slow'); }
       if (!r || !r.ok || !r.msg || !share || share.code !== code) return;
       chat.pending = chat.pending.filter(function (x) { return x.id !== m.id; });
+      if (m.photo) photoSent(m.id);
       if (!chat.msgs.some(function (x) { return x.id === r.msg.id; })) chat.msgs.push(r.msg);
       chat.msgs.sort(function (a, b) { return a.at - b.at; });
       saveChat();                                      // what others wrote meanwhile stays unread until the chat is open
@@ -10193,12 +10246,14 @@ window.readLogo = function () {
   function renderChat(toBottom) {
     var box = $('chatList');
     var was = box.scrollTop, nearBottom = box.scrollHeight - was - box.clientHeight < 80;
+    var pics = {};                                                      // photos already on the screen are kept, so they do not blink
+    Array.prototype.forEach.call(box.querySelectorAll('.photo'), function (b) { pics[b.getAttribute('data-id')] = b; });
     box.textContent = '';
     var noFarm = !share || !share.token;
     $('chatNoFarm').hidden = !noFarm;
     box.hidden = noFarm;
     var f = share && share.farm, ask = !noFarm && !!f && noName(S.name) && noName(farmNameOf());      // nobody has said who this is yet
-    $('chatForm').hidden = noFarm || ask; $('chatNameForm').hidden = !ask;
+    $('chatForm').hidden = noFarm || ask; $('chatNameForm').hidden = !ask; showDraft();
     $('chatTitle').textContent = f ? f.name : 'Farm chat';
     $('chatSub').textContent = f && f.members ? f.members.map(function (m) { return m.name; }).join(', ') : '';
     if (noFarm) return;
@@ -10210,7 +10265,7 @@ window.readLogo = function () {
       sh.addEventListener('click', function () { chat.hidden = []; saveChat(); renderChat(); showChatBadge(); syncPushSoon(); });
       box.appendChild(sh);
     }
-    var all = chat.msgs.filter(function (m) { return hidden.indexOf(m.byId) === -1; }).concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: noName(S.name) ? farmNameOf() || 'You' : S.name, byId: share.memberId, text: m.text, sending: true }; }));
+    var all = chat.msgs.filter(function (m) { return hidden.indexOf(m.byId) === -1; }).concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: noName(S.name) ? farmNameOf() || 'You' : S.name, byId: share.memberId, text: m.text, photo: m.photo, sending: true }; }));
     if (!all.length && !nHidden) box.appendChild(el('p', 'chatday', 'No messages yet. Say hello to the crew.'));
     var day = '';
     all.forEach(function (m) {
@@ -10219,11 +10274,17 @@ window.readLogo = function () {
       var mine = m.byId === share.memberId;
       var row = el('div', 'msg' + (mine ? ' mine' : '') + (m.sending ? ' sending' : ''));
       row.appendChild(el('span', 'who', chatBy(m) + (mine && m.by !== 'You' ? ' (you)' : '')));
-      var bub = el('div', 'bubble', m.text);
-      if (!mine && !m.sending) {
-        bub.setAttribute('role', 'button'); bub.tabIndex = 0;
-        bub.setAttribute('aria-label', chatBy(m) + ': ' + m.text + '. Tap to report or hide.');
-        bub.addEventListener('click', function () { openMsg(m); });
+      var bub = el('div', 'bubble' + (m.photo ? ' pic' : ''), m.photo ? '' : m.text), words = bub;
+      if (m.photo) {
+        row.style.width = photoWide(m.photo) + 12 + 'px';
+        bub.appendChild(photoBox(m, pics[m.id]));
+        words = m.photo.cap ? el('div', 'cap', m.photo.cap) : null;
+        if (words) bub.appendChild(words);
+      }
+      if (!mine && !m.sending && words) {
+        words.setAttribute('role', 'button'); words.tabIndex = 0;
+        words.setAttribute('aria-label', chatBy(m) + ': ' + m.text + '. Tap to report or hide.');
+        words.addEventListener('click', function () { openMsg(m); });
       }
       row.appendChild(bub);
       row.appendChild(el('span', 'at', m.sending ? 'Sending…' : timeText(m.at)));
@@ -10244,7 +10305,7 @@ window.readLogo = function () {
   $('msgHide').addEventListener('click', function () {
     var m = msgNow; if (!m) return;
     chat.hidden = (chat.hidden || []).filter(function (x) { return x !== m.byId; }).concat([m.byId]);
-    saveChat(); closeMsg(); renderChat(); showChatBadge(); syncPushSoon();
+    saveChat(); closeMsg(); $('photoView').hidden = true; renderChat(); showChatBadge(); syncPushSoon();
     toast('Messages from ' + chatBy(m) + ' are hidden on this phone, and it will not tell you about new ones');
   });
   $('msgReport').addEventListener('click', function () {
@@ -10382,13 +10443,181 @@ window.readLogo = function () {
   $('chatForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var text = cutText($('chatInput').value.replace(/\s+$/, '').replace(/^\s+/, ''), 1000);
-    if (!text || !share) return;
-    chat.pending.push({ id: newId(), at: Date.now(), text: text });
-    saveChat();
+    if (!share || !share.token) return;
+    if (draft && !draft.img) { toast('Getting the photo ready. Try again in a moment.'); return; }
+    if (!text && !draft) return;
+    var m = { id: newId(), at: Date.now(), text: text }, d = draft;
+    if (d) m.photo = { w: d.w, h: d.h, cap: text };
     $('chatInput').value = ''; $('chatInput').style.height = '';
-    renderChat(true);
-    sendPending().then(function () { renderChat(true); fetchChat(); });
+    dropDraft();
+    if (chat.farmId !== share.code) { keepChat(); chat = chatFor(share.code); }
+    chat.pending.push(m);
+    (d ? savePhoto(m.id, d.img, share.code, true) : Promise.resolve()).then(function () {
+      renderChat(true);
+      return sendPending();
+    }).then(function () { renderChat(true); fetchChat(); });
+    saveChat();
   });
+
+  /* ---------- Photos in the farm chat ---------- */
+  // The online service keeps a farm's newest 200 photos. This phone keeps the ones it has seen, in a database of
+  // their own, so they show with no signal. A photo taken with no signal waits there until it can be sent.
+  var PHOTO_MAX = 500000, PHOTOS_KEEP = 200, PHOTOS_KEY = KEY + '.photos';    // the list of what is kept: { id, farm, wait }
+  var photoDbP = null, photoMem = {}, photoUrls = {}, urlOrder = [], draft = null;
+  function photoDo(mode, fn) {
+    if (!photoDbP) {
+      photoDbP = new Promise(function (resolve, reject) {
+        var req = indexedDB.open('sowtracker-photos', 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore('photos'); };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error); };
+      });
+      photoDbP.catch(function () { photoDbP = null; });
+    }
+    return photoDbP.then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('photos', mode), out, req = fn(tx.objectStore('photos'));
+        if (req) req.onsuccess = function () { out = req.result; };
+        tx.oncomplete = function () { resolve(out); };
+        tx.onerror = tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+  function photoList() { var l = readKey(PHOTOS_KEY); return Array.isArray(l) ? l : []; }
+  function savePhoto(id, img, farm, wait) {
+    var list = photoList().filter(function (x) { return x.id !== id; }).concat([{ id: id, farm: farm, wait: !!wait }]);
+    var over = list.length - PHOTOS_KEEP, gone = [];
+    list = list.filter(function (x) { if (over > 0 && !x.wait) { over--; gone.push(x.id); return false; } return true; });
+    writeKey(PHOTOS_KEY, list);
+    gone.forEach(forgetPhoto);
+    if (wait) photoMem[id] = img;                                      // ready to send at once; no room to keep it: held until the app is closed
+    return photoDo('readwrite', function (st) { st.put(img, id); }).then(function () { delete photoMem[id]; }, function () {});
+  }
+  function readPhoto(id) { return photoMem[id] ? Promise.resolve(photoMem[id]) : photoDo('readonly', function (st) { return st.get(id); }).then(function (v) { return v || ''; }); }
+  function photoSent(id) { writeKey(PHOTOS_KEY, photoList().map(function (x) { return x.id === id ? { id: id, farm: x.farm, wait: false } : x; })); }
+  function forgetPhoto(id) {
+    delete photoMem[id];
+    if (photoUrls[id]) { URL.revokeObjectURL(photoUrls[id]); delete photoUrls[id]; }
+    urlOrder = urlOrder.filter(function (x) { return x !== id; });
+    writeKey(PHOTOS_KEY, photoList().filter(function (x) { return x.id !== id; }));
+    photoDo('readwrite', function (st) { st.delete(id); }).catch(function () {});
+  }
+  // Leaving a farm takes its photos off this phone, but never one still waiting to be sent
+  function forgetPhotos(farm) { photoList().forEach(function (x) { if (x.farm === farm && !x.wait) forgetPhoto(x.id); }); $('photoView').hidden = true; }
+  function photoUrl(id, img) {
+    if (photoUrls[id]) return photoUrls[id];
+    var raw = atob(img.slice(img.indexOf(',') + 1)), b = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
+    urlOrder.push(id);
+    if (urlOrder.length > 40) { var old = urlOrder.shift(); URL.revokeObjectURL(photoUrls[old]); delete photoUrls[old]; }
+    return (photoUrls[id] = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })));
+  }
+  // The picture for a message: from this phone, or else from the farm (two at a time, so words still get through)
+  var photoGets = {}, getting = 0, getLine = [];
+  function nextGet() { while (getting < 2 && getLine.length) { getting++; getLine.shift()(); } }
+  function getPhoto(id) {
+    if (photoUrls[id]) return Promise.resolve(photoUrls[id]);
+    if (photoGets[id]) return photoGets[id];
+    var code = share && share.code;
+    var done = photoGets[id] = readPhoto(id).catch(function () { return ''; }).then(function (img) {
+      if (img) return img;
+      return new Promise(function (go) { getLine.push(go); nextGet(); }).then(function () {
+        if (!share || share.code !== code) throw new Error('moved');
+        return post('/farm/photo', { farmId: code, token: share.token, id: id }, 60000);
+      }).then(function (r) { getting--; nextGet(); return r; }, function (e) { getting--; nextGet(); throw e; }).then(function (r) {
+        if (r && r.error === 'gone') throw new Error('gone');
+        if (!r || !r.ok || !r.image || !share || share.code !== code) throw new Error('failed');
+        savePhoto(id, r.image, code, false);
+        return r.image;
+      });
+    }).then(function (img) { return photoUrl(id, img); });
+    function end() { delete photoGets[id]; }
+    done.then(end, end);
+    return done;
+  }
+  function photoWide(p) { return Math.round(Math.max(120, Math.min(260, 320 * p.w / p.h))); }
+  // Photos load as they come near the screen
+  var photoEye = typeof IntersectionObserver === 'function' ? new IntersectionObserver(function (list) {
+    list.forEach(function (x) { if (x.isIntersecting) { photoEye.unobserve(x.target); fillPhoto(x.target); } });
+  }, { root: $('chatList'), rootMargin: '400px 0px' }) : null;
+  function photoBox(m, had) {
+    var b = had || el('button', 'photo');
+    if (!had) {
+      b.type = 'button'; b.setAttribute('data-id', m.id);
+      b.style.aspectRatio = String(Math.max(0.4, Math.min(3, m.photo.w / m.photo.h)));
+      b.addEventListener('click', function () { if (b.querySelector('img')) openPhoto(b.getAttribute('data-id')); else if (!b.gone) fillPhoto(b); });
+    }
+    b.setAttribute('aria-label', 'Photo from ' + chatBy(m) + '. Tap to see it full screen.');
+    if (!b.querySelector('img') && !b.gone) {
+      if (!b.firstChild) b.appendChild(el('span', '', 'Loading photo\u2026'));
+      if (photoEye) { photoEye.unobserve(b); photoEye.observe(b); } else fillPhoto(b);
+    }
+    return b;
+  }
+  function fillPhoto(b) {
+    function words(t) { b.textContent = ''; b.appendChild(el('span', '', t)); }
+    words('Loading photo\u2026');
+    getPhoto(b.getAttribute('data-id')).then(function (url) {
+      var im = new Image();
+      im.alt = '';
+      im.onload = function () { b.textContent = ''; b.appendChild(im); };
+      im.onerror = function () { words('Tap to try again'); };
+      im.src = url;
+    }).catch(function (e) {
+      b.gone = e.message === 'gone';
+      words(b.gone ? 'This photo is no longer kept' : 'Could not load. Tap to try again');
+    });
+  }
+  var photoNow = null;
+  function openPhoto(id) {
+    var m = chat.msgs.concat(chat.pending).filter(function (x) { return x.id === id; })[0];
+    if (!m) return;
+    getPhoto(id).then(function (url) {
+      photoNow = m;
+      $('photoFull').src = url;
+      $('photoFull').alt = 'Photo from ' + (m.byId ? chatBy(m) : 'you') + (m.photo.cap ? ': ' + m.photo.cap : '');
+      $('photoMore').hidden = !m.byId || m.byId === share.memberId;
+      $('photoView').hidden = false;
+    }).catch(function () { toast('Could not open that photo. Try again.'); });
+  }
+  $('photoClose').addEventListener('click', function () { $('photoView').hidden = true; });
+  $('photoMore').addEventListener('click', function () { if (photoNow) openMsg(photoNow); });
+  // Picking one. An iPhone asks by itself whether to take a photo or choose one; other phones are asked here.
+  function askPhoto(id) { $(id).value = ''; $(id).click(); $('photoSheet').hidden = true; }
+  $('chatCam').addEventListener('click', function () { if (/Android/i.test(navigator.userAgent)) $('photoSheet').hidden = false; else askPhoto('chatPick'); });
+  $('photoSnap').addEventListener('click', function () { askPhoto('chatSnap'); });
+  $('photoPick').addEventListener('click', function () { askPhoto('chatPick'); });
+  $('photoCancel').addEventListener('click', function () { $('photoSheet').hidden = true; });
+  function gotPhoto(e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    dropDraft();
+    // Drawing it again at a smaller size also leaves out where it was taken and anything else hidden in the file
+    var mine = draft = { img: '', url: URL.createObjectURL(f) };
+    showDraft();
+    shrinkImage(mine.url, function (img, w, h) {
+      if (draft !== mine) return;
+      if (!img) { dropDraft(); toast('That photo could not be used. Try a different one.', 6000); return; }
+      mine.img = img; mine.w = w; mine.h = h;
+      showDraft();
+    }, 1600, 1600, PHOTO_MAX);
+  }
+  $('chatPick').addEventListener('change', gotPhoto);
+  $('chatSnap').addEventListener('change', gotPhoto);
+  function showDraft() {
+    $('chatDraft').hidden = !draft || $('chatForm').hidden;
+    $('chatInput').placeholder = draft ? 'Add a few words' : 'Message the farm';
+    if (!draft) return;
+    $('draftText').textContent = draft.img ? 'Ready to send' : 'Getting the photo ready\u2026';
+    $('draftImg').hidden = !draft.img;
+    if (draft.img && $('draftImg').getAttribute('src') !== draft.img) $('draftImg').src = draft.img;
+  }
+  function dropDraft() {
+    if (draft) URL.revokeObjectURL(draft.url);
+    draft = null; $('draftImg').removeAttribute('src');
+    showDraft();
+  }
+  $('draftDrop').addEventListener('click', dropDraft);
   loadChat();
   showChatBadge();
   setInterval(function () { if (!document.hidden && !chatOpen()) fetchChat(); }, 60000);
