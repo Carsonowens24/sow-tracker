@@ -259,6 +259,9 @@ h2, h3 { overflow-wrap: anywhere; }
 .chatbar { display: flex; gap: 8px; align-items: flex-end; padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); border-top: 2px solid var(--line); background: var(--bg); }
 .chatbar textarea { flex: 1; min-width: 0; min-height: 52px; max-height: 140px; resize: none; padding: 12px 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 18px; }
 .chatbar .btn { min-height: 52px; }
+.askname { flex-wrap: wrap; }
+.askname label { flex: 1 0 100%; font-weight: 700; }
+.askname input { flex: 1; min-width: 0; min-height: 52px; padding: 0 14px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); font-size: 18px; }
 
 .scrim { position: fixed; inset: 0; z-index: 17; background: rgba(0, 0, 0, 0.45); }
 .drawer {
@@ -1180,7 +1183,7 @@ window.readLogo = function () {
       <h3>On this phone</h3>
       <div class="field">
         <label for="setName">Your name</label>
-        <input type="text" id="setName" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="Shown on jobs you add">
+        <input type="text" id="setName" autocomplete="off" autocapitalize="words" maxlength="40" placeholder="Shown in chat and on jobs you add">
       </div>
       <div class="field">
         <label for="setHour">Notification time</label>
@@ -1255,7 +1258,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 59</p>
+  <p class="version" id="version">Farrowly, Version 60</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -1444,7 +1447,7 @@ window.readLogo = function () {
     <div class="tools-group" id="gatePick">
       <div class="tools-group" id="gateNew">
         <h3>Start my own farm</h3>
-        <p class="hint">You will be the owner and can invite your crew.</p>
+        <p class="hint">You can invite your crew.</p>
         <button type="button" class="btn wide" id="gateStart">Set up my farm</button>
       </div>
       <button type="button" class="btn wide" id="gateBack">I have an old recovery code</button>
@@ -1581,6 +1584,11 @@ window.readLogo = function () {
     <p>Farm chat is for everyone on your farm account. Set one up first, then your whole crew can talk here.</p>
     <button type="button" class="btn go wide" id="chatSetup">Set up a farm account</button>
   </div>
+  <form class="chatbar askname" id="chatNameForm" novalidate hidden>
+    <label for="chatName">What is your name? Your crew sees it on your messages.</label>
+    <input type="text" id="chatName" autocomplete="name" autocapitalize="words" maxlength="40" placeholder="Your name">
+    <button type="submit" class="btn go" id="chatNameSave">Save</button>
+  </form>
   <form class="chatbar" id="chatForm" novalidate>
     <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Message the farm" aria-label="Message" autocapitalize="sentences"></textarea>
     <button type="submit" class="btn go" id="chatSend">Send</button>
@@ -7209,6 +7217,10 @@ window.readLogo = function () {
     var f = share && share.farm, m = f && (f.members || []).filter(function (x) { return x.id === (id || share.memberId); })[0];
     return m ? m.name : '';
   }
+  // Phones moved over from the old share codes went by "Phone" or "iPhone" when no name was typed: not a person's name
+  function noName(n) { return !n || /^(my )?(i?phone|ipad|someone)( ?\d+)?( (pro|max|plus|mini))*$/i.test(n.trim()); }
+  // Who a chat message is from: the person's name now, when it was sent under a stand-in name
+  function chatBy(m) { var now = noName(m.by) ? farmNameOf(m.byId) : ''; return now && !noName(now) ? now : m.by || 'Someone'; }
   function crewHas(name) { var f = share && share.farm; return !!f && (f.members || []).some(function (m) { return key(m.name) === key(name); }) || data.prefs.some(function (p) { return p.name && key(p.name) === key(name); }); }
   function pushReady() { return !NATIVE && !!PUSH_URL && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
   // Gives up after a while (30 seconds unless told otherwise), so one lost request never blocks the next ones
@@ -8109,6 +8121,8 @@ window.readLogo = function () {
         } else if (last.farm.plan !== 'free') share.planEnded = 0;
         share.farm = last.farm; farmLogoCheck();
         if (share.newName && farmNameOf() === share.newName) delete share.newName;
+        // The farm knows this person only as "Phone", but the phone knows the name
+        else if (!share.newName && noName(farmNameOf()) && !noName(S.name)) { share.newName = S.name; share.dirty = true; shareSoon(); }
       }
       var sentOk = !!res && !chunks.length;
       if (snap > clockLimit) snap = 0;                                // this phone's clock was ahead: send everything again once
@@ -8577,7 +8591,8 @@ window.readLogo = function () {
       b.type = 'button';
       var who = el('span', 'who');
       who.appendChild(el('b', '', m.name + (me ? ' (you)' : '')));
-      who.appendChild(el('small', '', (m.role === 'owner' ? 'Owner' : 'Crew') + (m.lastSeen && !me ? ' · last used ' + agoShort(m.lastSeen) : '') + (noAlerts(m.id) ? ' · chat alerts off' : '')));
+      var sub = [m.lastSeen && !me ? 'Last used ' + agoShort(m.lastSeen) : '', noAlerts(m.id) ? (m.lastSeen && !me ? 'chat alerts off' : 'Chat alerts off') : ''].filter(Boolean).join(' · ');
+      if (sub) who.appendChild(el('small', '', sub));
       b.appendChild(who);
       b.appendChild(el('span', 'when', ''));
       if (owner && !me) b.addEventListener('click', function () { openMember(m); });
@@ -8861,7 +8876,6 @@ window.readLogo = function () {
         var here = f.code === share.code, li = el('li'), b = el('button', 'farmrow' + (here ? ' now' : '')), t = el('span');
         b.type = 'button';
         t.appendChild(el('b', '', f.name || 'Your farm'));
-        t.appendChild(el('small', '', f.role === 'owner' ? 'You are the owner' : 'Crew'));
         b.appendChild(t);
         b.appendChild(el('span', here ? 'plannow' : 'when', here ? 'On now' : 'Switch'));
         b.disabled = here || movingFarm;
@@ -9574,9 +9588,9 @@ window.readLogo = function () {
   bindSelect('setChat', 'chatOn', true);
   bindSelect('setReport', 'reportEvery');
   bindSelect('setSowVacc', 'sowVaccOn', true);
-  $('setName').addEventListener('change', function () {
+  function changeName(name) {
     var had = [S.name, farmNameOf()].filter(Boolean).map(key);
-    S.name = nameIn($('setName').value).slice(0, 40);
+    S.name = nameIn(name).slice(0, 40);
     $('setName').value = S.name;
     saveSettings();
     // The same name in chat and on the People page, and on jobs still to do that were given to the old name
@@ -9586,8 +9600,8 @@ window.readLogo = function () {
       data.jobs.forEach(function (j) { if (!j.done && j.who && had.indexOf(key(j.who)) >= 0 && others.indexOf(key(j.who)) < 0) { j.who = S.name; j.updated = now; } });
       saveShare(); save(); render(); shareSoon();
     }
-    toast('Saved');
-  });
+  }
+  $('setName').addEventListener('change', function () { changeName($('setName').value); toast('Saved'); });
   var resetArmed = false, resetTimer;
   function disarmReset() {
     resetArmed = false; clearTimeout(resetTimer);
@@ -10154,7 +10168,11 @@ window.readLogo = function () {
   function sendLine(code) {
     var m = chat.pending[0];
     if (!m || !share || share.code !== code) return Promise.resolve();
-    return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, id: m.id, endpoint: myEndpoint }).then(function (r) {
+    // A name typed just now goes up first, so the crew's alert shows it too
+    return (share.newName ? syncShare() : Promise.resolve()).then(function () {
+      if (!share || share.code !== code) return null;
+      return post('/farm/chat', { farmId: share.code, token: share.token, text: m.text, id: m.id, endpoint: myEndpoint });
+    }).then(function (r) {
       if (r && r.error === 'slow down') { toast('Too many messages at once. Wait a minute and it will send.'); throw new Error('slow'); }
       if (!r || !r.ok || !r.msg || !share || share.code !== code) return;
       chat.pending = chat.pending.filter(function (x) { return x.id !== m.id; });
@@ -10179,8 +10197,8 @@ window.readLogo = function () {
     var noFarm = !share || !share.token;
     $('chatNoFarm').hidden = !noFarm;
     box.hidden = noFarm;
-    $('chatForm').hidden = noFarm;
-    var f = share && share.farm;
+    var f = share && share.farm, ask = !noFarm && !!f && noName(S.name) && noName(farmNameOf());      // nobody has said who this is yet
+    $('chatForm').hidden = noFarm || ask; $('chatNameForm').hidden = !ask;
     $('chatTitle').textContent = f ? f.name : 'Farm chat';
     $('chatSub').textContent = f && f.members ? f.members.map(function (m) { return m.name; }).join(', ') : '';
     if (noFarm) return;
@@ -10192,7 +10210,7 @@ window.readLogo = function () {
       sh.addEventListener('click', function () { chat.hidden = []; saveChat(); renderChat(); showChatBadge(); syncPushSoon(); });
       box.appendChild(sh);
     }
-    var all = chat.msgs.filter(function (m) { return hidden.indexOf(m.byId) === -1; }).concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: S.name || 'You', byId: share.memberId, text: m.text, sending: true }; }));
+    var all = chat.msgs.filter(function (m) { return hidden.indexOf(m.byId) === -1; }).concat(chat.pending.map(function (m) { return { id: m.id, at: m.at, by: noName(S.name) ? farmNameOf() || 'You' : S.name, byId: share.memberId, text: m.text, sending: true }; }));
     if (!all.length && !nHidden) box.appendChild(el('p', 'chatday', 'No messages yet. Say hello to the crew.'));
     var day = '';
     all.forEach(function (m) {
@@ -10200,11 +10218,11 @@ window.readLogo = function () {
       if (d !== day) { day = d; box.appendChild(el('div', 'chatday', agoText(d) === 'Today' || agoText(d) === 'Yesterday' ? agoText(d) : niceDate(d))); }
       var mine = m.byId === share.memberId;
       var row = el('div', 'msg' + (mine ? ' mine' : '') + (m.sending ? ' sending' : ''));
-      row.appendChild(el('span', 'who', (m.by || 'Someone') + (mine && m.by !== 'You' ? ' (you)' : '')));
+      row.appendChild(el('span', 'who', chatBy(m) + (mine && m.by !== 'You' ? ' (you)' : '')));
       var bub = el('div', 'bubble', m.text);
       if (!mine && !m.sending) {
         bub.setAttribute('role', 'button'); bub.tabIndex = 0;
-        bub.setAttribute('aria-label', m.by + ': ' + m.text + '. Tap to report or hide.');
+        bub.setAttribute('aria-label', chatBy(m) + ': ' + m.text + '. Tap to report or hide.');
         bub.addEventListener('click', function () { openMsg(m); });
       }
       row.appendChild(bub);
@@ -10217,7 +10235,7 @@ window.readLogo = function () {
   var msgNow = null;
   function openMsg(m) {
     msgNow = m;
-    $('msgWho').textContent = m.by;
+    $('msgWho').textContent = chatBy(m);
     $('msgText').textContent = m.text;
     $('msgSheet').hidden = false;
   }
@@ -10227,7 +10245,7 @@ window.readLogo = function () {
     var m = msgNow; if (!m) return;
     chat.hidden = (chat.hidden || []).filter(function (x) { return x !== m.byId; }).concat([m.byId]);
     saveChat(); closeMsg(); renderChat(); showChatBadge(); syncPushSoon();
-    toast('Messages from ' + m.by + ' are hidden on this phone, and it will not tell you about new ones');
+    toast('Messages from ' + chatBy(m) + ' are hidden on this phone, and it will not tell you about new ones');
   });
   $('msgReport').addEventListener('click', function () {
     var m = msgNow; if (!m) return;
@@ -10353,6 +10371,13 @@ window.readLogo = function () {
   // The message box grows with what you type
   $('chatInput').addEventListener('input', function () {
     var t = $('chatInput'); t.style.height = 'auto'; t.style.height = Math.min(140, t.scrollHeight + 4) + 'px';
+  });
+  $('chatNameForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var n = nameIn($('chatName').value);
+    if (noName(n)) { toast('Type your name'); $('chatName').focus(); return; }
+    changeName(n); $('chatName').value = '';
+    renderChat(true); $('chatInput').focus(); syncShare().then(function () { if (chatOpen()) renderChat(); });
   });
   $('chatForm').addEventListener('submit', function (e) {
     e.preventDefault();
