@@ -10,7 +10,7 @@
 // on the phone then shows the notification with the sow details.
 
 import { DurableObject } from 'cloudflare:workers';
-import { verifyAppleJWS, farmAccountToken, verifyAppleId, revokeAppleId } from './apple.js';
+import { verifyAppleJWS, farmAccountToken, verifyAppleId, revokeAppleId, checkAppleKey } from './apple.js';
 import { starWords } from './words.js';
 
 // The web app, and the iPhone app (which loads the same app from capacitor://localhost)
@@ -1898,6 +1898,7 @@ function cors(request) {
 const tries = new Map();
 const ipOf = (request) => ipKey(request.headers.get('CF-Connecting-IP'));
 const trySlot = () => Math.floor(Date.now() / 600000);
+let keySaid = { at: 0, key: '' };      // the last answer of /apple/keycheck
 function tooMany(request) { return countTry(tries, ipOf(request), trySlot(), 19, false); }
 function noteTry(request) { countTry(tries, ipOf(request), trySlot(), 19, true); }
 // The reminders an iPhone says it has set: { day: [codes] }
@@ -1946,6 +1947,11 @@ export default {
         if (!code) return reply(request, { error: 'bad code' }, 400);
         // Old-style shared spaces (no farm token) are closed; phones move onto farm accounts with /farm/upgrade.
         return reply(request, { error: 'use farm accounts' }, 410);
+      }
+      // Is the Sign in with Apple key set up right? Says yes or what is wrong, never the key. Apple is asked at most once a minute.
+      if (url.pathname === '/apple/keycheck') {
+        if (Date.now() - keySaid.at > 60000) keySaid = { at: Date.now(), key: await checkAppleKey(env, BUNDLE_ID) };
+        return reply(request, { ok: true, key: keySaid.key });
       }
       // ---- App Store notices (renewals, cancellations, refunds), sent by Apple's servers ----
       if (url.pathname === '/apple/notify') {

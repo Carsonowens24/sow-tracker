@@ -153,18 +153,35 @@ export async function verifyAppleId(idToken, nonce, auds) {
   if (typeof body.sub !== 'string' || body.sub.length < 5) throw new Error('bad sign-in');
   return { sub: body.sub, aud: body.aud };
 }
+// Asks Apple's sign-in service something as this app, signed with the Sign in with Apple key (APPLE_KEY, APPLE_KEY_ID)
+async function appleAsker(env, aud) {
+  const enc = new TextEncoder(), out = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const pem = String(env.APPLE_KEY).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  const k = await crypto.subtle.importKey('pkcs8', b64(pem), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const now = Math.floor(Date.now() / 1000);
+  const text = out(enc.encode(JSON.stringify({ alg: 'ES256', kid: String(env.APPLE_KEY_ID).trim() }))) + '.' + out(enc.encode(JSON.stringify({ iss: String(env.APNS_TEAM_ID).trim(), iat: now, exp: now + 600, aud: APPLE_ID, sub: aud })));
+  const secret = text + '.' + out(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k, enc.encode(text)));
+  return (path, form) => fetch(APPLE_ID + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: aud, client_secret: secret, ...form }) });
+}
+// Is the saved key good? Apple is asked about a made-up sign-in code: with a good key it only turns down the code
+// ('invalid_grant'), with a bad one it turns down this app ('invalid_client'). The answer never holds the key.
+export async function checkAppleKey(env, aud) {
+  if (!env.APPLE_KEY) return 'APPLE_KEY is missing';
+  if (!env.APPLE_KEY_ID) return 'APPLE_KEY_ID is missing';
+  if (!env.APNS_TEAM_ID) return 'APNS_TEAM_ID is missing';
+  let ask;
+  try { ask = await appleAsker(env, aud); } catch (e) { return 'APPLE_KEY is not a whole key'; }
+  try {
+    const got = await (await ask('/auth/token', { grant_type: 'authorization_code', code: 'key-check' })).json();
+    return got.error === 'invalid_grant' ? 'good' : got.error === 'invalid_client' ? 'Apple said no' : 'no clear answer';
+  } catch (e) { return 'no answer from Apple'; }
+}
 // Someone deleted their account: tell Apple to forget the sign-in too. Needs a Sign in with Apple key
 // (APPLE_KEY, APPLE_KEY_ID). Gives false when that is not set up or Apple did not take it; the app then says how to do it by hand.
 export async function revokeAppleId(env, aud, code, redirect) {
   if (!env.APPLE_KEY || !env.APPLE_KEY_ID || !env.APNS_TEAM_ID || !code) return false;
   try {
-    const enc = new TextEncoder(), out = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const pem = String(env.APPLE_KEY).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
-    const k = await crypto.subtle.importKey('pkcs8', b64(pem), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-    const now = Math.floor(Date.now() / 1000);
-    const text = out(enc.encode(JSON.stringify({ alg: 'ES256', kid: env.APPLE_KEY_ID }))) + '.' + out(enc.encode(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: now, exp: now + 600, aud: APPLE_ID, sub: aud })));
-    const secret = text + '.' + out(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k, enc.encode(text)));
-    const ask = (path, form) => fetch(APPLE_ID + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: aud, client_secret: secret, ...form }).toString() });
+    const ask = await appleAsker(env, aud);
     const got = await ask('/auth/token', { grant_type: 'authorization_code', code, ...(redirect ? { redirect_uri: redirect } : {}) });
     if (!got.ok) return false;
     const t = await got.json();
