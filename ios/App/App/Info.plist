@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>Sow Tracker</string>
+        <string>Farrowly</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -25,15 +25,15 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Sow Tracker uses the microphone so you can log breedings and heats by voice.</string>
+	<string>Farrowly uses the microphone so you can log breedings and heats by voice.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Sow Tracker uses the camera only when you take a photo for the farm chat or your farm logo.</string>
+	<string>Farrowly uses the camera only when you take a photo for the farm chat or your farm logo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Sow Tracker opens your photos only when you choose a picture for the farm chat or your farm logo.</string>
+	<string>Farrowly opens your photos only when you choose a picture for the farm chat or your farm logo.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Sow Tracker saves a picture from the farm chat to your photos only when you ask it to.</string>
+	<string>Farrowly saves a picture from the farm chat to your photos only when you ask it to.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Sow Tracker turns what you say into a breeding or heat record for you to check before saving.</string>
+	<string>Farrowly turns what you say into a breeding or heat record for you to check before saving.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIApplicationSceneManifest</key>

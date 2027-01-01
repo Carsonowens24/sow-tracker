@@ -16,17 +16,18 @@
 /* Layout: one thumb-reachable column. Speak or type at the top, records below.
    Every control is at least 56px tall for gloved hands. System fonts only, so it works offline. */
 :root {
-  /* White, black and orange, day and night: data-theme="light" on <html> keeps the dark colors below switched off */
+  /* White, black and blue, day and night: data-theme="light" on <html> keeps the dark colors below switched off */
   color-scheme: light;
   --bg: #ffffff;
   --surface: #ffffff;
   --ink: #0b0b0c;
   --muted: #5a5a60;
   --line: #d9d9dd;
-  --go: #f58a2b;       /* orange */
+  --go: #3f8cff;       /* the blue from the Farrowly icon */
+  --go-deep: #1f66e8;  /* the same blue, darker, for small icons and words on white */
   --go-ink: #0b0b0c;
   --soon: #b3560a;     /* due today or tomorrow */
-  --c-bred: #1d5fd1;
+  --c-bred: #7a3fc4;
   --c-signs: #c2338a;
   --c-standing: #c62828;
   --c-out: #77716a;
@@ -42,15 +43,15 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #121110; --surface: #1f1d1b; --ink: #f3efe9; --muted: #b3aca2; --line: #3b3733;
-    --go: #f0903f; --go-ink: #141210; --danger: #ff7366; --danger-ink: #1c0502;
-    --soon: #f5a155; --c-bred: #6ea3ff; --c-signs: #f078c0; --c-standing: #ff6b61; --c-out: #a39c93;
+    --go: #5a9dff; --go-deep: #8ab8ff; --go-ink: #0b0b0c; --danger: #ff7366; --danger-ink: #1c0502;
+    --soon: #f5a155; --c-bred: #b58cff; --c-signs: #f078c0; --c-standing: #ff6b61; --c-out: #a39c93;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #121110; --surface: #1f1d1b; --ink: #f3efe9; --muted: #b3aca2; --line: #3b3733;
-  --go: #f0903f; --go-ink: #141210; --danger: #ff7366; --danger-ink: #1c0502;
-    --soon: #f5a155; --c-bred: #6ea3ff; --c-signs: #f078c0; --c-standing: #ff6b61; --c-out: #a39c93;
+  --go: #5a9dff; --go-deep: #8ab8ff; --go-ink: #0b0b0c; --danger: #ff7366; --danger-ink: #1c0502;
+    --soon: #f5a155; --c-bred: #b58cff; --c-signs: #f078c0; --c-standing: #ff6b61; --c-out: #a39c93;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -377,7 +378,7 @@ select { -webkit-appearance: none; appearance: none; font-size: 18px; color: var
 .applebtn svg { flex: none; width: 21px; height: 21px; fill: currentColor; margin-top: -3px; }
 .applebtn:disabled { opacity: .6; }
 [data-theme="dark"] .applebtn { color: #000; background: #fff; border-color: #fff; }
-/* The farms this person is on: the one open now has the orange edge */
+/* The farms this person is on: the one open now has the blue edge */
 .farms { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .farmrow { width: 100%; min-height: var(--tap); display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 2px solid var(--line); border-radius: 14px; cursor: pointer; }
 .farmrow b { display: block; font-size: 19px; overflow-wrap: anywhere; }
@@ -614,7 +615,7 @@ body.page, .sheet, .drawer, .chatsheet { --bg: #f4f4f6; --fill: #e7e7eb; --card:
 :where(.vcard, .remform) :is(input, select) { box-shadow: none; background-color: var(--bg); }
 .row.late, .row.soon { border-color: transparent; }
 .row.late { background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
-.row.soon { background: color-mix(in srgb, var(--go) 10%, var(--surface)); }
+.row.soon { background: color-mix(in srgb, var(--soon) 10%, var(--surface)); }
 .drawer { border-left: 0; }
 .drawer > .drawerhead, :is(#herdSheet, #litterView, #archSheet) .drawerhead { border-bottom: 0; }
 .backbar { position: sticky; z-index: 3; top: env(safe-area-inset-top, 0px); margin: 0 -16px; padding: 8px 16px; background: var(--bg); }
@@ -643,7 +644,7 @@ body.page, .sheet, .drawer, .chatsheet { --bg: #f4f4f6; --fill: #e7e7eb; --card:
 .nav { background: #ffffff; border-top: 1px solid rgba(0, 0, 0, 0.10); }
 .nav button { color: #5f5f66; }
 .nav button:focus-visible { outline-color: #0b0b0c; }
-.nav button.on { color: #b3560a; box-shadow: none; }
+.nav button.on { color: var(--go-deep); box-shadow: none; }
 .nav .badge { background: #c62828; color: #ffffff; }
 :root[data-theme="dark"] .nav { background: #1f1d1b; border-top-color: #3b3733; }
 :root[data-theme="dark"] .nav button { color: #b3aca2; }
@@ -662,7 +663,7 @@ body.home:not(.quiet) .toast { bottom: max(calc(176px + env(safe-area-inset-bott
 /* A very long name or note stops after three lines in a list; tapping the row shows all of it */
 .row:not(.line) .who > b, .row:not(.line) .who > small:not(.two) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 #lvLines b.late { color: var(--danger); }
-/* ---------- Home: your week. A day with nothing due turns orange with one big speak button (body.quiet). ---------- */
+/* ---------- Home: your week. A day with nothing due turns blue with one big speak button (body.quiet). ---------- */
 html, body { overflow-x: clip; }                  /* a screen gliding in sideways never makes the page wider */
 body.quiet { --bg: var(--go); transition: background-color 0.3s ease; }
 body.home .wrap { gap: 12px; padding-block: 10px 12px; min-height: calc(100vh - 84px - env(safe-area-inset-top, 0px) - 2 * env(safe-area-inset-bottom, 0px)); min-height: calc(100dvh - 84px - env(safe-area-inset-top, 0px) - 2 * env(safe-area-inset-bottom, 0px)); }
@@ -689,7 +690,7 @@ body.home .farmswitch { min-height: 44px; border-color: transparent; box-shadow:
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tile { min-width: 0; min-height: 124px; padding: 10px 4px; border: 0; border-radius: 19px; background: var(--surface); box-shadow: var(--card, none); display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; line-height: 1.2; transition: transform 0.14s ease; }
 .tile:active { transform: scale(0.96); }
-.tile svg { width: 26px; height: 26px; margin-bottom: 2px; color: var(--soon); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tile svg { width: 26px; height: 26px; margin-bottom: 2px; color: var(--go-deep); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tile b { font-size: 38px; line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .tile.many b { font-size: 26px; line-height: 1.5; }
 .tile small { color: var(--danger); font-size: 14px; font-weight: 700; }
@@ -714,7 +715,7 @@ body.home:not(.quiet) #homeNext svg.k { background: #e7e7eb; }
 /* A day with something due: a wide speak button stays at the bottom, typing is behind the keyboard button */
 body.home:not(.quiet) .speak { margin-top: auto; position: sticky; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); z-index: 5; display: grid; grid-template-columns: 1fr 64px; gap: 8px; }
 body.home:not(.quiet) .speak::before { content: ""; position: absolute; z-index: -1; inset: -16px -16px -14px; background: linear-gradient(transparent, var(--bg) 16px); }
-body.home:not(.quiet) .mic { width: auto; height: 64px; border-radius: 21px; flex-direction: row; gap: 8px; font-size: 20px; box-shadow: 0 6px 16px rgba(245, 138, 43, 0.33); }
+body.home:not(.quiet) .mic { width: auto; height: 64px; border-radius: 21px; flex-direction: row; gap: 8px; font-size: 20px; box-shadow: 0 6px 16px rgba(63, 140, 255, 0.33); }
 body.home:not(.quiet) .mic svg { width: 32px; height: 32px; }
 body.home:not(.quiet) #keyBtn { display: grid; place-items: center; min-height: 64px; padding: 0; border: 0; border-radius: 21px; background: var(--surface); box-shadow: var(--card); }
 #keyBtn svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -1275,7 +1276,7 @@ window.readLogo = function () {
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 62</p>
+  <p class="version" id="version">Farrowly, Version 63</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -3397,13 +3398,13 @@ window.readLogo = function () {
   var currentSow = null, mainScroll = 0, sowFromHerd = null;
   var BACK_TO = { home: 'Home', jobs: 'Jobs', breeding: 'Breeding', heat: 'Heat', due: 'Coming in', litters: 'Litters', vacc: 'Vaccines', farrow: 'Farrowing' };
   // fromHerd: the sow's My herd page to go back to
-  var homeQuiet = false;         // nothing due on the day picked on Home: the orange screen
+  var homeQuiet = false;         // nothing due on the day picked on Home: the blue screen
   function pageLook() {
     var home = tab === 'home' && currentSow == null, c = document.body.classList, m = document.querySelector('meta[name="theme-color"]');
     c.add('page');
     c.toggle('home', home);
     c.toggle('quiet', home && homeQuiet);
-    if (m) m.setAttribute('content', home && homeQuiet ? '#f58a2b' : '#f4f4f6');
+    if (m) m.setAttribute('content', home && homeQuiet ? '#3f8cff' : '#f4f4f6');
   }
   function openSow(name, fromHerd) {
     mainScroll = window.scrollY || 0;
