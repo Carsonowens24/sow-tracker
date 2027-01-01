@@ -1263,7 +1263,7 @@ window.readLogo();
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 64</p>
+  <p class="version" id="version">Farrowly, Version 65</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -8617,7 +8617,7 @@ window.readLogo();
     var box = $('shareBox');
     if (!PUSH_URL) { box.hidden = true; return; }
     box.hidden = false;
-    $('farmOff').hidden = !!share;
+    $('farmOff').hidden = !!share; if (canSignIn()) $('foBack').hidden = true;
     $('farmOn').hidden = !share;
     gateCheck(); showUndo(); showAcct();
     if ($('gate').hidden === false && gateStep !== 'pick') $('undoBox').hidden = true;
@@ -8639,7 +8639,7 @@ window.readLogo();
     if (rf && rf.full) $('shareNote').textContent += ' The farm account is full: ' + plural(rf.full, 'entry').replace('entrys', 'entries') + ' could not be shared and stay on this phone. Delete old records you do not need to make room.';
     else if (share.held && share.held.length) $('shareNote').textContent += ' ' + (share.held.length === 1 ? '1 entry is' : share.held.length + ' entries are') + ' only on this phone, because the free plan covers 3 sows.';
     if (rf && rf.bad) $('shareNote').textContent += ' ' + plural(rf.bad, 'entry').replace('entrys', 'entries') + ' could not be shared because something in them was damaged.';
-    $('recoveryBox').hidden = !share.recovery;
+    $('recoveryBox').hidden = !share.recovery || canSignIn();   // with accounts, signing in is the way back
     $('recoveryCode').textContent = share.recovery ? prettyCode(share.recovery) : '';
     showAcct();
     var owner = isOwner();
@@ -9399,7 +9399,7 @@ window.readLogo();
     $('acctAppleBtn').hidden = !me || !me.email || !!me.apple || !hasApple();
     $('signBox').hidden = !!me || !canSignIn() || !share || !share.token;
     if (me) $('recoveryBox').hidden = true;
-    $('newRecBox').hidden = !!me;
+    $('newRecBox').hidden = !!me || canSignIn();
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - acctAt > 3600000) acctSync(); });
 
@@ -9428,7 +9428,7 @@ window.readLogo();
   function closeGate() {
     $('gate').hidden = true; gateStep = 'pick'; gateAsk = false;
     $('shareBox').insertBefore($('farmOff'), $('farmOn'));
-    ['foStart', 'foJoin', 'foBack', 'farmOffHint'].forEach(function (id) { $(id).hidden = false; });
+    ['foStart', 'foJoin', 'foBack', 'farmOffHint'].forEach(function (id) { $(id).hidden = id === 'foBack' && canSignIn(); });
   }
   function showGate() {
     // Everyone signs in first; joining or starting a farm comes after
@@ -9439,7 +9439,7 @@ window.readLogo();
     $('gate').classList.toggle('acc', acc || st === 'pick'); $('accForm').hidden = !acc;
     $('farmOff').hidden = st === 'code' || acc || st === 'mix';
     $('farmOffHint').hidden = true;
-    $('foStart').hidden = st !== 'start'; $('foJoin').hidden = st !== 'pick'; $('foBack').hidden = st !== 'back';
+    $('foStart').hidden = st !== 'start'; $('foJoin').hidden = st !== 'pick'; $('foBack').hidden = st !== 'back' || canSignIn(); $('gateBack').hidden = canSignIn();   // recovery codes are only for the website, which has no accounts
     showUndo(); if (st !== 'pick') $('undoBox').hidden = true;
     $('gateDel').hidden = !acct(); showElse();
     $('gatePick').hidden = st !== 'pick'; $('gateMix').hidden = st !== 'mix';
