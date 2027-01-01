@@ -3,7 +3,7 @@
 // missing or slow (over 3 seconds) it opens the copy saved on the phone.
 const CACHE = 'sow-tracker-v5';
 const DATA = 'sow-tracker-data';   // the reminder list the app saves for notifications
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'farrowly-icon-180.png', 'farrowly-icon-512.png', 'logo.jpg'];
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'farrowly-icon-180.png', 'farrowly-icon-512.png', 'farrowly-open.svg', 'logo.jpg'];
 const WAIT_MS = 3000;
 
 self.addEventListener('install', (e) => {
