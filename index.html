@@ -654,7 +654,7 @@ body.home:not(.quiet) .toast { bottom: max(calc(176px + env(safe-area-inset-bott
 /* A very long name or note stops after three lines in a list; tapping the row shows all of it */
 .row:not(.line) .who > b, .row:not(.line) .who > small:not(.two) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 #lvLines b.late { color: var(--danger); }
-/* ---------- Home: your week. A day with nothing due turns orange with one big speak button (body.quiet). ---------- */
+/* ---------- Home: your week, the same every day. (body.quiet, the orange screen for a day with nothing due, is switched off.) ---------- */
 html, body { overflow-x: clip; }                  /* a screen gliding in sideways never makes the page wider */
 body.quiet { --bg: var(--go); transition: background-color 0.3s ease; }
 body.home .wrap { gap: 12px; padding-block: 10px 12px; min-height: calc(100vh - 84px - env(safe-area-inset-top, 0px) - 2 * env(safe-area-inset-bottom, 0px)); min-height: calc(100dvh - 84px - env(safe-area-inset-top, 0px) - 2 * env(safe-area-inset-bottom, 0px)); }
@@ -710,7 +710,8 @@ body.home:not(.quiet) .mic { width: auto; height: 64px; border-radius: 21px; fle
 body.home:not(.quiet) .mic svg { width: 32px; height: 32px; }
 body.home:not(.quiet) #keyBtn { display: grid; place-items: center; min-height: 64px; padding: 0; border: 0; border-radius: 21px; background: var(--surface); box-shadow: var(--card); }
 #keyBtn svg { width: 30px; height: 30px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#keyBtn[aria-expanded="true"] { background: var(--tag) !important; color: var(--tag-ink); }
+#keyBtn[aria-expanded="true"] { background: var(--tag) !important; color: var(--tag-ink) !important; }
+#keyBtn[aria-expanded="true"] svg { color: var(--tag-ink); }
 body.home:not(.quiet) .status, body.home:not(.quiet) #typedForm { grid-column: 1 / -1; order: -1; }
 body.home:not(.quiet) .status.idle, body.home:not(.quiet):not(.typing) #typedForm { display: none; }
 body.home #typedForm input { border-color: transparent; border-radius: 20px; box-shadow: var(--card); }
@@ -1263,7 +1264,7 @@ window.readLogo();
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 65</p>
+  <p class="version" id="version">Farrowly, Version 66</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
@@ -3385,7 +3386,7 @@ window.readLogo();
   var currentSow = null, mainScroll = 0, sowFromHerd = null;
   var BACK_TO = { home: 'Home', jobs: 'Jobs', breeding: 'Breeding', heat: 'Heat', due: 'Coming in', litters: 'Litters', vacc: 'Vaccines', farrow: 'Farrowing' };
   // fromHerd: the sow's My herd page to go back to
-  var homeQuiet = false;         // nothing due on the day picked on Home: the orange screen
+  var homeQuiet = false;         // the old orange screen for a day with nothing due: switched off, Home looks the same every day
   function pageLook() {
     var home = tab === 'home' && currentSow == null, c = document.body.classList, m = document.querySelector('meta[name="theme-color"]');
     c.add('page');
@@ -5836,11 +5837,9 @@ window.readLogo();
     });
 
     var here = homeDue = items.filter(function (x) { return x.on === homePick; }), sq = $('homeTiles');
-    homeQuiet = !here.length;
-    $('homeDayTitle').textContent = homeQuiet ? 'Nothing due ' + (daysUntil(homePick) > 1 ? 'on ' + dayName(homePick) : dayName(homePick).toLowerCase()) : dayName(homePick);
+    $('homeDayTitle').textContent = dayName(homePick);      // the same screen every day: the squares stay, showing 0 when nothing is due
     sq.textContent = '';
-    sq.hidden = homeQuiet;
-    if (!homeQuiet) HTILES.forEach(function (t) {
+    HTILES.forEach(function (t) {
       var mine = here.filter(function (x) { return t[2].indexOf(x.k) >= 0; }), late = mine.filter(function (x) { return x.late; }).length;
       var b = el('button', 'tile' + (mine.length ? '' : ' none') + (mine.length > 999 ? ' many' : ''));
       b.type = 'button';
@@ -6597,7 +6596,7 @@ window.readLogo();
     }
   }
 
-  // On Home the typing box is behind the keyboard button (on a quiet day it always shows)
+  // On Home the typing box is behind the keyboard button 
   function showTyping(on) { document.body.classList.toggle('typing', on); $('keyBtn').setAttribute('aria-expanded', on); }
   $('keyBtn').addEventListener('click', function () {
     var on = !document.body.classList.contains('typing');
