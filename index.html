@@ -662,9 +662,13 @@ body.home .wrap { gap: 12px; padding-block: 10px 12px; min-height: calc(100vh - 
 .hmid { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .homebar .logo { padding: 5px 8px; border: 0; border-radius: 18px; box-shadow: var(--card, none); }
 .homebar .logo img { width: auto; max-width: 100%; max-height: 84px; border-radius: 12px; }
-.homebar .nologo { padding: 0; gap: 4px; max-width: 100%; }
-.homebar .nologo h1 { max-width: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 24px; line-height: 1.1; text-align: center; }
-.homebar .nologo .btn { min-height: 44px; padding: 0 12px; border: 2px dashed #8b8b92; box-shadow: none; background: transparent; font-size: 15px; }
+.homebar .logo, .homebar .nologo { box-sizing: border-box; width: 188px; max-width: 100%; height: 94px; }      /* one wide white card, with a logo or without */
+.homebar .logo { display: grid; place-items: center; }
+.homebar .logo[hidden], .homebar .nologo[hidden] { display: none; }
+.homebar .nologo { position: relative; justify-content: center; gap: 5px; padding: 6px 10px; margin: 0 auto; border-radius: 18px; background: var(--surface); box-shadow: var(--card, none); }
+.homebar .nologo h1 { max-width: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 21px; line-height: 1.1; text-align: center; }
+.homebar .nologo .btn { min-height: 0; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--soon); font-size: 15px; line-height: 1.2; white-space: nowrap; }
+.homebar .nologo .btn::after { content: ""; position: absolute; inset: 0; border-radius: 18px; }      /* the whole card can be tapped */
 .homebar .menubtn { flex: none; flex-direction: column; justify-content: center; gap: 1px; min-width: 62px; min-height: 56px; padding: 4px 6px; border: 0; border-radius: 17px; box-shadow: var(--card, none); font-size: 13px; }
 .homebar .chatbtn .badge { top: -5px; right: -5px; min-width: 22px; height: 22px; padding: 0 6px; font-size: 13px; line-height: 22px; background: #c62828; }
 body.home .farmswitch { min-height: 44px; border-color: transparent; box-shadow: var(--card, none); }
@@ -1264,7 +1268,7 @@ window.readLogo();
     </div>
     <p class="hint" id="fileLink" hidden></p>
   </section>
-  <p class="version" id="version">Farrowly, Version 66</p>
+  <p class="version" id="version">Farrowly, Version 67</p>
 </aside>
 
 <nav class="nav" id="nav" aria-label="Screens">
